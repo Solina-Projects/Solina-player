@@ -67,6 +67,11 @@
     <string name="setup_theme_title">تم برنامه</string>
     <string name="setup_theme_subtitle">قبل از اینکه کتابخانه‌تان را بگردید، ظاهر دلخواه‌تان را انتخاب کنید.</string>
     <string name="setup_theme_footer">می‌توانید بعداً در تنظیمات &gt; ظاهر &gt; تم برنامه آن را عوض کنید.</string>
+    <string name="setup_permissions_title">دسترسی‌ها</string>
+    <string name="setup_permissions_subtitle">هرچه سولینا پلیر برای پیدا کردن آهنگ‌ها و ویدیوهایتان و پخش در پس‌زمینه نیاز دارد را بدهید. فقط دسترسی به رسانه الزامی است — بقیه اختیاری‌اند.</string>
+    <string name="setup_customize_title">شخصی‌سازی</string>
+    <string name="setup_customize_subtitle">تم و ظاهر کتابخانه و ناوبری را انتخاب کن.</string>
+    <string name="setup_customize_footer">می‌توانی همه این‌ها را بعداً در تنظیمات عوض کنی.</string>
     <string name="setup_recommended">پیشنهادی</string>
     <string name="setup_external_services_title">سرویس‌های آنلاین اختیاری</string>
     <string name="setup_external_services_subtitle">Solina Player به‌صورت پیش‌فرض آفلاین کار می‌کند. فقط جستجوهایی را که می‌خواهید فعال کنید.</string>
