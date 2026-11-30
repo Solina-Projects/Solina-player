@@ -208,6 +208,7 @@ fun VideoPlayerScreen(
     val aspectMode by videoPlayerViewModel.aspectMode.collectAsStateWithLifecycle()
     val backgroundPlayback by videoPlayerViewModel.backgroundPlayback.collectAsStateWithLifecycle()
     val swipeGesturesEnabled by videoPlayerViewModel.swipeGesturesEnabled.collectAsStateWithLifecycle()
+    val swapSwipeSides by videoPlayerViewModel.swapSwipeSides.collectAsStateWithLifecycle()
     val nightLight by videoPlayerViewModel.nightLight.collectAsStateWithLifecycle()
     val brightness by videoPlayerViewModel.brightness.collectAsStateWithLifecycle()
     val sleepTimerMinutes by videoPlayerViewModel.sleepTimerMinutes.collectAsStateWithLifecycle()
@@ -704,6 +705,7 @@ fun VideoPlayerScreen(
             controlsLocked = controlsLocked,
             inPip = inPip,
             swipeGesturesEnabled = swipeGesturesEnabled,
+            swapSwipeSides = swapSwipeSides,
             playbackSpeed = playbackSpeed,
             availableSpeeds = speedOptions,
             lastHoldSpeed = lastHoldSpeed,

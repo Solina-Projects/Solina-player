@@ -80,6 +80,10 @@ class VideoPlayerViewModel @Inject constructor(
         userPreferencesRepository.videoSwipeGesturesEnabledFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    val swapSwipeSides: StateFlow<Boolean> =
+        userPreferencesRepository.videoSwapSwipeSidesFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     fun setBackgroundPlayback(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setVideoBackgroundPlayback(enabled)

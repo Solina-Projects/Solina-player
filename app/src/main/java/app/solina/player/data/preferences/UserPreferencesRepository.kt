@@ -313,6 +313,8 @@ constructor(
         val VIDEO_RESUME_BEHAVIOUR = stringPreferencesKey("video_resume_behaviour")
         /** Swipe on the video surface to seek / brightness / volume. */
         val VIDEO_SWIPE_GESTURES_ENABLED = booleanPreferencesKey("video_swipe_gestures_enabled")
+        val VIDEO_SWAP_SWIPE_SIDES = booleanPreferencesKey("video_swap_swipe_sides")
+        val VIDEO_SUBTITLE_TREE_URI = stringPreferencesKey("video_subtitle_tree_uri")
 
         /** Developer mode: unlocks the dangerous Developer-category actions. */
         val DEVELOPER_MODE_ENABLED = booleanPreferencesKey("developer_mode_enabled")
@@ -1315,6 +1317,26 @@ constructor(
     suspend fun setVideoSwipeGesturesEnabled(enabled: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.VIDEO_SWIPE_GESTURES_ENABLED] = enabled
+        }
+    }
+
+    /** false: left half = volume, right half = brightness. true: swapped. */
+    val videoSwapSwipeSidesFlow: Flow<Boolean> =
+        dataStore.data.map { it[PreferencesKeys.VIDEO_SWAP_SWIPE_SIDES] ?: false }.distinctUntilChanged()
+
+    suspend fun setVideoSwapSwipeSides(swap: Boolean) {
+        dataStore.edit { it[PreferencesKeys.VIDEO_SWAP_SWIPE_SIDES] = swap }
+    }
+
+    /** SAF tree Uri of the folder the user picked for automatic subtitle discovery. */
+    val videoSubtitleTreeUriFlow: Flow<String?> =
+        dataStore.data.map { it[PreferencesKeys.VIDEO_SUBTITLE_TREE_URI]?.takeIf { v -> v.isNotBlank() } }
+            .distinctUntilChanged()
+
+    suspend fun setVideoSubtitleTreeUri(uri: String?) {
+        dataStore.edit { preferences ->
+            if (uri.isNullOrBlank()) preferences.remove(PreferencesKeys.VIDEO_SUBTITLE_TREE_URI)
+            else preferences[PreferencesKeys.VIDEO_SUBTITLE_TREE_URI] = uri
         }
     }
 

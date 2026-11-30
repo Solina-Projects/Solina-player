@@ -14,7 +14,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -89,7 +91,8 @@ fun VideoPlayerSurface(
     onSpeedBarShown: () -> Unit,
     onCancelPendingSingleTap: () -> Unit,
     onLockedTap: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    swapSwipeSides: Boolean = false
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
@@ -107,6 +110,17 @@ fun VideoPlayerSurface(
     val latestNightLightPercent by rememberUpdatedState(nightLightBrightnessPercent)
     val latestZoomScale by rememberUpdatedState(zoomScale)
     val latestHoldSpeedPinned by rememberUpdatedState(holdSpeedPinned)
+    val latestSwapSides by rememberUpdatedState(swapSwipeSides)
+
+    // Two-finger pan while zoomed in (so the edges of a zoomed picture can be reached).
+    var panX by remember { mutableStateOf(0f) }
+    var panY by remember { mutableStateOf(0f) }
+    LaunchedEffect(zoomScale) {
+        if (zoomScale <= 1f) {
+            panX = 0f
+            panY = 0f
+        }
+    }
 
     // Subtitle style updates only when subtitleStyle actually changes.
     LaunchedEffect(playerViewRef, subtitleStyle) {
@@ -137,13 +151,15 @@ fun VideoPlayerSurface(
     }
 
     // Scale & mirror ONLY the videoSurfaceView so subtitles remain sharp, unflipped, and unclipped!
-    LaunchedEffect(playerViewRef, zoomScale, aspectMode, isMirrored) {
+    LaunchedEffect(playerViewRef, zoomScale, aspectMode, isMirrored, panX, panY) {
         val pv = playerViewRef ?: return@LaunchedEffect
         val surface = pv.videoSurfaceView ?: return@LaunchedEffect
         val aspectExtra = if (aspectMode == "ZOOM") 1.35f else 1f
         val totalScale = (zoomScale * aspectExtra).coerceIn(0.4f, 4.0f)
         surface.scaleX = if (isMirrored) -totalScale else totalScale
         surface.scaleY = totalScale
+        surface.translationX = if (totalScale > 1f) panX else 0f
+        surface.translationY = if (totalScale > 1f) panY else 0f
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -220,6 +236,8 @@ fun VideoPlayerSurface(
                                 } ?: 6
 
                                 var pinchLastSpan = 0f
+                                var pinchLastMidX = 0f
+                                var pinchLastMidY = 0f
                                 var twoFingerStartSpan = 0f
                                 var twoFingerStartMidY = 0f
                                 var twoFingerStartSpeed = latestPlaybackSpeed
@@ -252,6 +270,7 @@ fun VideoPlayerSurface(
                                         val p2 = pressed[1].position
                                         val span = hypot(p1.x - p2.x, p1.y - p2.y)
                                         val midY = (p1.y + p2.y) / 2f
+                                        val midX = (p1.x + p2.x) / 2f
 
                                         when (mode) {
                                             VideoGestureMode.Pinch -> {
@@ -260,7 +279,15 @@ fun VideoPlayerSurface(
                                                         .coerceIn(0.4f, 3.0f)
                                                     onZoomScaleChange(nextZoom)
                                                     onFeedback("${(nextZoom * 100).roundToInt()}%")
+                                                    if (nextZoom > 1f) {
+                                                        val limitX = size.width * (nextZoom - 1f) / 2f
+                                                        val limitY = size.height * (nextZoom - 1f) / 2f
+                                                        panX = (panX + (midX - pinchLastMidX)).coerceIn(-limitX, limitX)
+                                                        panY = (panY + (midY - pinchLastMidY)).coerceIn(-limitY, limitY)
+                                                    }
                                                 }
+                                                pinchLastMidX = midX
+                                                pinchLastMidY = midY
                                                 pinchLastSpan = span
                                             }
                                             VideoGestureMode.TwoFingerSpeed -> {
@@ -278,6 +305,8 @@ fun VideoPlayerSurface(
                                                 if (abs(span - twoFingerStartSpan) > slopPx) {
                                                     mode = VideoGestureMode.Pinch
                                                     pinchLastSpan = span
+                                                    pinchLastMidX = midX
+                                                    pinchLastMidY = midY
                                                 } else if (abs(midY - twoFingerStartMidY) > slopPx) {
                                                     mode = VideoGestureMode.TwoFingerSpeed
                                                     twoFingerSpeed = twoFingerStartSpeed
@@ -329,7 +358,7 @@ fun VideoPlayerSurface(
                                                 // the right, and vice versa.
                                                 mode = when {
                                                     abs(dx) > abs(dy) -> VideoGestureMode.Seek
-                                                    down.position.x < size.width / 2f -> VideoGestureMode.Volume
+                                                    (down.position.x < size.width / 2f) != latestSwapSides -> VideoGestureMode.Volume
                                                     else -> VideoGestureMode.Brightness
                                                 }
                                                 // Round 22: a seek swipe shows nothing but
@@ -430,6 +459,8 @@ fun VideoPlayerSurface(
                                                     else -> {
                                                         chainSide = 0
                                                         onZoomScaleChange(1f)
+                                                        panX = 0f
+                                                        panY = 0f
                                                         onFeedback("100%")
                                                     }
                                                 }

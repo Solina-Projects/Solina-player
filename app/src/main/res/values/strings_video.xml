@@ -173,6 +173,10 @@
     <string name="video_subtitle_delay">Subtitle delay</string>
     <string name="video_subtitle_delay_reset">Reset</string>
     <string name="video_audio_boost">Volume boost</string>
+    <string name="video_swap_swipe_sides_title">Swap volume / brightness sides</string>
+    <string name="video_swap_swipe_sides_desc">Left swipe = brightness, right swipe = volume</string>
+    <string name="video_subtitle_folder_title">Subtitle folder</string>
+    <string name="video_subtitle_folder_none">Not set – pick the folder that holds your .srt files</string>
     <string name="video_subtitle_open_hint">Pick a .srt, .vtt, .ass or .ssa file</string>
     <string name="video_subtitle_settings">Subtitle settings</string>
     <string name="video_subtitle_text_size">Text size</string>
