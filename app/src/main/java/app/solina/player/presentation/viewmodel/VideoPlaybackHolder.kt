@@ -19,6 +19,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import app.solina.player.data.media.VideoSubtitleNormalizer
 import app.solina.player.data.model.ExternalVideoSubtitle
 import app.solina.player.data.model.VideoItem
 import app.solina.player.data.model.VideoProgressEntry
@@ -146,6 +147,10 @@ class VideoPlaybackHolder @Inject constructor(
 
     private val progressMap = MutableStateFlow<Map<String, VideoProgressEntry>>(emptyMap())
 
+    /** Subtitle delay (+ = later) for the current video, reset on every new video. */
+    private val _subtitleDelayMs = MutableStateFlow(0L)
+    val subtitleDelayMs: StateFlow<Long> = _subtitleDelayMs.asStateFlow()
+
     private val externalSubtitles =
         MutableStateFlow<Map<String, ExternalVideoSubtitle>>(emptyMap())
 
@@ -266,6 +271,7 @@ class VideoPlaybackHolder @Inject constructor(
                 }
             }
             if (autoRetriedSoftwareUri != uri) autoRetriedSoftwareUri = null
+            if (uri != _currentVideo.value?.contentUriString) _subtitleDelayMs.value = 0L
             activeVideoDecoderName = null
             _playbackError.value = null
             _positionMs.value = 0L
@@ -361,7 +367,12 @@ class VideoPlaybackHolder @Inject constructor(
             builder.setSubtitleConfigurations(
                 listOf(
                     MediaItem.SubtitleConfiguration.Builder(
-                        Uri.parse(external.subUri)
+                        VideoSubtitleNormalizer.prepare(
+                            context = context,
+                            source = Uri.parse(external.subUri),
+                            mimeType = external.mimeType,
+                            delayMs = _subtitleDelayMs.value
+                        )
                     )
                         .setMimeType(external.mimeType)
                         .setLanguage(C.LANGUAGE_UNDETERMINED)
@@ -394,10 +405,14 @@ class VideoPlaybackHolder @Inject constructor(
                     "ass" to MimeTypes.TEXT_SSA,
                     "ssa" to MimeTypes.TEXT_SSA
                 )
-                for ((ext, mime) in extensions) {
-                    val candidate = File(parent, "$stem.$ext")
-                    if (candidate.exists() && candidate.isFile && candidate.canRead()) {
-                        return@runCatching Triple(Uri.fromFile(candidate), candidate.name, mime)
+                // Plain "name.srt" first, then language-tagged variants ("name.fa.srt", ...).
+                val suffixes = listOf("", ".fa", ".fas", ".per", ".persian", ".en", ".eng")
+                for (suffix in suffixes) {
+                    for ((ext, mime) in extensions) {
+                        val candidate = File(parent, "$stem$suffix.$ext")
+                        if (candidate.exists() && candidate.isFile && candidate.canRead()) {
+                            return@runCatching Triple(Uri.fromFile(candidate), candidate.name, mime)
+                        }
                     }
                 }
                 null
@@ -450,6 +465,38 @@ class VideoPlaybackHolder @Inject constructor(
         }
         return label
     }
+
+    /** Rebuilds the current media item (new subtitle / delay) keeping position and play state. */
+    private fun reapplyCurrentMediaItem() {
+        val player = exoPlayer ?: return
+        val uri = _currentVideo.value?.contentUriString ?: return
+        val position = player.currentPosition
+        val wasPlaying = player.isPlaying
+        val index = player.currentMediaItemIndex
+        if (index in 0 until player.mediaItemCount) {
+            player.replaceMediaItem(index, buildMediaItem(uri))
+            player.seekTo(position)
+            if (wasPlaying) player.play() else player.pause()
+        }
+    }
+
+    /** Shifts the active external subtitle by [delayMs] (clamped to +-60 s). */
+    fun setSubtitleDelay(delayMs: Long) {
+        val videoUri = _currentVideo.value?.contentUriString ?: return
+        if (!externalSubtitles.value.containsKey(videoUri)) return
+        _subtitleDelayMs.value = delayMs.coerceIn(-60_000L, 60_000L)
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                externalSubtitles.value[videoUri]?.let {
+                    VideoSubtitleNormalizer.prepare(context, Uri.parse(it.subUri), it.mimeType, _subtitleDelayMs.value)
+                }
+            }
+            reapplyCurrentMediaItem()
+        }
+    }
+
+    fun hasExternalSubtitle(): Boolean =
+        _currentVideo.value?.contentUriString?.let { externalSubtitles.value.containsKey(it) } == true
 
     private fun computeStartPositionFor(
         contentUriString: String,
@@ -515,6 +562,12 @@ class VideoPlaybackHolder @Inject constructor(
                 setPlaybackSpeed(_playbackSpeed.value)
                 shuffleModeEnabled = _shuffleEnabled.value
                 repeatMode = _repeatMode.value
+                val deviceLanguage = java.util.Locale.getDefault().language
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setPreferredAudioLanguages(deviceLanguage)
+                    .setPreferredTextLanguages(deviceLanguage, "en")
+                    .setSelectUndeterminedTextLanguage(true)
+                    .build()
             }
     }
 
@@ -598,6 +651,7 @@ class VideoPlaybackHolder @Inject constructor(
         }
         val effectiveStartPositionMs = computeStartPositionFor(contentUriString, startPositionMs)
         activeVideoDecoderName = null
+        _subtitleDelayMs.value = 0L
         _queueUris.value = listOf(contentUriString)
         _positionMs.value = 0L
         _durationMs.value = 0L
@@ -657,6 +711,7 @@ class VideoPlaybackHolder @Inject constructor(
         }
         val effectiveStartPositionMs = computeStartPositionFor(wantedUri, startPositionMs)
         activeVideoDecoderName = null
+        _subtitleDelayMs.value = 0L
         _queueUris.value = contentUriStrings
         _positionMs.value = 0L
         _durationMs.value = 0L

@@ -229,6 +229,7 @@ fun VideoPlayerScreen(
     val subtitleStyle by videoPlayerViewModel.subtitleStyle.collectAsStateWithLifecycle()
     val actionMessage by videoPlayerViewModel.actionMessage.collectAsStateWithLifecycle()
     val isFullscreen by videoPlayerViewModel.isFullscreen.collectAsStateWithLifecycle()
+    val subtitleDelayMs by videoPlayerViewModel.subtitleDelayMs.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val view = LocalView.current
@@ -1411,6 +1412,10 @@ fun VideoPlayerScreen(
                         onBackground = { videoPlayerViewModel.setSubtitleBackground(it) },
                         onEdgeType = { videoPlayerViewModel.setSubtitleEdgeType(it) },
                         onClose = { showSubtitlePanel = false },
+                        subtitleDelayMs = subtitleDelayMs,
+                        onSubtitleDelay = if (videoPlayerViewModel.hasExternalSubtitle()) {
+                            { videoPlayerViewModel.setSubtitleDelay(it) }
+                        } else null,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -1471,7 +1476,11 @@ fun VideoPlayerScreen(
             onTextColor = { videoPlayerViewModel.setSubtitleTextColor(it) },
             onBackground = { videoPlayerViewModel.setSubtitleBackground(it) },
             onEdgeType = { videoPlayerViewModel.setSubtitleEdgeType(it) },
-            onDismiss = { showSubtitlePanel = false }
+            onDismiss = { showSubtitlePanel = false },
+            subtitleDelayMs = subtitleDelayMs,
+            onSubtitleDelay = if (videoPlayerViewModel.hasExternalSubtitle()) {
+                { videoPlayerViewModel.setSubtitleDelay(it) }
+            } else null
         )
     }
 

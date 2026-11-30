@@ -398,7 +398,9 @@ fun VideoSubtitlePanelSheet(
     onTextColor: (Int) -> Unit,
     onBackground: (Int) -> Unit,
     onEdgeType: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    subtitleDelayMs: Long = 0L,
+    onSubtitleDelay: ((Long) -> Unit)? = null
 ) {
     GlassModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -424,6 +426,8 @@ fun VideoSubtitlePanelSheet(
             onBackground = onBackground,
             onEdgeType = onEdgeType,
             onClose = onDismiss,
+            subtitleDelayMs = subtitleDelayMs,
+            onSubtitleDelay = onSubtitleDelay,
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(max = 520.dp)
@@ -446,7 +450,9 @@ fun VideoSubtitlePanelContent(
     onBackground: (Int) -> Unit,
     onEdgeType: (Int) -> Unit,
     onClose: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    subtitleDelayMs: Long = 0L,
+    onSubtitleDelay: ((Long) -> Unit)? = null
 ) {
     Column(
         modifier = modifier.verticalScroll(rememberScrollState())
@@ -507,6 +513,43 @@ fun VideoSubtitlePanelContent(
             )
         }
         Spacer(Modifier.height(12.dp))
+        if (onSubtitleDelay != null) {
+            Text(
+                text = stringResource(R.string.video_subtitle_delay),
+                color = Color.White.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(bottom = 6.dp)
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                VideoChoiceChip(
+                    label = "-0.5s",
+                    selected = false,
+                    onClick = { onSubtitleDelay(subtitleDelayMs - 500L) }
+                )
+                Text(
+                    text = String.format(java.util.Locale.US, "%+.1fs", subtitleDelayMs / 1000f),
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+                VideoChoiceChip(
+                    label = "+0.5s",
+                    selected = false,
+                    onClick = { onSubtitleDelay(subtitleDelayMs + 500L) }
+                )
+                if (subtitleDelayMs != 0L) {
+                    VideoChoiceChip(
+                        label = stringResource(R.string.video_subtitle_delay_reset),
+                        selected = false,
+                        onClick = { onSubtitleDelay(0L) }
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         Text(
             text = stringResource(R.string.video_subtitle_settings),
             style = MaterialTheme.typography.titleMedium,

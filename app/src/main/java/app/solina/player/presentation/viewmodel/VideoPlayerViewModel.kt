@@ -355,6 +355,10 @@ class VideoPlayerViewModel @Inject constructor(
         postActionMessage("subtitle_loaded")
     }
 
+    val subtitleDelayMs: StateFlow<Long> = videoPlaybackHolder.subtitleDelayMs
+    fun setSubtitleDelay(delayMs: Long) = videoPlaybackHolder.setSubtitleDelay(delayMs)
+    fun hasExternalSubtitle(): Boolean = videoPlaybackHolder.hasExternalSubtitle()
+
     fun subtitleMimeTypeFor(fileName: String): String? = when (
         fileName.substringAfterLast('.', "").lowercase()
     ) {
