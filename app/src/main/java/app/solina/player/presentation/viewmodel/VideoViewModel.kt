@@ -13,6 +13,7 @@ import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.solina.player.R
+import app.solina.player.data.model.VideoFolder
 import app.solina.player.data.model.VideoItem
 import app.solina.player.data.model.VideoPlaylistEntry
 import app.solina.player.data.model.VideoProgressEntry
@@ -174,6 +175,24 @@ class VideoViewModel @Inject constructor(
 
     fun enterVideoSelection(uri: String) {
         _selectedVideoUris.update { it + uri }
+    }
+
+    /** Long-press a folder: enter selection mode with all its videos. */
+    fun enterFolderSelection(folder: VideoFolder) {
+        _selectedVideoUris.update { current ->
+            current + folder.videos.map { it.contentUriString }
+        }
+    }
+
+    /**
+     * Tap a folder while selecting: toggles all its videos — selects them
+     * when any is unselected, deselects them when all are already selected.
+     */
+    fun toggleFolderSelection(folder: VideoFolder) {
+        val uris = folder.videos.map { it.contentUriString }.toSet()
+        _selectedVideoUris.update { current ->
+            if (uris.all { it in current }) current - uris else current + uris
+        }
     }
 
     fun clearVideoSelection() {

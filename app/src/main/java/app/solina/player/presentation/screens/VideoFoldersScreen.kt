@@ -122,8 +122,10 @@ fun VideoFoldersScreen(
     val progressMap by videoViewModel.videoProgressMap.collectAsStateWithLifecycle()
     val favouriteUris by videoViewModel.favouriteVideoUris.collectAsStateWithLifecycle()
     val playlistEntries by videoViewModel.videoPlaylistEntries.collectAsStateWithLifecycle()
-    // Round 22: long-press multi-selection for files (folder rows/cards
-    // themselves are NOT selectable — only the video files inside them).
+    // Long-press multi-selection: files AND folders. Long-pressing a
+    // folder selects all the videos inside it; deleting the selection
+    // (bottom-sheet Delete) deletes those videos, so a folder whose
+    // videos are all deleted disappears from the list.
     val selectedUris by videoViewModel.selectedVideoUris.collectAsStateWithLifecycle()
     val isSelectionMode by videoViewModel.isVideoSelectionMode.collectAsStateWithLifecycle()
     val haptic = LocalHapticFeedback.current
@@ -414,13 +416,21 @@ fun VideoFoldersScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            // Round 22: selection action row (same component as music).
-            // Only in Files mode — folder rows are not selectable.
-            if (isSelectionMode && viewMode == FolderViewMode.FILES) {
+            // Selection action row — in every view mode now that folders
+            // are selectable too. "Select all" selects what is shown:
+            // the visible files in Files mode, the videos of the visible
+            // folders in the folder modes.
+            if (isSelectionMode) {
                 SelectionActionRow(
                     selectedCount = selectedUris.size,
                     onSelectAll = {
-                        videoViewModel.selectAllVideos(shownVideos.map { it.contentUriString })
+                        val uris = if (viewMode == FolderViewMode.FILES) {
+                            shownVideos.map { it.contentUriString }
+                        } else {
+                            shownFolders.flatMap { it.videos }
+                                .map { it.contentUriString }
+                        }
+                        videoViewModel.selectAllVideos(uris)
                     },
                     onDeselect = { videoViewModel.clearVideoSelection() },
                     onOptionsClick = { videoViewModel.openVideoSelectionSheet() },
@@ -485,7 +495,16 @@ fun VideoFoldersScreen(
                             )
                         )
                     },
-                    navController = navController
+                    navController = navController,
+                    selectedUris = selectedUris,
+                    isSelectionMode = isSelectionMode,
+                    onFolderToggle = { folder ->
+                        videoViewModel.toggleFolderSelection(folder)
+                    },
+                    onFolderLongClick = { folder ->
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        videoViewModel.enterFolderSelection(folder)
+                    }
                 )
             }
         }
@@ -520,9 +539,19 @@ private fun VideoFolderList(
     allVideosCount: Int,
     allVideosDurationMs: Long,
     onAllVideosClick: () -> Unit,
-    navController: NavController
+    navController: NavController,
+    // Folder selection: long-press selects the folder's videos.
+    selectedUris: Set<String> = emptySet(),
+    isSelectionMode: Boolean = false,
+    onFolderToggle: (VideoFolder) -> Unit = {},
+    onFolderLongClick: (VideoFolder) -> Unit = {}
 ) {
     val bottomPadding = PaddingValues(bottom = 160.dp)
+    // A folder counts as selected when every video inside it is selected.
+    val isFolderSelected: (VideoFolder) -> Boolean = { folder ->
+        folder.videos.isNotEmpty() &&
+            folder.videos.all { it.contentUriString in selectedUris }
+    }
     // Staggered tile reveal (d3motion gemini-image): each card fades in
     // once, in order, when the list first loads.
     val revealedKeys = rememberRevealedKeys()
@@ -552,10 +581,16 @@ private fun VideoFolderList(
                 VideoFolderGridCard(
                     folder = folder,
                     showPath = showPaths,
+                    selected = isFolderSelected(folder),
+                    onLongClick = { onFolderLongClick(folder) },
                     onClick = {
-                        navController.navigateSafely(
-                            Screen.VideoFolderDetail.createRoute(folder.path)
-                        )
+                        if (isSelectionMode) {
+                            onFolderToggle(folder)
+                        } else {
+                            navController.navigateSafely(
+                                Screen.VideoFolderDetail.createRoute(folder.path)
+                            )
+                        }
                     },
                     onPlayAll = {
                         navController.navigateSafely(
@@ -593,10 +628,16 @@ private fun VideoFolderList(
                 VideoFolderRow(
                     folder = folder,
                     showPath = showPaths,
+                    selected = isFolderSelected(folder),
+                    onLongClick = { onFolderLongClick(folder) },
                     onClick = {
-                        navController.navigateSafely(
-                            Screen.VideoFolderDetail.createRoute(folder.path)
-                        )
+                        if (isSelectionMode) {
+                            onFolderToggle(folder)
+                        } else {
+                            navController.navigateSafely(
+                                Screen.VideoFolderDetail.createRoute(folder.path)
+                            )
+                        }
                     },
                     onPlayAll = {
                         navController.navigateSafely(
@@ -765,7 +806,10 @@ private fun VideoFolderRow(
     folder: VideoFolder,
     showPath: Boolean,
     onClick: () -> Unit,
-    onPlayAll: () -> Unit
+    onPlayAll: () -> Unit,
+    // Folder selection: long-press selects the folder's videos.
+    selected: Boolean = false,
+    onLongClick: () -> Unit = {}
 ) {
     val folderName = folder.name.ifBlank {
         stringResource(R.string.video_folder_unknown)
@@ -773,10 +817,14 @@ private fun VideoFolderRow(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
         ),
         elevation = CardDefaults.cardElevation(0.dp)
     ) {
@@ -825,11 +873,15 @@ private fun VideoFolderRow(
                     tint = MaterialTheme.colorScheme.primary
                 )
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            if (selected) {
+                VideoSelectionCheckOverlay(selected = true)
+            } else {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -839,7 +891,10 @@ private fun VideoFolderGridCard(
     folder: VideoFolder,
     showPath: Boolean,
     onClick: () -> Unit,
-    onPlayAll: () -> Unit
+    onPlayAll: () -> Unit,
+    // Folder selection: long-press selects the folder's videos.
+    selected: Boolean = false,
+    onLongClick: () -> Unit = {}
 ) {
     val folderName = folder.name.ifBlank {
         stringResource(R.string.video_folder_unknown)
@@ -847,10 +902,14 @@ private fun VideoFolderGridCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
+            containerColor = if (selected) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceContainer
+            }
         ),
         elevation = CardDefaults.cardElevation(0.dp)
     ) {
@@ -863,6 +922,9 @@ private fun VideoFolderGridCard(
                     modifier = Modifier.size(32.dp)
                 )
                 Spacer(Modifier.weight(1f))
+                if (selected) {
+                    VideoSelectionCheckOverlay(selected = true)
+                }
                 IconButton(onClick = onPlayAll) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
