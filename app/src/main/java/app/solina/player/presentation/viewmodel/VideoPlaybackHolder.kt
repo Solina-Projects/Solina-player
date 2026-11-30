@@ -20,6 +20,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import app.solina.player.data.media.VideoSubtitleNormalizer
+import app.solina.player.data.media.VideoSubtitleTreeSearcher
 import app.solina.player.data.model.ExternalVideoSubtitle
 import app.solina.player.data.model.VideoItem
 import app.solina.player.data.model.VideoProgressEntry
@@ -414,7 +415,15 @@ class VideoPlaybackHolder @Inject constructor(
     private suspend fun maybeAutoLoadSidecarSubtitle(video: VideoItem) {
         if (externalSubtitles.value.containsKey(video.contentUriString)) return
         val videoPath = video.path ?: return
+        val treeUriString = userPreferencesRepository.videoSubtitleTreeUriFlow.first()
         val sidecar = withContext(Dispatchers.IO) {
+            val suffixesForTree = listOf("", ".fa", ".fas", ".per", ".persian", ".en", ".eng")
+            val extensionsForTree = listOf(
+                "srt" to MimeTypes.APPLICATION_SUBRIP,
+                "vtt" to MimeTypes.TEXT_VTT,
+                "ass" to MimeTypes.TEXT_SSA,
+                "ssa" to MimeTypes.TEXT_SSA
+            )
             runCatching {
                 val file = File(videoPath)
                 val parent = file.parentFile ?: return@runCatching null
@@ -437,6 +446,20 @@ class VideoPlaybackHolder @Inject constructor(
                     }
                 }
                 null
+            }.getOrNull() ?: runCatching {
+                // Android 11+: plain File access to .srt is blocked, so fall back to the
+                // folder the user granted through the Storage Access Framework.
+                val tree = treeUriString?.let(Uri::parse) ?: return@runCatching null
+                val stem = File(videoPath).nameWithoutExtension.takeIf { it.isNotBlank() }
+                    ?: return@runCatching null
+                val names = suffixesForTree.flatMap { suffix ->
+                    extensionsForTree.map { (ext, _) -> "$stem$suffix.$ext" }
+                }
+                val found = VideoSubtitleTreeSearcher.find(context, tree, names) ?: return@runCatching null
+                val foundName = found.lastPathSegment?.substringAfterLast('/') ?: names.first()
+                val mime = extensionsForTree.firstOrNull { (ext, _) -> foundName.endsWith(".$ext", ignoreCase = true) }
+                    ?.second ?: MimeTypes.APPLICATION_SUBRIP
+                Triple(found, foundName, mime)
             }.getOrNull()
         } ?: return
 
