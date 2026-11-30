@@ -637,9 +637,6 @@ fun HomeScreen(
                                                     navController.navigateSafely(Screen.VideoFolders.route)
                                                 }
                                             },
-                                            onCustomizeClick = {
-                                                navController.navigateSafely(Screen.HomeCustomization.route)
-                                            }
                                         )
                                     }
                                 }

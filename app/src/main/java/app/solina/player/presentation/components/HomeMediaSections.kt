@@ -250,7 +250,6 @@ fun MediaEntryCards(
     onVideoClick: () -> Unit,
     onQuickPlayMusic: (() -> Unit)? = null,
     onQuickPlayVideo: (() -> Unit)? = null,
-    onCustomizeClick: () -> Unit,
     modifier: Modifier = Modifier,
     appearanceViewModel: AppearanceViewModel = hiltViewModel()
 ) {
@@ -307,15 +306,6 @@ fun MediaEntryCards(
                 ),
                 color = colors.onSurface
             )
-            TextButton(
-                onClick = onCustomizeClick,
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.home_customize_title),
-                    style = MaterialTheme.typography.labelLarge
-                )
-            }
         }
         // IntrinsicSize.Min ensures both cards always render at the exact same height.
         Row(
