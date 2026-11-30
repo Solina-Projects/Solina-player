@@ -75,7 +75,14 @@ object VideoSubtitleNormalizer {
 
     internal class Decoded(val text: String, val charsetWasUtf8: Boolean)
 
-    internal fun decode(bytes: ByteArray): Decoded {
+    /**
+     * [persianLetters]: Windows-1256 only has the Arabic forms of yeh/kaf; for a Persian
+     * user convert them to the Persian letters (ی ک) so the text reads and renders correctly.
+     */
+    internal fun decode(
+        bytes: ByteArray,
+        persianLetters: Boolean = java.util.Locale.getDefault().language == "fa"
+    ): Decoded {
         if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
             return Decoded(String(bytes, 3, bytes.size - 3, Charsets.UTF_8), charsetWasUtf8 = false)
         }
@@ -90,7 +97,10 @@ object VideoSubtitleNormalizer {
         // Not valid UTF-8: legacy 8-bit encoding. Prefer Windows-1256 only when the result
         // really looks Arabic/Persian, otherwise fall back to Windows-1252 (Western Europe).
         val arabic = WINDOWS_1256?.let { String(bytes, it) }
-        if (arabic != null && looksArabic(arabic)) return Decoded(arabic, charsetWasUtf8 = false)
+        if (arabic != null && looksArabic(arabic)) {
+            val text = if (persianLetters) arabic.replace('\u064A', '\u06CC').replace('\u0643', '\u06A9') else arabic
+            return Decoded(text, charsetWasUtf8 = false)
+        }
         return Decoded(String(bytes, WINDOWS_1252), charsetWasUtf8 = false)
     }
 

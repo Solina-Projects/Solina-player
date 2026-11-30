@@ -9,7 +9,8 @@ import java.nio.charset.Charset
 
 class VideoSubtitleNormalizerTest {
 
-    private val persian = "سلام دنیا"
+    // Windows-1256 has no Persian yeh, so the fixture uses the Arabic yeh (U+064A).
+    private val persian = "سلام دنيا"
 
     @Test
     fun `valid utf8 is kept and flagged as utf8`() {
@@ -21,9 +22,17 @@ class VideoSubtitleNormalizerTest {
     @Test
     fun `legacy windows-1256 persian subtitle is decoded correctly`() {
         val bytes = persian.toByteArray(Charset.forName("windows-1256"))
-        val decoded = VideoSubtitleNormalizer.decode(bytes)
+        val decoded = VideoSubtitleNormalizer.decode(bytes, persianLetters = false)
         assertEquals(persian, decoded.text)
         assertFalse(decoded.charsetWasUtf8)
+    }
+
+    @Test
+    fun `windows-1256 text gets persian yeh and kaf for persian users`() {
+        val arabicForms = "كتاب دنيا"
+        val bytes = arabicForms.toByteArray(Charset.forName("windows-1256"))
+        val decoded = VideoSubtitleNormalizer.decode(bytes, persianLetters = true)
+        assertEquals("کتاب دنیا", decoded.text)
     }
 
     @Test
