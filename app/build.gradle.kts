@@ -79,7 +79,7 @@ android {
 
     defaultConfig {
         applicationId = "app.solina.player"
-        minSdk = 31
+        minSdk = 26
         targetSdk = 37
         versionCode = (project.findProperty("APP_VERSION_CODE") as? String)?.toInt() ?: 1
         versionName = (project.findProperty("APP_VERSION_NAME") as? String) ?: "1.0.0"
