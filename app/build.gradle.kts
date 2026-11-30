@@ -249,9 +249,9 @@ dependencies {
     implementation(libs.jaudiotagger)
     implementation(libs.vorbisjava.core)
     implementation(libs.wavy.slider)
-    // blur-engine (MrSluffy): real-time background blur + liquid glass
-    // for Compose. Only blur-compose is needed (it pulls in blur-view).
-    // Apache-2.0, minSdk 29; RenderEffect GPU path on API 31+.
+    // blur-engine (MrSluffy): real-time background blur + liquid glass on API 29+.
+    // API 26-28 use the tinted fallback in GlassSurfaces; see guarded API 29 helper.
+    // Apache-2.0.
     implementation(libs.blur.compose)
     implementation(libs.androidx.graphics.shapes)
 
