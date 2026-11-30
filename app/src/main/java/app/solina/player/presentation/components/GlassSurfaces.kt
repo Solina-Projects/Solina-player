@@ -35,12 +35,11 @@ import app.solina.player.presentation.viewmodel.AppearanceViewModel
  * Glass & blur surfaces (blur-engine test build, 2026-11-17).
  *
  * blur-engine (`io.github.mrsluffy:blur-compose:1.0.0`, Apache-2.0)
- * blurs whatever the window draws *behind* the element, on the GPU
- * RenderEffect path (API 31+, our minSdk). Its liquid-glass
- * refraction is an AGSL shader that only exists on API 33+; on
- * API 31/32 the library degrades gracefully to blur + tint + rim
- * light, so no SDK check is needed here — just don't promise
- * refraction in the UI copy below API 33.
+ * blurs whatever the window draws *behind* the element. The library
+ * uses OpenGL on API 29/30 and RenderEffect on API 31+; its liquid-glass
+ * refraction is an AGSL shader available on API 33+. Android 8/9 use
+ * a tinted Compose surface instead, because Blur Engine uses RenderNode
+ * APIs introduced in API 29.
  *
  * Rules this file enforces:
  * - Glass is DEFAULT OFF and every surface checks the master switch
