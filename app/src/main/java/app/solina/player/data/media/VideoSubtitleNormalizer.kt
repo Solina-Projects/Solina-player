@@ -73,9 +73,9 @@ object VideoSubtitleNormalizer {
         return Uri.fromFile(out)
     }
 
-    private class Decoded(val text: String, val charsetWasUtf8: Boolean)
+    internal class Decoded(val text: String, val charsetWasUtf8: Boolean)
 
-    private fun decode(bytes: ByteArray): Decoded {
+    internal fun decode(bytes: ByteArray): Decoded {
         if (bytes.size >= 3 && bytes[0] == 0xEF.toByte() && bytes[1] == 0xBB.toByte() && bytes[2] == 0xBF.toByte()) {
             return Decoded(String(bytes, 3, bytes.size - 3, Charsets.UTF_8), charsetWasUtf8 = false)
         }
@@ -116,7 +116,7 @@ object VideoSubtitleNormalizer {
         return nonAscii > 0 && arabic * 2 >= nonAscii
     }
 
-    private fun shift(text: String, mimeType: String, delayMs: Long): String {
+    internal fun shift(text: String, mimeType: String, delayMs: Long): String {
         val isAss = mimeType.contains("ssa", ignoreCase = true) || mimeType.contains("ass", ignoreCase = true)
         return text.lineSequence().joinToString("\n") { line ->
             when {

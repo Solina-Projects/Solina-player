@@ -829,7 +829,7 @@ fun VideoPlayerScreen(
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.auth_cd_back),
                             tint = Color.White
                         )
                     }
@@ -1237,7 +1237,9 @@ fun VideoPlayerScreen(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(
+                                        if (isPlaying) R.string.video_pause else R.string.play_playback
+                                    ),
                                     tint = Color.Black,
                                     modifier = Modifier.size((30f * bottomBarScale).dp)
                                 )
