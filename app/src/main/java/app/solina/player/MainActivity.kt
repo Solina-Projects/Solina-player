@@ -1013,6 +1013,7 @@ class MainActivity : ComponentActivity() {
         val isInPictureInPicture by _isInPictureInPicture.collectAsStateWithLifecycle()
         val isVideoPlaying by videoPlaybackHolder.isPlaying.collectAsStateWithLifecycle()
         val currentVideoItem by videoPlaybackHolder.currentVideo.collectAsStateWithLifecycle()
+        val videoDisplaySize by videoPlaybackHolder.displaySize.collectAsStateWithLifecycle()
         val inVideoPlayerRoute = currentRoute?.startsWith("video_player") == true
 
         // Round 21: keep the activity field in sync for onUserLeaveHint().
@@ -1032,7 +1033,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        LaunchedEffect(inVideoPlayerRoute, isVideoPlaying, currentVideoItem) {
+        LaunchedEffect(inVideoPlayerRoute, isVideoPlaying, currentVideoItem, videoDisplaySize) {
             // Round 21: always (re)publish the PiP params — autoEnter must
             // be cleared (false) when leaving the video player route or
             // when playback stops, otherwise a stale autoEnter=true makes
@@ -1040,8 +1041,8 @@ class MainActivity : ComponentActivity() {
             val params = VideoPipContract.buildParams(
                 context = this@MainActivity,
                 isPlaying = isVideoPlaying,
-                videoWidth = currentVideoItem?.width ?: 16,
-                videoHeight = currentVideoItem?.height ?: 9,
+                videoWidth = videoDisplaySize?.first ?: currentVideoItem?.width ?: 16,
+                videoHeight = videoDisplaySize?.second ?: currentVideoItem?.height ?: 9,
                 autoEnter = inVideoPlayerRoute && isVideoPlaying
             )
             runCatching { setPictureInPictureParams(params) }
@@ -1566,8 +1567,8 @@ class MainActivity : ComponentActivity() {
             val params = VideoPipContract.buildParams(
                 context = this,
                 isPlaying = true,
-                videoWidth = currentVideo?.width ?: 16,
-                videoHeight = currentVideo?.height ?: 9,
+                videoWidth = videoPlaybackHolder.displaySize.value?.first ?: currentVideo?.width ?: 16,
+                videoHeight = videoPlaybackHolder.displaySize.value?.second ?: currentVideo?.height ?: 9,
                 autoEnter = true
             )
             runCatching { enterPictureInPictureMode(params) }

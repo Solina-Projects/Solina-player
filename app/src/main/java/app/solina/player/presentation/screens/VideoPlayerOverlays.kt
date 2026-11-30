@@ -785,7 +785,9 @@ fun VideoAudioDisplayDialog(
     brightness: Int,
     onNightLight: (Boolean) -> Unit,
     onBrightness: (Int) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    boostDb: Int = 0,
+    onBoost: ((Int) -> Unit)? = null
 ) {
     VideoPlayerDialog(
         onDismissRequest = onDismiss,
@@ -839,6 +841,24 @@ fun VideoAudioDisplayDialog(
             }
 
             HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+
+            if (onBoost != null) {
+                Text(
+                    text = stringResource(R.string.video_audio_boost),
+                    color = Color.White.copy(alpha = 0.8f),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 3, 6, 9).forEach { db ->
+                        VideoChoiceChip(
+                            label = if (db == 0) stringResource(R.string.video_subtitle_none) else "+$db dB",
+                            selected = boostDb == db,
+                            onClick = { onBoost(db) }
+                        )
+                    }
+                }
+                HorizontalDivider(color = Color.White.copy(alpha = 0.14f))
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(

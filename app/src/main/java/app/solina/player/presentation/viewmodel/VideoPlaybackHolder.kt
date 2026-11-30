@@ -108,6 +108,15 @@ class VideoPlaybackHolder @Inject constructor(
     private val _volume = MutableStateFlow(1f)
     val volume: StateFlow<Float> = _volume.asStateFlow()
 
+    /** Real displayed video size (pixel ratio and rotation applied), for PiP aspect ratio. */
+    private val _displaySize = MutableStateFlow<Pair<Int, Int>?>(null)
+    val displaySize: StateFlow<Pair<Int, Int>?> = _displaySize.asStateFlow()
+
+    private val _boostDb = MutableStateFlow(0)
+    val boostDb: StateFlow<Int> = _boostDb.asStateFlow()
+    private var loudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
+    private var enhancerSessionId = C.AUDIO_SESSION_ID_UNSET
+
     private val _decoderBadge = MutableStateFlow("HW")
     val decoderBadge: StateFlow<String> = _decoderBadge.asStateFlow()
 
@@ -201,6 +210,10 @@ class VideoPlaybackHolder @Inject constructor(
     private var autoRetriedSoftwareUri: String? = null
 
     private val analyticsListener = object : AnalyticsListener {
+        override fun onAudioSessionIdChanged(eventTime: AnalyticsListener.EventTime, audioSessionId: Int) {
+            applyBoost()
+        }
+
         override fun onVideoDecoderInitialized(
             eventTime: AnalyticsListener.EventTime,
             decoderName: String,
@@ -248,6 +261,14 @@ class VideoPlaybackHolder @Inject constructor(
                 }
                 saveResumePosition()
             }
+        }
+
+        override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+            if (videoSize.width <= 0 || videoSize.height <= 0) return
+            val w = (videoSize.width * videoSize.pixelWidthHeightRatio).toInt().coerceAtLeast(1)
+            val h = videoSize.height
+            val rotated = videoSize.unappliedRotationDegrees % 180 != 0
+            _displaySize.value = if (rotated) h to w else w to h
         }
 
         override fun onTracksChanged(tracks: Tracks) {
@@ -581,6 +602,7 @@ class VideoPlaybackHolder @Inject constructor(
         val player = buildPlayer(forceSoftware = forceRebuildSoftware)
         exoPlayer = player
         _player.value = player
+        _displaySize.value = null
         playerDecoderMode = targetMode
         return player
     }
@@ -919,6 +941,39 @@ class VideoPlaybackHolder @Inject constructor(
         }
     }
 
+    /** Software volume boost in dB (0 = off, up to +12) using a LoudnessEnhancer. */
+    fun setBoostDb(db: Int) {
+        _boostDb.value = db.coerceIn(0, 12)
+        applyBoost()
+    }
+
+    private fun applyBoost() {
+        val id = exoPlayer?.audioSessionId ?: return
+        if (id == C.AUDIO_SESSION_ID_UNSET) return
+        runCatching {
+            val enhancer = loudnessEnhancer?.takeIf { enhancerSessionId == id } ?: run {
+                runCatching { loudnessEnhancer?.release() }
+                android.media.audiofx.LoudnessEnhancer(id).also {
+                    loudnessEnhancer = it
+                    enhancerSessionId = id
+                }
+            }
+            enhancer.setTargetGain(_boostDb.value * 100)
+            enhancer.enabled = _boostDb.value > 0
+        }.onFailure { Timber.tag("VideoPlaybackHolder").w(it, "LoudnessEnhancer unavailable") }
+    }
+
+    /**
+     * While the app is in the background with background playback on, the video track is
+     * disabled so the decoder stops burning battery for frames nobody sees.
+     */
+    fun setVideoTrackEnabled(enabled: Boolean) {
+        val player = exoPlayer ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
+            .build()
+    }
+
     fun startBackgroundServiceIfNeeded() {
         if (!_backgroundPlaybackEnabled.value || exoPlayer == null) return
         runCatching {
@@ -1004,6 +1059,9 @@ class VideoPlaybackHolder @Inject constructor(
         _durationMs.value = 0L
         exoPlayer?.removeListener(playerListener)
         exoPlayer?.removeAnalyticsListener(analyticsListener)
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        enhancerSessionId = C.AUDIO_SESSION_ID_UNSET
         exoPlayer?.release()
         exoPlayer = null
         _player.value = null

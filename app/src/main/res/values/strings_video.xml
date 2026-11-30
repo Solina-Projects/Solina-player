@@ -172,6 +172,7 @@
     <string name="video_subtitle_open">Open subtitle file</string>
     <string name="video_subtitle_delay">Subtitle delay</string>
     <string name="video_subtitle_delay_reset">Reset</string>
+    <string name="video_audio_boost">Volume boost</string>
     <string name="video_subtitle_open_hint">Pick a .srt, .vtt, .ass or .ssa file</string>
     <string name="video_subtitle_settings">Subtitle settings</string>
     <string name="video_subtitle_text_size">Text size</string>

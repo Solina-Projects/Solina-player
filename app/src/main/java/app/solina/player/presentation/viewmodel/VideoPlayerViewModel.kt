@@ -375,6 +375,11 @@ class VideoPlayerViewModel @Inject constructor(
     val repeatMode: StateFlow<Int> = videoPlaybackHolder.repeatMode
     fun cycleRepeatMode() = videoPlaybackHolder.cycleRepeatMode()
 
+    val boostDb: StateFlow<Int> = videoPlaybackHolder.boostDb
+    fun setBoostDb(db: Int) = videoPlaybackHolder.setBoostDb(db)
+    val displaySize: StateFlow<Pair<Int, Int>?> = videoPlaybackHolder.displaySize
+    fun setVideoTrackEnabled(enabled: Boolean) = videoPlaybackHolder.setVideoTrackEnabled(enabled)
+
     val isMuted: StateFlow<Boolean> = videoPlaybackHolder.isMuted
     fun toggleMute() = videoPlaybackHolder.toggleMute()
 

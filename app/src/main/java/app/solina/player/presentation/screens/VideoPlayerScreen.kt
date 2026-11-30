@@ -230,6 +230,8 @@ fun VideoPlayerScreen(
     val actionMessage by videoPlayerViewModel.actionMessage.collectAsStateWithLifecycle()
     val isFullscreen by videoPlayerViewModel.isFullscreen.collectAsStateWithLifecycle()
     val subtitleDelayMs by videoPlayerViewModel.subtitleDelayMs.collectAsStateWithLifecycle()
+    val boostDb by videoPlayerViewModel.boostDb.collectAsStateWithLifecycle()
+    val displaySize by videoPlayerViewModel.displaySize.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val view = LocalView.current
@@ -398,6 +400,13 @@ fun VideoPlayerScreen(
             val inPipNow = activity?.isInPictureInPictureMode == true
             if (event == Lifecycle.Event.ON_STOP && !backgroundPlayback && !inPipNow) {
                 videoPlayerViewModel.pause()
+            }
+            // Background audio only: stop decoding video frames nobody can see.
+            if (event == Lifecycle.Event.ON_STOP && backgroundPlayback && !inPipNow) {
+                videoPlayerViewModel.setVideoTrackEnabled(false)
+            }
+            if (event == Lifecycle.Event.ON_START) {
+                videoPlayerViewModel.setVideoTrackEnabled(true)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -571,9 +580,12 @@ fun VideoPlayerScreen(
         val params = VideoPipContract.buildParams(
             context = act,
             isPlaying = isPlaying,
-            videoWidth = currentVideo?.width ?: 16,
-            videoHeight = currentVideo?.height ?: 9,
-            autoEnter = isPlaying
+            videoWidth = displaySize?.first ?: currentVideo?.width ?: 16,
+            videoHeight = displaySize?.second ?: currentVideo?.height ?: 9,
+            autoEnter = isPlaying,
+            sourceRect = playerViewRef?.let { pv ->
+                android.graphics.Rect().takeIf { pv.getGlobalVisibleRect(it) }
+            }
         )
         runCatching {
             act.enterPictureInPictureMode(params)
@@ -1494,7 +1506,9 @@ fun VideoPlayerScreen(
             brightness = brightness,
             onNightLight = { videoPlayerViewModel.setNightLight(it) },
             onBrightness = { videoPlayerViewModel.setBrightness(it) },
-            onDismiss = { showAudioDisplayDialog = false }
+            onDismiss = { showAudioDisplayDialog = false },
+            boostDb = boostDb,
+            onBoost = { videoPlayerViewModel.setBoostDb(it) }
         )
     }
 

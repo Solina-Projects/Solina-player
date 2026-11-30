@@ -177,6 +177,10 @@ fun VideoPlayerSurface(
                 .pointerInput(Unit) {
                     val slopPx = viewConfiguration.touchSlop
                     var lastTapTimeMs = 0L
+                    // Rapid repeat taps on the same side keep seeking (+10, +20, +30 ...).
+                    var lastSeekTapMs = 0L
+                    var chainSide = 0
+                    var chainTotalMs = 0L
 
                     kotlinx.coroutines.coroutineScope {
                         awaitEachGesture {
@@ -398,24 +402,33 @@ fun VideoPlayerSurface(
                                     VideoGestureMode.Undecided -> {
                                         if (!longPressFired && !draggedWithGesturesOff) {
                                             val now = System.currentTimeMillis()
-                                            if (now - lastTapTimeMs < 240L) {
+                                            val tapX = down.position.x
+                                            val side = when {
+                                                tapX < size.width / 3f -> -1
+                                                tapX > size.width * 2f / 3f -> 1
+                                                else -> 0
+                                            }
+                                            val chained = side != 0 && side == chainSide && now - lastSeekTapMs < 600L
+                                            if (now - lastTapTimeMs < 240L || chained) {
                                                 onCancelPendingSingleTap()
                                                 lastTapTimeMs = 0L
-                                                val tapX = down.position.x
                                                 val dur = durationMsProvider()
                                                 val cur = positionMsProvider()
-                                                when {
-                                                    tapX < size.width / 3f -> {
-                                                        onSeekBy(-10_000L)
-                                                        val target = (cur - 10_000L).coerceIn(0L, dur.coerceAtLeast(0L))
-                                                        onFeedback("« 10s • ${formatVideoTimeShort(target)}")
-                                                    }
-                                                    tapX > size.width * 2f / 3f -> {
-                                                        onSeekBy(10_000L)
-                                                        val target = (cur + 10_000L).coerceIn(0L, dur.coerceAtLeast(0L))
-                                                        onFeedback("10s » • ${formatVideoTimeShort(target)}")
+                                                when (side) {
+                                                    -1, 1 -> {
+                                                        chainTotalMs = if (chained) chainTotalMs + 10_000L else 10_000L
+                                                        chainSide = side
+                                                        lastSeekTapMs = now
+                                                        onSeekBy(side * 10_000L)
+                                                        val target = (cur + side * 10_000L).coerceIn(0L, dur.coerceAtLeast(0L))
+                                                        val secs = chainTotalMs / 1000L
+                                                        onFeedback(
+                                                            if (side < 0) "« ${secs}s • ${formatVideoTimeShort(target)}"
+                                                            else "${secs}s » • ${formatVideoTimeShort(target)}"
+                                                        )
                                                     }
                                                     else -> {
+                                                        chainSide = 0
                                                         onZoomScaleChange(1f)
                                                         onFeedback("100%")
                                                     }

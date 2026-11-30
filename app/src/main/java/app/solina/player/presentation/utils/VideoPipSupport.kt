@@ -44,7 +44,8 @@ object VideoPipContract {
         isPlaying: Boolean,
         videoWidth: Int,
         videoHeight: Int,
-        autoEnter: Boolean
+        autoEnter: Boolean,
+        sourceRect: android.graphics.Rect? = null
     ): PictureInPictureParams {
         val ratio = clampAspectRatio(videoWidth, videoHeight)
         val actions = listOf(
@@ -73,6 +74,8 @@ object VideoPipContract {
         val builder = PictureInPictureParams.Builder()
             .setAspectRatio(ratio)
             .setActions(actions)
+        // Smooth enter/exit animation from the actual video bounds.
+        sourceRect?.let { builder.setSourceRectHint(it) }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             builder.setAutoEnterEnabled(autoEnter)
             builder.setSeamlessResizeEnabled(true)
