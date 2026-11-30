@@ -353,7 +353,6 @@
     <string name="video_selection_delete_failed">Could not delete videos</string>
     <string name="video_selection_delete_cancelled">Deletion cancelled</string>
     <string name="video_selection_deleted_count">%1$d videos deleted</string>
-    <string name="video_selection_cannot_delete_playing">Cannot delete the video that is playing</string>
     <string name="video_selection_rename_title">Rename video</string>
     <string name="video_selection_rename_hint">Video name</string>
     <string name="video_selection_rename_done">Video renamed</string>

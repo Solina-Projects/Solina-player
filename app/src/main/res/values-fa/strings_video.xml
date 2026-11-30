@@ -353,7 +353,6 @@
     <string name="video_selection_delete_failed">حذف ویدیوها انجام نشد</string>
     <string name="video_selection_delete_cancelled">حذف لغو شد</string>
     <string name="video_selection_deleted_count">%1$d ویدیو حذف شد</string>
-    <string name="video_selection_cannot_delete_playing">نمی‌شود ویدیوی در حال پخش را حذف کرد</string>
     <string name="video_selection_rename_title">تغییر نام ویدیو</string>
     <string name="video_selection_rename_hint">نام ویدیو</string>
     <string name="video_selection_rename_done">نام ویدیو عوض شد</string>

@@ -17,6 +17,7 @@ import app.solina.player.data.model.PlaybackQueueSnapshot
 import app.solina.player.data.model.Playlist
 import app.solina.player.data.model.ExternalVideoSubtitle
 import app.solina.player.data.model.VideoBookmark
+import app.solina.player.data.model.VideoPlaybackSettings
 import app.solina.player.data.model.VideoPlaylistEntry
 import app.solina.player.data.model.VideoProgressEntry
 import app.solina.player.data.model.SortOption
@@ -301,6 +302,8 @@ constructor(
         val VIDEO_SUBTITLE_BACKGROUND = intPreferencesKey("video_subtitle_background_mode")
         val VIDEO_SUBTITLE_EDGE_TYPE = intPreferencesKey("video_subtitle_edge_type")
         val VIDEO_PROGRESS_MAP_JSON = stringPreferencesKey("video_progress_map_json")
+        val VIDEO_PLAYBACK_SETTINGS_JSON =
+            stringPreferencesKey("video_playback_settings_json")
 
         // Settings reorg + Video settings (round 15, wave 1, 2026-11-17):
         // decoder choice, resume behaviour and swipe gestures, surfaced in
@@ -1249,6 +1252,87 @@ constructor(
                 ) + withoutCurrent).take(200)
             }
             preferences[PreferencesKeys.VIDEO_PROGRESS_MAP_JSON] = json.encodeToString(updated)
+        }
+    }
+
+    suspend fun clearVideoProgress(uri: String) {
+        dataStore.edit { preferences ->
+            val current = runCatching {
+                json.decodeFromString<List<VideoProgressEntry>>(
+                    preferences[PreferencesKeys.VIDEO_PROGRESS_MAP_JSON] ?: "[]"
+                )
+            }.getOrElse { emptyList() }
+            preferences[PreferencesKeys.VIDEO_PROGRESS_MAP_JSON] =
+                json.encodeToString(current.filterNot { it.uri == uri })
+        }
+    }
+
+    /** Per-video playback choices (subtitle / audio track, speed, brightness). */
+    val videoPlaybackSettingsMapFlow: Flow<Map<String, VideoPlaybackSettings>> =
+        dataStore.data.map { preferences ->
+            val raw = preferences[PreferencesKeys.VIDEO_PLAYBACK_SETTINGS_JSON] ?: return@map emptyMap()
+            runCatching {
+                json.decodeFromString<List<VideoPlaybackSettings>>(raw)
+                    .associateBy { it.uri }
+            }.getOrElse { emptyMap() }
+        }.distinctUntilChanged()
+
+    private suspend fun updateVideoPlaybackSettings(
+        uri: String,
+        update: (VideoPlaybackSettings) -> VideoPlaybackSettings
+    ) {
+        dataStore.edit { preferences ->
+            val current = runCatching {
+                json.decodeFromString<List<VideoPlaybackSettings>>(
+                    preferences[PreferencesKeys.VIDEO_PLAYBACK_SETTINGS_JSON] ?: "[]"
+                )
+            }.getOrElse { emptyList() }
+            val existing = current.firstOrNull { it.uri == uri }
+                ?: VideoPlaybackSettings(uri = uri)
+            val updated = update(existing).copy(updatedAtMs = System.currentTimeMillis())
+            preferences[PreferencesKeys.VIDEO_PLAYBACK_SETTINGS_JSON] =
+                json.encodeToString(
+                    (listOf(updated) + current.filterNot { it.uri == uri }).take(200)
+                )
+        }
+    }
+
+    /**
+     * Remember the subtitle choice for a video. `label = null` means the
+     * user explicitly turned subtitles off (stored as ""); a missing entry
+     * means "never chosen, use the player's default".
+     */
+    suspend fun saveVideoSubtitleChoice(uri: String, label: String?) {
+        updateVideoPlaybackSettings(uri) { it.copy(subtitleLabel = label ?: "") }
+    }
+
+    /** Remember the audio track choice for a video. */
+    suspend fun saveVideoAudioChoice(uri: String, label: String) {
+        updateVideoPlaybackSettings(uri) { it.copy(audioLabel = label) }
+    }
+
+    /** Remember the playback speed chosen for a video. */
+    suspend fun saveVideoSpeedChoice(uri: String, speed: Float) {
+        updateVideoPlaybackSettings(uri) { it.copy(speed = speed) }
+    }
+
+    /** Remember the gesture-set brightness for a video (0.05..1). */
+    suspend fun saveVideoBrightnessChoice(uri: String, brightness: Float) {
+        updateVideoPlaybackSettings(uri) {
+            it.copy(brightness = brightness.coerceIn(0.05f, 1f))
+        }
+    }
+
+    /** Forget all remembered playback choices for a video (e.g. on delete). */
+    suspend fun clearVideoPlaybackSettings(uri: String) {
+        dataStore.edit { preferences ->
+            val current = runCatching {
+                json.decodeFromString<List<VideoPlaybackSettings>>(
+                    preferences[PreferencesKeys.VIDEO_PLAYBACK_SETTINGS_JSON] ?: "[]"
+                )
+            }.getOrElse { emptyList() }
+            preferences[PreferencesKeys.VIDEO_PLAYBACK_SETTINGS_JSON] =
+                json.encodeToString(current.filterNot { it.uri == uri })
         }
     }
 

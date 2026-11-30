@@ -242,25 +242,19 @@ class VideoViewModel @Inject constructor(
     private var pendingVideoRename: Pair<VideoItem, String>? = null
 
     /**
-     * Delete the given videos. The video that is currently playing is
-     * never deleted. On Android 11+ the system delete dialog is shown
-     * (MediaStore.createDeleteRequest) and the actual delete happens in
-     * [onVideoDeletePermissionResult]. Otherwise the in-app confirmation
+     * Delete the given videos — including the one that is currently playing.
+     * Playback of a video being deleted is stopped first (in
+     * [deleteVideosFromStore]) so the player releases the file before
+     * MediaStore deletes it. On Android 11+ the system delete dialog is
+     * shown (MediaStore.createDeleteRequest) and the actual delete happens
+     * in [onVideoDeletePermissionResult]. Otherwise the in-app confirmation
      * dialog is used ([pendingVideoDeleteConfirm] + [confirmVideoDelete]).
      */
     fun requestDeleteVideos(videos: List<VideoItem>) {
         viewModelScope.launch {
-            val playingUri = videoPlaybackHolder.currentVideo.value?.contentUriString
-            val deletable = videos.filter { it.contentUriString != playingUri }
-            val skipped = videos.size - deletable.size
-            if (deletable.isEmpty()) {
-                if (videos.isNotEmpty()) {
-                    _videoToastEvents.emit(
-                        appContext.getString(R.string.video_selection_cannot_delete_playing)
-                    )
-                }
-                return@launch
-            }
+            if (videos.isEmpty()) return@launch
+            val deletable = videos
+            val skipped = 0
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val uris = deletable.map { Uri.parse(it.contentUriString) }
                 val request = withContext(Dispatchers.IO) {
@@ -322,6 +316,12 @@ class VideoViewModel @Inject constructor(
 
     private fun deleteVideosFromStore(videos: List<VideoItem>, skippedCount: Int) {
         viewModelScope.launch {
+            // Stop playback first when the playing video is among the ones
+            // being deleted, so the player releases the file before
+            // MediaStore deletes it.
+            videos.forEach { video ->
+                videoPlaybackHolder.stopIfPlaying(video.contentUriString)
+            }
             var deleted = 0
             withContext(Dispatchers.IO) {
                 videos.forEach { video ->
@@ -337,6 +337,17 @@ class VideoViewModel @Inject constructor(
                         }
                         runCatching {
                             userPreferencesRepository.setVideoFavourite(video.contentUriString, false)
+                        }
+                        runCatching {
+                            userPreferencesRepository.clearVideoProgress(video.contentUriString)
+                        }
+                        runCatching {
+                            userPreferencesRepository.clearVideoPlaybackSettings(video.contentUriString)
+                        }
+                        if (videoResumeUri.value == video.contentUriString) {
+                            runCatching {
+                                userPreferencesRepository.clearVideoResume()
+                            }
                         }
                     }
                 }

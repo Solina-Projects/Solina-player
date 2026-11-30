@@ -889,6 +889,27 @@ class VideoPlaybackHolder @Inject constructor(
         exoPlayer?.pause()
     }
 
+    /**
+     * Stop playback of [uri] and drop it from the player, releasing the file
+     * so it can be deleted. No-op when another video (or nothing) is playing.
+     */
+    fun stopIfPlaying(uri: String) {
+        if (_currentVideo.value?.contentUriString != uri) return
+        exoPlayer?.let { player ->
+            player.pause()
+            player.stop()
+            player.clearMediaItems()
+        }
+        _currentVideo.value = null
+        _queueUris.value = emptyList()
+        _isPlaying.value = false
+        _positionMs.value = 0L
+        _durationMs.value = 0L
+        _tracks.value = null
+        clearABRepeat()
+        stopBackgroundService()
+    }
+
     fun resume() {
         exoPlayer?.play()
     }

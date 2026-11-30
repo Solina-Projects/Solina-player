@@ -39,6 +39,25 @@ data class VideoProgressEntry(
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 }
 
+/**
+ * Per-video playback choices remembered across sessions: the subtitle and
+ * audio track the user picked, the playback speed, and the gesture-set
+ * screen brightness. Restored when the video is (re)opened from the mini
+ * player, Home, or the player itself.
+ * `subtitleLabel = null` means never set (use the player's default);
+ * `subtitleLabel = ""` means the user explicitly turned subtitles off.
+ * The other null fields likewise mean "never set, use the default".
+ */
+@Serializable
+data class VideoPlaybackSettings(
+    val uri: String,
+    val subtitleLabel: String? = null,
+    val audioLabel: String? = null,
+    val speed: Float? = null,
+    val brightness: Float? = null,
+    val updatedAtMs: Long = 0L
+)
+
 /** Subtitle style (text size / colour / background / edge), persisted per key. */
 data class VideoSubtitleStyle(
     val textSizeSp: Float = 20f,
