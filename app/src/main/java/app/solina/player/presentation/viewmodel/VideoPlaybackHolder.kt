@@ -130,6 +130,7 @@ class VideoPlaybackHolder @Inject constructor(
     private val _bPointMs = MutableStateFlow(-1L)
     val bPointMs: StateFlow<Long> = _bPointMs.asStateFlow()
     private var abRepeatJob: Job? = null
+    private var abMessage: androidx.media3.exoplayer.PlayerMessage? = null
 
     // Sleep timer (lives in holder so background playback sleep timer continues ticking).
     private val _sleepTimerMinutes = MutableStateFlow(0)
@@ -191,6 +192,9 @@ class VideoPlaybackHolder @Inject constructor(
 
     private var pollJob: Job? = null
 
+    /** URI already auto-retried with the software decoder (so we never loop). */
+    private var autoRetriedSoftwareUri: String? = null
+
     private val analyticsListener = object : AnalyticsListener {
         override fun onVideoDecoderInitialized(
             eventTime: AnalyticsListener.EventTime,
@@ -248,6 +252,20 @@ class VideoPlaybackHolder @Inject constructor(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val uri = mediaItem?.localConfiguration?.uri?.toString() ?: return
+            // A video that finished on its own and moved to the next queue item must
+            // not stay "half-watched": clear its saved progress (position 0 removes it).
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                _currentVideo.value?.takeIf { it.contentUriString != uri }?.let { finished ->
+                    scope.launch {
+                        userPreferencesRepository.saveVideoProgress(
+                            uri = finished.contentUriString,
+                            positionMs = 0L,
+                            durationMs = finished.durationMs
+                        )
+                    }
+                }
+            }
+            if (autoRetriedSoftwareUri != uri) autoRetriedSoftwareUri = null
             activeVideoDecoderName = null
             _playbackError.value = null
             _positionMs.value = 0L
@@ -275,6 +293,19 @@ class VideoPlaybackHolder @Inject constructor(
                 ?: error.errorCodeName
             val canRetrySw = playerDecoderMode != "software"
             Timber.tag("VideoPlaybackHolder").e(error, "Video playback error for %s", uri)
+            // Decoder failures: transparently retry once with the software decoder
+            // instead of showing a raw technical error.
+            val isDecoderError = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+            if (isDecoderError && canRetrySw && uri.isNotBlank() && autoRetriedSoftwareUri != uri) {
+                autoRetriedSoftwareUri = uri
+                // Post (non-immediate) so the player is not released inside its own callback.
+                scope.launch(Dispatchers.Main) { retryWithSoftwareDecoder() }
+                return
+            }
             _playbackError.value = VideoPlaybackError(
                 uri = uri,
                 message = message,
@@ -505,30 +536,25 @@ class VideoPlaybackHolder @Inject constructor(
         _playbackError.value = null
     }
 
-    fun retryCurrent() {
-        val uri = _currentVideo.value?.contentUriString
-            ?: _playbackError.value?.uri?.takeIf { it.isNotBlank() }
-            ?: return
-        val pos = _positionMs.value
-        _playbackError.value = null
-        val p = ensurePlayer()
-        p.setMediaItem(buildMediaItem(uri))
-        p.prepare()
-        if (pos > 0L) p.seekTo(pos)
-        p.play()
-        _isLoading.value = true
-    }
+    fun retryCurrent() = rebuildAndResume(forceSoftware = false)
 
-    fun retryWithSoftwareDecoder() {
+    fun retryWithSoftwareDecoder() = rebuildAndResume(forceSoftware = true)
+
+    /**
+     * Re-prepares playback at the same position, keeping the whole queue and the
+     * current index (the old retry collapsed the queue to a single item).
+     */
+    private fun rebuildAndResume(forceSoftware: Boolean) {
         val uri = _currentVideo.value?.contentUriString
             ?: _playbackError.value?.uri?.takeIf { it.isNotBlank() }
             ?: return
-        val pos = _positionMs.value
+        val pos = _positionMs.value.takeIf { it > 0L } ?: currentPositionMs()
+        val queue = _queueUris.value.takeIf { it.isNotEmpty() && uri in it } ?: listOf(uri)
+        val index = queue.indexOf(uri).coerceAtLeast(0)
         _playbackError.value = null
-        val p = ensurePlayer(forceRebuildSoftware = true)
-        p.setMediaItem(buildMediaItem(uri))
+        val p = ensurePlayer(forceRebuildSoftware = forceSoftware)
+        p.setMediaItems(queue.map { buildMediaItem(it) }, index, pos.coerceAtLeast(0L))
         p.prepare()
-        if (pos > 0L) p.seekTo(pos)
         p.play()
         _isLoading.value = true
     }
@@ -780,22 +806,32 @@ class VideoPlaybackHolder @Inject constructor(
                 return
             }
             _bPointMs.value = b
-            abRepeatJob?.cancel()
-            abRepeatJob = scope.launch {
-                while (isActive) {
-                    delay(200)
-                    val p = exoPlayer ?: break
-                    if (p.isPlaying && p.currentPosition >= _bPointMs.value && _bPointMs.value > 0) {
-                        p.seekTo(_aPointMs.value)
-                    }
-                }
-            }
+            scheduleAbLoopMessage(b)
             return
         }
         clearABRepeat()
     }
 
+    /**
+     * Frame-accurate A-B loop: Media3 delivers the message exactly when playback
+     * reaches point B (no 200 ms polling overshoot), then we jump back to A.
+     */
+    private fun scheduleAbLoopMessage(bMs: Long) {
+        val player = exoPlayer ?: return
+        abMessage?.cancel()
+        abMessage = player.createMessage { _, _ ->
+            val a = _aPointMs.value
+            if (a >= 0L && _bPointMs.value > a) exoPlayer?.seekTo(a)
+        }
+            .setLooper(android.os.Looper.getMainLooper())
+            .setPosition(player.currentMediaItemIndex, bMs)
+            .setDeleteAfterDelivery(false)
+            .send()
+    }
+
     fun clearABRepeat() {
+        abMessage?.cancel()
+        abMessage = null
         abRepeatJob?.cancel()
         abRepeatJob = null
         _aPointMs.value = -1L
