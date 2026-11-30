@@ -142,6 +142,8 @@ data class SettingsUiState(
     val videoSubtitleTextColorArgb: Int = -1,
     val videoSubtitleBackgroundMode: Int = 1,
     val videoSwipeGesturesEnabled: Boolean = true,
+    val videoSwapSwipeSides: Boolean = false,
+    val videoSubtitleTreeUri: String? = null,
     val developerModeEnabled: Boolean = false
 )
 
@@ -480,6 +482,18 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.videoSwipeGesturesEnabledFlow.collect { enabled ->
                 _uiState.update { it.copy(videoSwipeGesturesEnabled = enabled) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.videoSwapSwipeSidesFlow.collect { swap ->
+                _uiState.update { it.copy(videoSwapSwipeSides = swap) }
+            }
+        }
+
+        viewModelScope.launch {
+            userPreferencesRepository.videoSubtitleTreeUriFlow.collect { uri ->
+                _uiState.update { it.copy(videoSubtitleTreeUri = uri) }
             }
         }
 
@@ -863,6 +877,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             userPreferencesRepository.setVideoSubtitleBackground(mode)
         }
+    }
+
+    fun setVideoSwapSwipeSides(swap: Boolean) {
+        viewModelScope.launch { userPreferencesRepository.setVideoSwapSwipeSides(swap) }
+    }
+
+    fun setVideoSubtitleTreeUri(uri: String?) {
+        viewModelScope.launch { userPreferencesRepository.setVideoSubtitleTreeUri(uri) }
     }
 
     fun setVideoSwipeGesturesEnabled(enabled: Boolean) {

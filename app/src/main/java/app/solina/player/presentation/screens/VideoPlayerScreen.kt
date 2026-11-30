@@ -208,6 +208,7 @@ fun VideoPlayerScreen(
     val aspectMode by videoPlayerViewModel.aspectMode.collectAsStateWithLifecycle()
     val backgroundPlayback by videoPlayerViewModel.backgroundPlayback.collectAsStateWithLifecycle()
     val swipeGesturesEnabled by videoPlayerViewModel.swipeGesturesEnabled.collectAsStateWithLifecycle()
+    val swapSwipeSides by videoPlayerViewModel.swapSwipeSides.collectAsStateWithLifecycle()
     val nightLight by videoPlayerViewModel.nightLight.collectAsStateWithLifecycle()
     val brightness by videoPlayerViewModel.brightness.collectAsStateWithLifecycle()
     val sleepTimerMinutes by videoPlayerViewModel.sleepTimerMinutes.collectAsStateWithLifecycle()
@@ -229,6 +230,9 @@ fun VideoPlayerScreen(
     val subtitleStyle by videoPlayerViewModel.subtitleStyle.collectAsStateWithLifecycle()
     val actionMessage by videoPlayerViewModel.actionMessage.collectAsStateWithLifecycle()
     val isFullscreen by videoPlayerViewModel.isFullscreen.collectAsStateWithLifecycle()
+    val subtitleDelayMs by videoPlayerViewModel.subtitleDelayMs.collectAsStateWithLifecycle()
+    val boostDb by videoPlayerViewModel.boostDb.collectAsStateWithLifecycle()
+    val displaySize by videoPlayerViewModel.displaySize.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     val view = LocalView.current
@@ -398,6 +402,13 @@ fun VideoPlayerScreen(
             if (event == Lifecycle.Event.ON_STOP && !backgroundPlayback && !inPipNow) {
                 videoPlayerViewModel.pause()
             }
+            // Background audio only: stop decoding video frames nobody can see.
+            if (event == Lifecycle.Event.ON_STOP && backgroundPlayback && !inPipNow) {
+                videoPlayerViewModel.setVideoTrackEnabled(false)
+            }
+            if (event == Lifecycle.Event.ON_START) {
+                videoPlayerViewModel.setVideoTrackEnabled(true)
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -430,6 +441,7 @@ fun VideoPlayerScreen(
     DisposableEffect(Unit) {
         onDispose {
             videoPlayerViewModel.onLeavePlayer()
+            VideoSeekPreviewCache.release()
             PhoneOrientationPolicy.videoPlayerActive = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             ScreenAwakeCoordinator.reset(view)
@@ -569,9 +581,12 @@ fun VideoPlayerScreen(
         val params = VideoPipContract.buildParams(
             context = act,
             isPlaying = isPlaying,
-            videoWidth = currentVideo?.width ?: 16,
-            videoHeight = currentVideo?.height ?: 9,
-            autoEnter = isPlaying
+            videoWidth = displaySize?.first ?: currentVideo?.width ?: 16,
+            videoHeight = displaySize?.second ?: currentVideo?.height ?: 9,
+            autoEnter = isPlaying,
+            sourceRect = playerViewRef?.let { pv ->
+                android.graphics.Rect().takeIf { pv.getGlobalVisibleRect(it) }
+            }
         )
         runCatching {
             act.enterPictureInPictureMode(params)
@@ -690,6 +705,7 @@ fun VideoPlayerScreen(
             controlsLocked = controlsLocked,
             inPip = inPip,
             swipeGesturesEnabled = swipeGesturesEnabled,
+            swapSwipeSides = swapSwipeSides,
             playbackSpeed = playbackSpeed,
             availableSpeeds = speedOptions,
             lastHoldSpeed = lastHoldSpeed,
@@ -815,7 +831,7 @@ fun VideoPlayerScreen(
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null,
+                            contentDescription = stringResource(R.string.auth_cd_back),
                             tint = Color.White
                         )
                     }
@@ -1154,6 +1170,7 @@ fun VideoPlayerScreen(
                     isPlaying = isPlaying,
                     classicStyle = appearance.seekBarStyle == SeekBarStyleNames.CLASSIC,
                     externalSeekPreviewMs = seekPreviewMs,
+                    markersMs = bookmarks.map { it.positionMs },
                     onScrubStart = {
                         scrubbing = true
                         poke()
@@ -1223,7 +1240,9 @@ fun VideoPlayerScreen(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                    contentDescription = null,
+                                    contentDescription = stringResource(
+                                        if (isPlaying) R.string.video_pause else R.string.play_playback
+                                    ),
                                     tint = Color.Black,
                                     modifier = Modifier.size((30f * bottomBarScale).dp)
                                 )
@@ -1411,6 +1430,10 @@ fun VideoPlayerScreen(
                         onBackground = { videoPlayerViewModel.setSubtitleBackground(it) },
                         onEdgeType = { videoPlayerViewModel.setSubtitleEdgeType(it) },
                         onClose = { showSubtitlePanel = false },
+                        subtitleDelayMs = subtitleDelayMs,
+                        onSubtitleDelay = if (videoPlayerViewModel.hasExternalSubtitle()) {
+                            { videoPlayerViewModel.setSubtitleDelay(it) }
+                        } else null,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -1471,7 +1494,11 @@ fun VideoPlayerScreen(
             onTextColor = { videoPlayerViewModel.setSubtitleTextColor(it) },
             onBackground = { videoPlayerViewModel.setSubtitleBackground(it) },
             onEdgeType = { videoPlayerViewModel.setSubtitleEdgeType(it) },
-            onDismiss = { showSubtitlePanel = false }
+            onDismiss = { showSubtitlePanel = false },
+            subtitleDelayMs = subtitleDelayMs,
+            onSubtitleDelay = if (videoPlayerViewModel.hasExternalSubtitle()) {
+                { videoPlayerViewModel.setSubtitleDelay(it) }
+            } else null
         )
     }
 
@@ -1484,7 +1511,9 @@ fun VideoPlayerScreen(
             brightness = brightness,
             onNightLight = { videoPlayerViewModel.setNightLight(it) },
             onBrightness = { videoPlayerViewModel.setBrightness(it) },
-            onDismiss = { showAudioDisplayDialog = false }
+            onDismiss = { showAudioDisplayDialog = false },
+            boostDb = boostDb,
+            onBoost = { videoPlayerViewModel.setBoostDb(it) }
         )
     }
 
@@ -1617,7 +1646,8 @@ private fun VideoSeekBarSection(
     classicStyle: Boolean,
     externalSeekPreviewMs: Long,
     onScrubStart: () -> Unit,
-    onScrubStop: (Long) -> Unit
+    onScrubStop: (Long) -> Unit,
+    markersMs: List<Long> = emptyList()
 ) {
     val context = LocalContext.current
     val positionMs by positionMsFlow.collectAsStateWithLifecycle()
@@ -1736,37 +1766,58 @@ private fun VideoSeekBarSection(
                 modifier = Modifier.padding(start = 4.dp)
             )
         }
-        if (classicStyle) {
-            Slider(
-                value = seekFraction,
-                onValueChange = onValueChange,
-                onValueChangeFinished = onValueChangeFinished,
-                enabled = durationMs > 0L,
-                colors = SliderDefaults.colors(
-                    thumbColor = Color.White,
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            if (classicStyle) {
+                Slider(
+                    value = seekFraction,
+                    onValueChange = onValueChange,
+                    onValueChangeFinished = onValueChangeFinished,
+                    enabled = durationMs > 0L,
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = videoAccentColor,
+                        inactiveTrackColor = Color.White.copy(alpha = 0.35f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                )
+            } else {
+                WavySliderExpressive(
+                    value = { seekFraction },
+                    onValueChange = onValueChange,
+                    onValueChangeFinished = onValueChangeFinished,
+                    enabled = durationMs > 0L,
                     activeTrackColor = videoAccentColor,
-                    inactiveTrackColor = Color.White.copy(alpha = 0.35f)
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp)
-            )
-        } else {
-            WavySliderExpressive(
-                value = { seekFraction },
-                onValueChange = onValueChange,
-                onValueChangeFinished = onValueChangeFinished,
-                enabled = durationMs > 0L,
-                activeTrackColor = videoAccentColor,
-                inactiveTrackColor = Color.White.copy(alpha = 0.35f),
-                thumbColor = Color.White,
-                isPlaying = isPlaying,
-                thumbRadius = 7.dp,
-                thumbLineHeightWhenInteracting = 16.dp,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 8.dp)
-            )
+                    inactiveTrackColor = Color.White.copy(alpha = 0.35f),
+                    thumbColor = Color.White,
+                    isPlaying = isPlaying,
+                    thumbRadius = 7.dp,
+                    thumbLineHeightWhenInteracting = 16.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                )
+            }
+            if (markersMs.isNotEmpty() && durationMs > 0L) {
+                // Bookmark ticks over the track (non-interactive, so seeking is unaffected).
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(20.dp)
+                        .padding(horizontal = 18.dp)
+                ) {
+                    markersMs.forEach { ms ->
+                        val x = size.width * (ms.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+                        drawLine(
+                            color = Color(0xFFFFC857),
+                            start = androidx.compose.ui.geometry.Offset(x, size.height * 0.12f),
+                            end = androidx.compose.ui.geometry.Offset(x, size.height * 0.88f),
+                            strokeWidth = 3.dp.toPx()
+                        )
+                    }
+                }
+            }
         }
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
             Text(

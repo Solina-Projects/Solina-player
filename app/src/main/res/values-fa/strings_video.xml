@@ -93,6 +93,7 @@
     <string name="home_music_count_label">%1$d آهنگ</string>
     <string name="home_video_count_label">%1$d ویدیو</string>
     <string name="home_recent_music_title">موزیک‌های تازه اضافه‌شده</string>
+    <string name="home_continue_recent_videos_title">ادامه‌ی تماشا و ویدیوهای تازه</string>
     <string name="home_recent_videos_title">ویدیوهای تازه اضافه‌شده</string>
     <string name="home_see_all">مشاهدهٔ همه</string>
     <string name="home_customize_title">شخصی‌سازی خانه</string>
@@ -170,6 +171,13 @@
     <string name="video_grid_menu_tutorial">آموزش</string>
     <string name="video_grid_menu_more">بیشتر</string>
     <string name="video_subtitle_open">باز کردن فایل زیرنویس</string>
+    <string name="video_subtitle_delay">تأخیر زیرنویس</string>
+    <string name="video_subtitle_delay_reset">بازنشانی</string>
+    <string name="video_audio_boost">تقویت صدا</string>
+    <string name="video_swap_swipe_sides_title">جابه‌جایی سمت حجم و روشنایی</string>
+    <string name="video_swap_swipe_sides_desc">کشیدن چپ = روشنایی، کشیدن راست = حجم صدا</string>
+    <string name="video_subtitle_folder_title">پوشه‌ی زیرنویس</string>
+    <string name="video_subtitle_folder_none">تنظیم نشده – پوشه‌ی فایل‌های .srt را انتخاب کنید</string>
     <string name="video_subtitle_open_hint">یک فایل .srt یا .vtt یا .ass یا .ssa انتخاب کنید</string>
     <string name="video_subtitle_settings">تنظیمات زیرنویس</string>
     <string name="video_subtitle_text_size">اندازهٔ متن</string>

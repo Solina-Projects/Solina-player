@@ -80,6 +80,10 @@ class VideoPlayerViewModel @Inject constructor(
         userPreferencesRepository.videoSwipeGesturesEnabledFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    val swapSwipeSides: StateFlow<Boolean> =
+        userPreferencesRepository.videoSwapSwipeSidesFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     fun setBackgroundPlayback(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setVideoBackgroundPlayback(enabled)
@@ -133,14 +137,41 @@ class VideoPlayerViewModel @Inject constructor(
         val audioGroups = player.currentTracks.groups
             .filter { it.type == C.TRACK_TYPE_AUDIO }
         _audioTrackLabels.value = audioGroups.mapIndexed { index, group ->
-            val format = group.mediaTrackGroup.getFormat(0)
-            format.label?.takeIf { it.isNotBlank() }
-                ?: format.language?.takeIf { it.isNotBlank() }
-                ?: "Track ${index + 1}"
+            describeAudioTrack(group.mediaTrackGroup.getFormat(0), index)
         }
         _selectedAudioTrack.value = audioGroups.indexOfFirst { group ->
             group.isSelected
         }.coerceAtLeast(0)
+    }
+
+    /** "فارسی · AC3 · 5.1" style label instead of a bare "Track 2". */
+    private fun describeAudioTrack(format: androidx.media3.common.Format, index: Int): String {
+        val language = format.language?.takeIf { it.isNotBlank() && it != "und" }?.let { tag ->
+            java.util.Locale.forLanguageTag(tag).getDisplayLanguage(java.util.Locale.getDefault())
+                .takeIf { it.isNotBlank() } ?: tag
+        }
+        val head = format.label?.takeIf { it.isNotBlank() } ?: language ?: "Track ${index + 1}"
+        val codec = when (format.sampleMimeType) {
+            androidx.media3.common.MimeTypes.AUDIO_AC3 -> "AC3"
+            androidx.media3.common.MimeTypes.AUDIO_E_AC3,
+            androidx.media3.common.MimeTypes.AUDIO_E_AC3_JOC -> "E-AC3"
+            androidx.media3.common.MimeTypes.AUDIO_DTS,
+            androidx.media3.common.MimeTypes.AUDIO_DTS_HD -> "DTS"
+            androidx.media3.common.MimeTypes.AUDIO_TRUEHD -> "TrueHD"
+            androidx.media3.common.MimeTypes.AUDIO_AAC -> "AAC"
+            androidx.media3.common.MimeTypes.AUDIO_OPUS -> "Opus"
+            androidx.media3.common.MimeTypes.AUDIO_FLAC -> "FLAC"
+            androidx.media3.common.MimeTypes.AUDIO_MPEG -> "MP3"
+            else -> null
+        }
+        val channels = when (val n = format.channelCount) {
+            1 -> "Mono"
+            2 -> "Stereo"
+            6 -> "5.1"
+            8 -> "7.1"
+            else -> if (n > 2) "${n}ch" else null
+        }
+        return listOfNotNull(head, codec, channels).joinToString(" · ")
     }
 
     fun selectAudioTrack(index: Int) {
@@ -355,6 +386,10 @@ class VideoPlayerViewModel @Inject constructor(
         postActionMessage("subtitle_loaded")
     }
 
+    val subtitleDelayMs: StateFlow<Long> = videoPlaybackHolder.subtitleDelayMs
+    fun setSubtitleDelay(delayMs: Long) = videoPlaybackHolder.setSubtitleDelay(delayMs)
+    fun hasExternalSubtitle(): Boolean = videoPlaybackHolder.hasExternalSubtitle()
+
     fun subtitleMimeTypeFor(fileName: String): String? = when (
         fileName.substringAfterLast('.', "").lowercase()
     ) {
@@ -370,6 +405,11 @@ class VideoPlayerViewModel @Inject constructor(
 
     val repeatMode: StateFlow<Int> = videoPlaybackHolder.repeatMode
     fun cycleRepeatMode() = videoPlaybackHolder.cycleRepeatMode()
+
+    val boostDb: StateFlow<Int> = videoPlaybackHolder.boostDb
+    fun setBoostDb(db: Int) = videoPlaybackHolder.setBoostDb(db)
+    val displaySize: StateFlow<Pair<Int, Int>?> = videoPlaybackHolder.displaySize
+    fun setVideoTrackEnabled(enabled: Boolean) = videoPlaybackHolder.setVideoTrackEnabled(enabled)
 
     val isMuted: StateFlow<Boolean> = videoPlaybackHolder.isMuted
     fun toggleMute() = videoPlaybackHolder.toggleMute()

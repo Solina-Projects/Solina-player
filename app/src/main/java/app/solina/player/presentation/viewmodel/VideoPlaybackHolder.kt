@@ -19,6 +19,8 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import app.solina.player.data.media.VideoSubtitleNormalizer
+import app.solina.player.data.media.VideoSubtitleTreeSearcher
 import app.solina.player.data.model.ExternalVideoSubtitle
 import app.solina.player.data.model.VideoItem
 import app.solina.player.data.model.VideoProgressEntry
@@ -107,6 +109,15 @@ class VideoPlaybackHolder @Inject constructor(
     private val _volume = MutableStateFlow(1f)
     val volume: StateFlow<Float> = _volume.asStateFlow()
 
+    /** Real displayed video size (pixel ratio and rotation applied), for PiP aspect ratio. */
+    private val _displaySize = MutableStateFlow<Pair<Int, Int>?>(null)
+    val displaySize: StateFlow<Pair<Int, Int>?> = _displaySize.asStateFlow()
+
+    private val _boostDb = MutableStateFlow(0)
+    val boostDb: StateFlow<Int> = _boostDb.asStateFlow()
+    private var loudnessEnhancer: android.media.audiofx.LoudnessEnhancer? = null
+    private var enhancerSessionId = C.AUDIO_SESSION_ID_UNSET
+
     private val _decoderBadge = MutableStateFlow("HW")
     val decoderBadge: StateFlow<String> = _decoderBadge.asStateFlow()
 
@@ -130,6 +141,7 @@ class VideoPlaybackHolder @Inject constructor(
     private val _bPointMs = MutableStateFlow(-1L)
     val bPointMs: StateFlow<Long> = _bPointMs.asStateFlow()
     private var abRepeatJob: Job? = null
+    private var abMessage: androidx.media3.exoplayer.PlayerMessage? = null
 
     // Sleep timer (lives in holder so background playback sleep timer continues ticking).
     private val _sleepTimerMinutes = MutableStateFlow(0)
@@ -144,6 +156,10 @@ class VideoPlaybackHolder @Inject constructor(
     val pendingResumePromptMs: StateFlow<Long?> = _pendingResumePromptMs.asStateFlow()
 
     private val progressMap = MutableStateFlow<Map<String, VideoProgressEntry>>(emptyMap())
+
+    /** Subtitle delay (+ = later) for the current video, reset on every new video. */
+    private val _subtitleDelayMs = MutableStateFlow(0L)
+    val subtitleDelayMs: StateFlow<Long> = _subtitleDelayMs.asStateFlow()
 
     private val externalSubtitles =
         MutableStateFlow<Map<String, ExternalVideoSubtitle>>(emptyMap())
@@ -191,7 +207,14 @@ class VideoPlaybackHolder @Inject constructor(
 
     private var pollJob: Job? = null
 
+    /** URI already auto-retried with the software decoder (so we never loop). */
+    private var autoRetriedSoftwareUri: String? = null
+
     private val analyticsListener = object : AnalyticsListener {
+        override fun onAudioSessionIdChanged(eventTime: AnalyticsListener.EventTime, audioSessionId: Int) {
+            applyBoost()
+        }
+
         override fun onVideoDecoderInitialized(
             eventTime: AnalyticsListener.EventTime,
             decoderName: String,
@@ -241,6 +264,14 @@ class VideoPlaybackHolder @Inject constructor(
             }
         }
 
+        override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+            if (videoSize.width <= 0 || videoSize.height <= 0) return
+            val w = (videoSize.width * videoSize.pixelWidthHeightRatio).toInt().coerceAtLeast(1)
+            val h = videoSize.height
+            val rotated = videoSize.unappliedRotationDegrees % 180 != 0
+            _displaySize.value = if (rotated) h to w else w to h
+        }
+
         override fun onTracksChanged(tracks: Tracks) {
             _tracks.value = tracks
             computeDecoderBadge()
@@ -248,6 +279,21 @@ class VideoPlaybackHolder @Inject constructor(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val uri = mediaItem?.localConfiguration?.uri?.toString() ?: return
+            // A video that finished on its own and moved to the next queue item must
+            // not stay "half-watched": clear its saved progress (position 0 removes it).
+            if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
+                _currentVideo.value?.takeIf { it.contentUriString != uri }?.let { finished ->
+                    scope.launch {
+                        userPreferencesRepository.saveVideoProgress(
+                            uri = finished.contentUriString,
+                            positionMs = 0L,
+                            durationMs = finished.durationMs
+                        )
+                    }
+                }
+            }
+            if (autoRetriedSoftwareUri != uri) autoRetriedSoftwareUri = null
+            if (uri != _currentVideo.value?.contentUriString) _subtitleDelayMs.value = 0L
             activeVideoDecoderName = null
             _playbackError.value = null
             _positionMs.value = 0L
@@ -275,6 +321,19 @@ class VideoPlaybackHolder @Inject constructor(
                 ?: error.errorCodeName
             val canRetrySw = playerDecoderMode != "software"
             Timber.tag("VideoPlaybackHolder").e(error, "Video playback error for %s", uri)
+            // Decoder failures: transparently retry once with the software decoder
+            // instead of showing a raw technical error.
+            val isDecoderError = error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODER_QUERY_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES ||
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED
+            if (isDecoderError && canRetrySw && uri.isNotBlank() && autoRetriedSoftwareUri != uri) {
+                autoRetriedSoftwareUri = uri
+                // Post (non-immediate) so the player is not released inside its own callback.
+                scope.launch(Dispatchers.Main) { retryWithSoftwareDecoder() }
+                return
+            }
             _playbackError.value = VideoPlaybackError(
                 uri = uri,
                 message = message,
@@ -330,7 +389,12 @@ class VideoPlaybackHolder @Inject constructor(
             builder.setSubtitleConfigurations(
                 listOf(
                     MediaItem.SubtitleConfiguration.Builder(
-                        Uri.parse(external.subUri)
+                        VideoSubtitleNormalizer.prepare(
+                            context = context,
+                            source = Uri.parse(external.subUri),
+                            mimeType = external.mimeType,
+                            delayMs = _subtitleDelayMs.value
+                        )
                     )
                         .setMimeType(external.mimeType)
                         .setLanguage(C.LANGUAGE_UNDETERMINED)
@@ -351,7 +415,15 @@ class VideoPlaybackHolder @Inject constructor(
     private suspend fun maybeAutoLoadSidecarSubtitle(video: VideoItem) {
         if (externalSubtitles.value.containsKey(video.contentUriString)) return
         val videoPath = video.path ?: return
+        val treeUriString = userPreferencesRepository.videoSubtitleTreeUriFlow.first()
         val sidecar = withContext(Dispatchers.IO) {
+            val suffixesForTree = listOf("", ".fa", ".fas", ".per", ".persian", ".en", ".eng")
+            val extensionsForTree = listOf(
+                "srt" to MimeTypes.APPLICATION_SUBRIP,
+                "vtt" to MimeTypes.TEXT_VTT,
+                "ass" to MimeTypes.TEXT_SSA,
+                "ssa" to MimeTypes.TEXT_SSA
+            )
             runCatching {
                 val file = File(videoPath)
                 val parent = file.parentFile ?: return@runCatching null
@@ -363,13 +435,31 @@ class VideoPlaybackHolder @Inject constructor(
                     "ass" to MimeTypes.TEXT_SSA,
                     "ssa" to MimeTypes.TEXT_SSA
                 )
-                for ((ext, mime) in extensions) {
-                    val candidate = File(parent, "$stem.$ext")
-                    if (candidate.exists() && candidate.isFile && candidate.canRead()) {
-                        return@runCatching Triple(Uri.fromFile(candidate), candidate.name, mime)
+                // Plain "name.srt" first, then language-tagged variants ("name.fa.srt", ...).
+                val suffixes = listOf("", ".fa", ".fas", ".per", ".persian", ".en", ".eng")
+                for (suffix in suffixes) {
+                    for ((ext, mime) in extensions) {
+                        val candidate = File(parent, "$stem$suffix.$ext")
+                        if (candidate.exists() && candidate.isFile && candidate.canRead()) {
+                            return@runCatching Triple(Uri.fromFile(candidate), candidate.name, mime)
+                        }
                     }
                 }
                 null
+            }.getOrNull() ?: runCatching {
+                // Android 11+: plain File access to .srt is blocked, so fall back to the
+                // folder the user granted through the Storage Access Framework.
+                val tree = treeUriString?.let(Uri::parse) ?: return@runCatching null
+                val stem = File(videoPath).nameWithoutExtension.takeIf { it.isNotBlank() }
+                    ?: return@runCatching null
+                val names = suffixesForTree.flatMap { suffix ->
+                    extensionsForTree.map { (ext, _) -> "$stem$suffix.$ext" }
+                }
+                val found = VideoSubtitleTreeSearcher.find(context, tree, names) ?: return@runCatching null
+                val foundName = found.lastPathSegment?.substringAfterLast('/') ?: names.first()
+                val mime = extensionsForTree.firstOrNull { (ext, _) -> foundName.endsWith(".$ext", ignoreCase = true) }
+                    ?.second ?: MimeTypes.APPLICATION_SUBRIP
+                Triple(found, foundName, mime)
             }.getOrNull()
         } ?: return
 
@@ -419,6 +509,38 @@ class VideoPlaybackHolder @Inject constructor(
         }
         return label
     }
+
+    /** Rebuilds the current media item (new subtitle / delay) keeping position and play state. */
+    private fun reapplyCurrentMediaItem() {
+        val player = exoPlayer ?: return
+        val uri = _currentVideo.value?.contentUriString ?: return
+        val position = player.currentPosition
+        val wasPlaying = player.isPlaying
+        val index = player.currentMediaItemIndex
+        if (index in 0 until player.mediaItemCount) {
+            player.replaceMediaItem(index, buildMediaItem(uri))
+            player.seekTo(position)
+            if (wasPlaying) player.play() else player.pause()
+        }
+    }
+
+    /** Shifts the active external subtitle by [delayMs] (clamped to +-60 s). */
+    fun setSubtitleDelay(delayMs: Long) {
+        val videoUri = _currentVideo.value?.contentUriString ?: return
+        if (!externalSubtitles.value.containsKey(videoUri)) return
+        _subtitleDelayMs.value = delayMs.coerceIn(-60_000L, 60_000L)
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                externalSubtitles.value[videoUri]?.let {
+                    VideoSubtitleNormalizer.prepare(context, Uri.parse(it.subUri), it.mimeType, _subtitleDelayMs.value)
+                }
+            }
+            reapplyCurrentMediaItem()
+        }
+    }
+
+    fun hasExternalSubtitle(): Boolean =
+        _currentVideo.value?.contentUriString?.let { externalSubtitles.value.containsKey(it) } == true
 
     private fun computeStartPositionFor(
         contentUriString: String,
@@ -484,6 +606,12 @@ class VideoPlaybackHolder @Inject constructor(
                 setPlaybackSpeed(_playbackSpeed.value)
                 shuffleModeEnabled = _shuffleEnabled.value
                 repeatMode = _repeatMode.value
+                val deviceLanguage = java.util.Locale.getDefault().language
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setPreferredAudioLanguages(deviceLanguage)
+                    .setPreferredTextLanguages(deviceLanguage, "en")
+                    .setSelectUndeterminedTextLanguage(true)
+                    .build()
             }
     }
 
@@ -497,6 +625,7 @@ class VideoPlaybackHolder @Inject constructor(
         val player = buildPlayer(forceSoftware = forceRebuildSoftware)
         exoPlayer = player
         _player.value = player
+        _displaySize.value = null
         playerDecoderMode = targetMode
         return player
     }
@@ -505,30 +634,25 @@ class VideoPlaybackHolder @Inject constructor(
         _playbackError.value = null
     }
 
-    fun retryCurrent() {
-        val uri = _currentVideo.value?.contentUriString
-            ?: _playbackError.value?.uri?.takeIf { it.isNotBlank() }
-            ?: return
-        val pos = _positionMs.value
-        _playbackError.value = null
-        val p = ensurePlayer()
-        p.setMediaItem(buildMediaItem(uri))
-        p.prepare()
-        if (pos > 0L) p.seekTo(pos)
-        p.play()
-        _isLoading.value = true
-    }
+    fun retryCurrent() = rebuildAndResume(forceSoftware = false)
 
-    fun retryWithSoftwareDecoder() {
+    fun retryWithSoftwareDecoder() = rebuildAndResume(forceSoftware = true)
+
+    /**
+     * Re-prepares playback at the same position, keeping the whole queue and the
+     * current index (the old retry collapsed the queue to a single item).
+     */
+    private fun rebuildAndResume(forceSoftware: Boolean) {
         val uri = _currentVideo.value?.contentUriString
             ?: _playbackError.value?.uri?.takeIf { it.isNotBlank() }
             ?: return
-        val pos = _positionMs.value
+        val pos = _positionMs.value.takeIf { it > 0L } ?: currentPositionMs()
+        val queue = _queueUris.value.takeIf { it.isNotEmpty() && uri in it } ?: listOf(uri)
+        val index = queue.indexOf(uri).coerceAtLeast(0)
         _playbackError.value = null
-        val p = ensurePlayer(forceRebuildSoftware = true)
-        p.setMediaItem(buildMediaItem(uri))
+        val p = ensurePlayer(forceRebuildSoftware = forceSoftware)
+        p.setMediaItems(queue.map { buildMediaItem(it) }, index, pos.coerceAtLeast(0L))
         p.prepare()
-        if (pos > 0L) p.seekTo(pos)
         p.play()
         _isLoading.value = true
     }
@@ -572,6 +696,7 @@ class VideoPlaybackHolder @Inject constructor(
         }
         val effectiveStartPositionMs = computeStartPositionFor(contentUriString, startPositionMs)
         activeVideoDecoderName = null
+        _subtitleDelayMs.value = 0L
         _queueUris.value = listOf(contentUriString)
         _positionMs.value = 0L
         _durationMs.value = 0L
@@ -631,6 +756,7 @@ class VideoPlaybackHolder @Inject constructor(
         }
         val effectiveStartPositionMs = computeStartPositionFor(wantedUri, startPositionMs)
         activeVideoDecoderName = null
+        _subtitleDelayMs.value = 0L
         _queueUris.value = contentUriStrings
         _positionMs.value = 0L
         _durationMs.value = 0L
@@ -780,22 +906,32 @@ class VideoPlaybackHolder @Inject constructor(
                 return
             }
             _bPointMs.value = b
-            abRepeatJob?.cancel()
-            abRepeatJob = scope.launch {
-                while (isActive) {
-                    delay(200)
-                    val p = exoPlayer ?: break
-                    if (p.isPlaying && p.currentPosition >= _bPointMs.value && _bPointMs.value > 0) {
-                        p.seekTo(_aPointMs.value)
-                    }
-                }
-            }
+            scheduleAbLoopMessage(b)
             return
         }
         clearABRepeat()
     }
 
+    /**
+     * Frame-accurate A-B loop: Media3 delivers the message exactly when playback
+     * reaches point B (no 200 ms polling overshoot), then we jump back to A.
+     */
+    private fun scheduleAbLoopMessage(bMs: Long) {
+        val player = exoPlayer ?: return
+        abMessage?.cancel()
+        abMessage = player.createMessage { _, _ ->
+            val a = _aPointMs.value
+            if (a >= 0L && _bPointMs.value > a) exoPlayer?.seekTo(a)
+        }
+            .setLooper(android.os.Looper.getMainLooper())
+            .setPosition(player.currentMediaItemIndex, bMs)
+            .setDeleteAfterDelivery(false)
+            .send()
+    }
+
     fun clearABRepeat() {
+        abMessage?.cancel()
+        abMessage = null
         abRepeatJob?.cancel()
         abRepeatJob = null
         _aPointMs.value = -1L
@@ -826,6 +962,39 @@ class VideoPlaybackHolder @Inject constructor(
             sleepTickJob?.cancel()
             stopBackgroundService()
         }
+    }
+
+    /** Software volume boost in dB (0 = off, up to +12) using a LoudnessEnhancer. */
+    fun setBoostDb(db: Int) {
+        _boostDb.value = db.coerceIn(0, 12)
+        applyBoost()
+    }
+
+    private fun applyBoost() {
+        val id = exoPlayer?.audioSessionId ?: return
+        if (id == C.AUDIO_SESSION_ID_UNSET) return
+        runCatching {
+            val enhancer = loudnessEnhancer?.takeIf { enhancerSessionId == id } ?: run {
+                runCatching { loudnessEnhancer?.release() }
+                android.media.audiofx.LoudnessEnhancer(id).also {
+                    loudnessEnhancer = it
+                    enhancerSessionId = id
+                }
+            }
+            enhancer.setTargetGain(_boostDb.value * 100)
+            enhancer.enabled = _boostDb.value > 0
+        }.onFailure { Timber.tag("VideoPlaybackHolder").w(it, "LoudnessEnhancer unavailable") }
+    }
+
+    /**
+     * While the app is in the background with background playback on, the video track is
+     * disabled so the decoder stops burning battery for frames nobody sees.
+     */
+    fun setVideoTrackEnabled(enabled: Boolean) {
+        val player = exoPlayer ?: return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !enabled)
+            .build()
     }
 
     fun startBackgroundServiceIfNeeded() {
@@ -913,6 +1082,9 @@ class VideoPlaybackHolder @Inject constructor(
         _durationMs.value = 0L
         exoPlayer?.removeListener(playerListener)
         exoPlayer?.removeAnalyticsListener(analyticsListener)
+        runCatching { loudnessEnhancer?.release() }
+        loudnessEnhancer = null
+        enhancerSessionId = C.AUDIO_SESSION_ID_UNSET
         exoPlayer?.release()
         exoPlayer = null
         _player.value = null
