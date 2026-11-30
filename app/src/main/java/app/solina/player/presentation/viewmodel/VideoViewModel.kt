@@ -31,7 +31,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -64,6 +66,30 @@ class VideoViewModel @Inject constructor(
     val videoProgressMap: StateFlow<Map<String, VideoProgressEntry>> =
         userPreferencesRepository.videoProgressMapFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+
+    /**
+     * Videos that were started but not finished (2%..95% watched, at least 10 s in), most
+     * recently watched first. Resolved by URI, so it never needs a full library scan.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val unfinishedVideos: StateFlow<List<VideoItem>> =
+        videoProgressMap
+            .map { map ->
+                map.values
+                    .filter { it.fraction in 0.02f..0.95f && it.positionMs >= 10_000L }
+                    .sortedByDescending { it.updatedAtMs }
+                    .take(UNFINISHED_VIDEOS_LIMIT)
+                    .map { it.uri }
+            }
+            .distinctUntilChanged()
+            .mapLatest { uris ->
+                if (uris.isEmpty()) emptyList()
+                else {
+                    val byUri = videoRepository.getVideosByContentUris(uris).associateBy { it.contentUriString }
+                    uris.mapNotNull { byUri[it] }
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val favouriteVideoUris: StateFlow<Set<String>> =
         userPreferencesRepository.videoFavouriteUrisFlow
@@ -151,6 +177,7 @@ class VideoViewModel @Inject constructor(
 
     companion object {
         const val RECENT_VIDEOS_LIMIT = 12
+        const val UNFINISHED_VIDEOS_LIMIT = 4
     }
 
     // ---- Round 22: long-press multi-selection for video files ----

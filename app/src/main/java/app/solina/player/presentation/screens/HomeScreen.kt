@@ -243,6 +243,7 @@ fun HomeScreen(
     val videoFolderCount by homeMediaViewModel.videoFolderCount.collectAsStateWithLifecycle()
 
     val videoProgressMap by videoViewModel.videoProgressMap.collectAsStateWithLifecycle()
+    val unfinishedVideos by videoViewModel.unfinishedVideos.collectAsStateWithLifecycle()
     val showVideoMiniBar by videoViewModel.showVideoMiniBar.collectAsStateWithLifecycle()
     val videoResumeUri by videoViewModel.videoResumeUri.collectAsStateWithLifecycle()
     val videoResumePos by videoViewModel.videoResumePositionMs.collectAsStateWithLifecycle()
@@ -282,8 +283,11 @@ fun HomeScreen(
             .take(layoutPrefs.effectiveRecentLimit)
             .toImmutableList()
     }
-    val displayRecentVideos = remember(rawRecentVideos, layoutPrefs.effectiveRecentLimit) {
-        rawRecentVideos.take(layoutPrefs.effectiveRecentLimit)
+    // Half-watched videos come first ("continue watching"), then the newest additions.
+    val displayRecentVideos = remember(rawRecentVideos, unfinishedVideos, layoutPrefs.effectiveRecentLimit) {
+        val unfinishedIds = unfinishedVideos.map { it.id }.toSet()
+        (unfinishedVideos + rawRecentVideos.filterNot { it.id in unfinishedIds })
+            .take(layoutPrefs.effectiveRecentLimit)
     }
 
     var homePlaceholderRefreshGeneration by rememberSaveable { mutableIntStateOf(0) }
@@ -749,6 +753,9 @@ fun HomeScreen(
                                             RecentlyAddedVideosRow(
                                                 videos = displayRecentVideos,
                                                 progressMap = videoProgressMap,
+                                                title = if (unfinishedVideos.isNotEmpty()) {
+                                                    stringResource(R.string.home_continue_recent_videos_title)
+                                                } else null,
                                                 showProgressStrip = layoutPrefs.showVideoProgressOnHome,
                                                 // Round 22, item 5: inline playback
                                                 // inside the tapped card.

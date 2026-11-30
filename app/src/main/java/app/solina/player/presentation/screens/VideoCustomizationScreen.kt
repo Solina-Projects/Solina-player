@@ -1,6 +1,8 @@
 package app.solina.player.presentation.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
@@ -20,7 +22,10 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.Swipe
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -278,6 +283,18 @@ fun VideoCustomizationScreen(
                             onCheckedChange = { settingsViewModel.setVideoSwipeGesturesEnabled(it) }
                         )
                         CustomizationSwitchRow(
+                            icon = Icons.Rounded.Swipe,
+                            title = stringResource(R.string.video_swap_swipe_sides_title),
+                            subtitle = stringResource(R.string.video_swap_swipe_sides_desc),
+                            checked = settingsState.videoSwapSwipeSides,
+                            enabled = settingsState.videoSwipeGesturesEnabled,
+                            onCheckedChange = { settingsViewModel.setVideoSwapSwipeSides(it) }
+                        )
+                        VideoSubtitleFolderRow(
+                            treeUri = settingsState.videoSubtitleTreeUri,
+                            onPicked = { settingsViewModel.setVideoSubtitleTreeUri(it) }
+                        )
+                        CustomizationSwitchRow(
                             icon = Icons.Rounded.MusicNote,
                             title = stringResource(R.string.setcat_video_background_title),
                             subtitle = stringResource(R.string.setcat_video_background_desc),
@@ -327,6 +344,63 @@ fun VideoCustomizationScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+
+/** Lets the user pick, once, the folder that holds subtitle files (Storage Access Framework). */
+@Composable
+private fun VideoSubtitleFolderRow(
+    treeUri: String?,
+    onPicked: (String?) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            onPicked(uri.toString())
+        }
+    }
+    androidx.compose.foundation.layout.Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { launcher.launch(null) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Subtitles,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(20.dp)
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = stringResource(R.string.video_subtitle_folder_title),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = if (treeUri == null) stringResource(R.string.video_subtitle_folder_none)
+                else android.net.Uri.decode(treeUri.substringAfterLast("/")),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (treeUri != null) {
+            androidx.compose.material3.TextButton(onClick = { onPicked(null) }) {
+                Text(stringResource(R.string.video_subtitle_delay_reset))
             }
         }
     }

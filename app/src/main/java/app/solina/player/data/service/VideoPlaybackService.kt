@@ -13,6 +13,12 @@ import app.solina.player.MainActivity
 import app.solina.player.R
 import app.solina.player.presentation.viewmodel.VideoPlaybackHolder
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
@@ -28,6 +34,7 @@ class VideoPlaybackService : MediaSessionService() {
     lateinit var videoPlaybackHolder: VideoPlaybackHolder
 
     private var mediaSession: MediaSession? = null
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     companion object {
         const val CHANNEL_ID = "solina_video_playback_channel"
@@ -54,6 +61,16 @@ class VideoPlaybackService : MediaSessionService() {
                 .setId("SolinaVideoSession")
                 .setSessionActivity(pendingIntent)
                 .build()
+        }
+        // The holder rebuilds its ExoPlayer (e.g. software-decoder retry). Keep the
+        // session bound to the live player instead of the one captured at creation.
+        serviceScope.launch {
+            videoPlaybackHolder.player.filterNotNull().collect { live ->
+                val session = mediaSession
+                if (session != null && session.player !== live) {
+                    session.player = live
+                }
+            }
         }
     }
 
@@ -82,6 +99,7 @@ class VideoPlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        serviceScope.cancel()
         mediaSession?.release()
         mediaSession = null
         super.onDestroy()

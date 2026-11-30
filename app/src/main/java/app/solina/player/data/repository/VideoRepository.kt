@@ -12,11 +12,14 @@ import app.solina.player.data.observer.MediaStoreObserver
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.withIndex
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import java.util.concurrent.ConcurrentHashMap
@@ -49,9 +52,20 @@ class MediaStoreVideoRepository @Inject constructor(
 
     private val videoCache = ConcurrentHashMap<String, VideoItem>()
 
+    private companion object {
+        const val CHANGE_DEBOUNCE_MS = 600L
+        /** Hide only empty/broken rows. Files whose duration is not indexed yet are still listed. */
+        const val LIBRARY_SELECTION = "${MediaStore.Video.Media.SIZE} > 0"
+    }
+
+    @OptIn(FlowPreview::class)
     override fun observeVideos(): Flow<List<VideoItem>> {
         return mediaStoreObserver.mediaStoreChanges
             .onStart { emit(Unit) }
+            .withIndex()
+            // First load is immediate; bursts of MediaStore events (music scans, downloads,
+            // camera writes) are coalesced into one rescan instead of one per event.
+            .debounce { if (it.index == 0) 0L else CHANGE_DEBOUNCE_MS }
             .map { getVideosOnce() }
             .distinctUntilChanged()
             .flowOn(Dispatchers.IO)
@@ -89,7 +103,7 @@ class MediaStoreVideoRepository @Inject constructor(
             context.contentResolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 arrayOf(MediaStore.Video.Media._ID),
-                "${MediaStore.Video.Media.DURATION} > 0",
+                LIBRARY_SELECTION,
                 null,
                 null
             )?.use { it.count } ?: 0
@@ -152,6 +166,7 @@ class MediaStoreVideoRepository @Inject constructor(
     }
 
     private fun querySingleVideo(uri: Uri, contentUriString: String): VideoItem? {
+        var directQueryAnswered = false
         try {
             val singleResult = mutableListOf<VideoItem>()
             context.contentResolver.query(
@@ -161,6 +176,7 @@ class MediaStoreVideoRepository @Inject constructor(
                 null,
                 null
             )?.use { cursor ->
+                directQueryAnswered = true
                 if (cursor.moveToFirst()) {
                     val idCol = cursor.getColumnIndex(MediaStore.Video.Media._ID)
                     val titleCol = cursor.getColumnIndex(MediaStore.Video.Media.TITLE)
@@ -200,8 +216,13 @@ class MediaStoreVideoRepository @Inject constructor(
             if (e is CancellationException) throw e
             Timber.tag("MediaStoreVideoRepository").d(e, "Direct single video lookup fell back for %s", contentUriString)
         }
-        // Fallback 1: check warm cache / MediaStore list
-        queryVideos().firstOrNull { it.contentUriString == contentUriString }?.let { return it }
+        // Fallback 1: full MediaStore scan. Skipped for foreign URIs the resolver already
+        // answered directly (a full scan can never find them), which used to cost a whole
+        // library query for every externally opened video.
+        val isMediaStoreUri = contentUriString.startsWith(MediaStore.Video.Media.EXTERNAL_CONTENT_URI.toString())
+        if (isMediaStoreUri || !directQueryAnswered) {
+            queryVideos().firstOrNull { it.contentUriString == contentUriString }?.let { return it }
+        }
         // Fallback 2: external content:// or file:// URI opened via ACTION_VIEW / ACTION_SEND
         return resolveExternalVideoMetadata(uri, contentUriString)
     }
@@ -260,23 +281,29 @@ class MediaStoreVideoRepository @Inject constructor(
 
     private fun queryVideos(): List<VideoItem> {
         val videos = mutableListOf<VideoItem>()
+        var queryOk = false
         try {
             context.contentResolver.query(
                 MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
                 videoProjection(),
-                "${MediaStore.Video.Media.DURATION} > 0",
+                LIBRARY_SELECTION,
                 null,
                 "${MediaStore.Video.Media.DATE_ADDED} DESC"
             )?.use { cursor ->
                 readVideoRows(cursor, videos)
+                queryOk = true
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Timber.tag("MediaStoreVideoRepository").e(e, "Error querying MediaStore.Video")
         }
-        if (videos.isNotEmpty()) {
-            videoCache.clear()
-            videos.forEach { videoCache[it.contentUriString] = it }
+        if (queryOk) {
+            // Refresh MediaStore entries but keep externally opened (file:// / foreign content://)
+            // videos that were resolved with MediaMetadataRetriever — they are expensive to rebuild.
+            val prefix = MediaStore.Video.Media.EXTERNAL_CONTENT_URI.toString()
+            val fresh = videos.associateBy { it.contentUriString }
+            videoCache.keys.removeAll { it.startsWith(prefix) && it !in fresh }
+            videoCache.putAll(fresh)
         }
         return videos
     }
