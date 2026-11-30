@@ -13,6 +13,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -21,6 +22,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import app.solina.player.data.model.ExternalVideoSubtitle
 import app.solina.player.data.model.VideoItem
+import app.solina.player.data.model.VideoPlaybackSettings
 import app.solina.player.data.model.VideoProgressEntry
 import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.data.repository.VideoRepository
@@ -145,6 +147,23 @@ class VideoPlaybackHolder @Inject constructor(
 
     private val progressMap = MutableStateFlow<Map<String, VideoProgressEntry>>(emptyMap())
 
+    // Per-video playback choices (subtitle / audio track, speed, gesture
+    // brightness) remembered across sessions and restored when a video
+    // (re)opens — from the mini player, Home, or the player itself.
+    private val playbackSettingsMap =
+        MutableStateFlow<Map<String, VideoPlaybackSettings>>(emptyMap())
+
+    // Gesture-set screen brightness for the current video (0.05..1). Held
+    // here — not in the player screen — so it survives leaving and
+    // reopening the player.
+    private val _gestureBrightness = MutableStateFlow<Float?>(null)
+    val gestureBrightness: StateFlow<Float?> = _gestureBrightness.asStateFlow()
+
+    /** URI of the video whose saved track selections were last restored. */
+    private var restoredSettingsUri: String? = null
+    private var restoredSubtitleApplied = false
+    private var restoredAudioApplied = false
+
     private val externalSubtitles =
         MutableStateFlow<Map<String, ExternalVideoSubtitle>>(emptyMap())
 
@@ -244,6 +263,7 @@ class VideoPlaybackHolder @Inject constructor(
         override fun onTracksChanged(tracks: Tracks) {
             _tracks.value = tracks
             computeDecoderBadge()
+            applySavedTrackSelections()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -258,6 +278,7 @@ class VideoPlaybackHolder @Inject constructor(
                 val video = videoRepository.getVideoByContentUri(uri)
                 _currentVideo.value = video
                 if (video != null) {
+                    restoreSavedSettingsFor(video.contentUriString)
                     maybeAutoLoadSidecarSubtitle(video)
                 }
             }
@@ -307,6 +328,11 @@ class VideoPlaybackHolder @Inject constructor(
         scope.launch {
             userPreferencesRepository.videoProgressMapFlow.collect { map ->
                 progressMap.value = map
+            }
+        }
+        scope.launch {
+            userPreferencesRepository.videoPlaybackSettingsMapFlow.collect { map ->
+                playbackSettingsMap.value = map
             }
         }
         scope.launch {
@@ -456,6 +482,129 @@ class VideoPlaybackHolder @Inject constructor(
         seekTo(0L)
     }
 
+    // ---- Per-video playback choices: save + restore ----
+
+    /**
+     * Apply the remembered speed and gesture brightness for [uri]. Track
+     * selections are applied separately in [applySavedTrackSelections] once
+     * the tracks for the video are known. A video with no saved choices
+     * keeps the global speed and no brightness override.
+     */
+    private fun restoreSavedSettingsFor(uri: String) {
+        val settings = playbackSettingsMap.value[uri]
+        settings?.speed?.let { saved ->
+            _playbackSpeed.value = saved.coerceIn(0.1f, 4f)
+            exoPlayer?.setPlaybackSpeed(_playbackSpeed.value)
+        }
+        _gestureBrightness.value = settings?.brightness
+    }
+
+    /**
+     * Re-apply the remembered subtitle / audio track for the current video
+     * once its tracks are known. Runs on every tracks change but applies at
+     * most once per video; a label that is not among the current tracks yet
+     * (e.g. a sidecar subtitle still loading) is retried on the next
+     * tracks change instead of being dropped.
+     */
+    private fun applySavedTrackSelections() {
+        val player = exoPlayer ?: return
+        val video = _currentVideo.value ?: return
+        val settings = playbackSettingsMap.value[video.contentUriString] ?: return
+        if (restoredSettingsUri != video.contentUriString) {
+            restoredSettingsUri = video.contentUriString
+            restoredSubtitleApplied = false
+            restoredAudioApplied = false
+        }
+        if (!restoredSubtitleApplied) {
+            val label = settings.subtitleLabel
+            when {
+                label == null -> restoredSubtitleApplied = true // never chosen: default stands
+                label.isEmpty() -> {
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build()
+                    restoredSubtitleApplied = true
+                }
+                else -> {
+                    val group = findTrackGroup(
+                        player.currentTracks.groups
+                            .filter { it.type == C.TRACK_TYPE_TEXT },
+                        label,
+                        "Subtitle"
+                    )
+                    if (group != null) {
+                        val override = TrackSelectionOverride(group.mediaTrackGroup, 0)
+                        player.trackSelectionParameters = player.trackSelectionParameters
+                            .buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(override)
+                            .build()
+                        restoredSubtitleApplied = true
+                    }
+                }
+            }
+        }
+        if (!restoredAudioApplied) {
+            val label = settings.audioLabel
+            if (label == null) {
+                restoredAudioApplied = true // never chosen: default stands
+            } else {
+                val group = findTrackGroup(
+                    player.currentTracks.groups
+                        .filter { it.type == C.TRACK_TYPE_AUDIO },
+                    label,
+                    "Track"
+                )
+                if (group != null) {
+                    val override = TrackSelectionOverride(group.mediaTrackGroup, 0)
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .setOverrideForType(override)
+                        .build()
+                    restoredAudioApplied = true
+                }
+            }
+        }
+    }
+
+    /**
+     * Find a track group by the label the UI shows for it — the same label
+     * computation as the player ViewModel (format label, else language,
+     * else "Prefix N" within the filtered list).
+     */
+    private fun findTrackGroup(
+        groups: List<Tracks.Group>,
+        label: String,
+        fallbackPrefix: String
+    ): Tracks.Group? = groups.withIndex().firstOrNull { (index, group) ->
+        val format = group.mediaTrackGroup.getFormat(0)
+        val computed = format.label?.takeIf { it.isNotBlank() }
+            ?: format.language?.takeIf { it.isNotBlank() }
+            ?: "$fallbackPrefix ${index + 1}"
+        computed == label
+    }?.value
+
+    /** Remember the subtitle choice for the current video (`null` = off). */
+    fun saveSubtitleChoice(label: String?) {
+        val uri = _currentVideo.value?.contentUriString ?: return
+        scope.launch { userPreferencesRepository.saveVideoSubtitleChoice(uri, label) }
+    }
+
+    /** Remember the audio track choice for the current video. */
+    fun saveAudioChoice(label: String) {
+        val uri = _currentVideo.value?.contentUriString ?: return
+        scope.launch { userPreferencesRepository.saveVideoAudioChoice(uri, label) }
+    }
+
+    /** Remember the gesture-set screen brightness for the current video. */
+    fun setGestureBrightness(fraction: Float) {
+        val clamped = fraction.coerceIn(0.05f, 1f)
+        _gestureBrightness.value = clamped
+        val uri = _currentVideo.value?.contentUriString ?: return
+        scope.launch { userPreferencesRepository.saveVideoBrightnessChoice(uri, clamped) }
+    }
+
     private fun buildPlayer(forceSoftware: Boolean = false): ExoPlayer {
         val effectiveMode = if (forceSoftware) "software" else _decoderMode.value
         val renderersFactory = when (effectiveMode) {
@@ -494,6 +643,11 @@ class VideoPlaybackHolder @Inject constructor(
             return current
         }
         releasePlayer()
+        // The new player starts with default track selection: the saved
+        // subtitle / audio choices must be re-applied when its tracks arrive.
+        restoredSettingsUri = null
+        restoredSubtitleApplied = false
+        restoredAudioApplied = false
         val player = buildPlayer(forceSoftware = forceRebuildSoftware)
         exoPlayer = player
         _player.value = player
@@ -567,6 +721,7 @@ class VideoPlaybackHolder @Inject constructor(
             if (current.playbackState == Player.STATE_IDLE) {
                 current.prepare()
             }
+            restoreSavedSettingsFor(contentUriString)
             current.play()
             return
         }
@@ -577,6 +732,7 @@ class VideoPlaybackHolder @Inject constructor(
         _durationMs.value = 0L
         _tracks.value = null
         clearABRepeat()
+        restoreSavedSettingsFor(contentUriString)
         ensurePlayer().apply {
             setMediaItem(buildMediaItem(contentUriString))
             prepare()
@@ -626,6 +782,7 @@ class VideoPlaybackHolder @Inject constructor(
             if (current.playbackState == Player.STATE_IDLE) {
                 current.prepare()
             }
+            restoreSavedSettingsFor(wantedUri)
             current.play()
             return
         }
@@ -636,6 +793,7 @@ class VideoPlaybackHolder @Inject constructor(
         _durationMs.value = 0L
         _tracks.value = null
         clearABRepeat()
+        restoreSavedSettingsFor(wantedUri)
         ensurePlayer().apply {
             setMediaItems(
                 contentUriStrings.map { buildMediaItem(it) },
@@ -712,6 +870,9 @@ class VideoPlaybackHolder @Inject constructor(
         exoPlayer?.setPlaybackSpeed(clamped)
         scope.launch {
             userPreferencesRepository.setVideoPlaybackSpeed(clamped)
+            _currentVideo.value?.contentUriString?.let { uri ->
+                userPreferencesRepository.saveVideoSpeedChoice(uri, clamped)
+            }
         }
     }
 
@@ -864,11 +1025,42 @@ class VideoPlaybackHolder @Inject constructor(
     }
 
     fun seekToNext() {
-        exoPlayer?.seekToNext()
+        val player = exoPlayer ?: return
+        if (player.mediaItemCount > 1) {
+            player.seekToNext()
+            return
+        }
+        // Single-video queue (opened from Home / mini player / search):
+        // step to the next video in the library instead of doing nothing.
+        stepToLibraryNeighbour(1)
     }
 
     fun seekToPrevious() {
-        exoPlayer?.seekToPrevious()
+        val player = exoPlayer ?: return
+        if (player.mediaItemCount > 1) {
+            player.seekToPrevious()
+            return
+        }
+        // Single-video queue: like ExoPlayer, restart the current video
+        // when more than 3s in; otherwise step to the previous video in
+        // the library.
+        if ((player.currentPosition) > 3_000L) {
+            seekTo(0L)
+            return
+        }
+        stepToLibraryNeighbour(-1)
+    }
+
+    private fun stepToLibraryNeighbour(step: Int) {
+        val currentUri = _currentVideo.value?.contentUriString ?: return
+        scope.launch {
+            val all = runCatching { videoRepository.getVideosOnce() }.getOrNull()
+                ?: return@launch
+            val index = all.indexOfFirst { it.contentUriString == currentUri }
+            if (index < 0) return@launch
+            val neighbour = all.getOrNull(index + step) ?: return@launch
+            play(neighbour.contentUriString)
+        }
     }
 
     fun playQueueIndex(index: Int) {

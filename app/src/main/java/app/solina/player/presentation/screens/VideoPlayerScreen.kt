@@ -292,7 +292,10 @@ fun VideoPlayerScreen(
     var seekPreviewMs by remember { mutableLongStateOf(-1L) }
     var seekDeltaText by remember { mutableStateOf<String?>(null) }
     var gestureHint by remember { mutableStateOf<GestureHint?>(null) }
-    var gestureBrightness by rememberSaveable { mutableStateOf<Float?>(null) }
+    // Gesture brightness lives in the player ViewModel (backed by the
+    // app-scoped holder) so it is restored per video and survives
+    // leaving/reopening the player.
+    val gestureBrightness by videoPlayerViewModel.gestureBrightness.collectAsStateWithLifecycle()
 
     var pendingSingleTap by remember { mutableStateOf(false) }
     LaunchedEffect(pendingSingleTap) {
@@ -710,7 +713,7 @@ fun VideoPlayerScreen(
             },
             onCommitSeek = { target -> videoPlayerViewModel.seekTo(target) },
             onSeekBy = { delta -> videoPlayerViewModel.seekBy(delta) },
-            onBrightnessChange = { gestureBrightness = it },
+            onBrightnessChange = { videoPlayerViewModel.setGestureBrightness(it) },
             onGestureHint = { gestureHint = it },
             onFeedback = { showFeedback(it) },
             onZoomScaleChange = { zoomScale = it },

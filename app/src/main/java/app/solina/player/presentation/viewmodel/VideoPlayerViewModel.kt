@@ -106,6 +106,12 @@ class VideoPlayerViewModel @Inject constructor(
     fun setVolume(volume: Float) = videoPlaybackHolder.setVolume(volume)
     fun setVolumeLive(volume: Float) = videoPlaybackHolder.setVolumeLive(volume)
 
+    // Gesture-set screen brightness, held in the holder so it survives
+    // leaving and reopening the player (restored per video).
+    val gestureBrightness: StateFlow<Float?> = videoPlaybackHolder.gestureBrightness
+    fun setGestureBrightness(fraction: Float) =
+        videoPlaybackHolder.setGestureBrightness(fraction)
+
     val visibleControlButtons: StateFlow<Set<String>> =
         userPreferencesRepository.videoPlayerVisibleButtonsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
@@ -154,6 +160,11 @@ class VideoPlayerViewModel @Inject constructor(
             .setOverrideForType(override)
             .build()
         _selectedAudioTrack.value = index
+        val format = group.mediaTrackGroup.getFormat(0)
+        val label = format.label?.takeIf { it.isNotBlank() }
+            ?: format.language?.takeIf { it.isNotBlank() }
+            ?: "Track ${index + 1}"
+        videoPlaybackHolder.saveAudioChoice(label)
     }
 
     // ---- Subtitle tracks ----
@@ -196,6 +207,7 @@ class VideoPlayerViewModel @Inject constructor(
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
                 .build()
             _selectedSubtitleTrack.value = -1
+            videoPlaybackHolder.saveSubtitleChoice(null)
             return
         }
         val textGroups = player.currentTracks.groups
@@ -208,6 +220,11 @@ class VideoPlayerViewModel @Inject constructor(
             .setOverrideForType(override)
             .build()
         _selectedSubtitleTrack.value = index
+        val format = group.mediaTrackGroup.getFormat(0)
+        val label = format.label?.takeIf { it.isNotBlank() }
+            ?: format.language?.takeIf { it.isNotBlank() }
+            ?: "Subtitle ${index + 1}"
+        videoPlaybackHolder.saveSubtitleChoice(label)
     }
 
     // ---- Action messages, bookmarks, favourites, playlist, queue, subtitle style ----
