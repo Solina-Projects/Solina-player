@@ -1336,7 +1336,11 @@ fun VideoPlayerScreen(
                 percent = edgeHint.percent,
                 isBrightness = isBrightnessHint,
                 modifier = Modifier
-                    .align(if (isBrightnessHint) Alignment.CenterStart else Alignment.CenterEnd)
+                    // Indicator bar on the opposite side from the swipe:
+                    // volume is swiped on the right, its bar shows on the
+                    // left; brightness is swiped on the left, its bar shows
+                    // on the right.
+                    .align(if (isBrightnessHint) Alignment.CenterEnd else Alignment.CenterStart)
                     .padding(horizontal = 16.dp)
             )
         }

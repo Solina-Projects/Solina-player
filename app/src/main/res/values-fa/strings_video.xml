@@ -207,7 +207,7 @@
     <string name="video_tutorial_title">نحوهٔ استفاده از پخش‌کننده</string>
     <string name="video_tutorial_swipe">برای عقب یا جلو بردن، روی ویدیو به چپ یا راست بکشید.</string>
     <string name="video_tutorial_long_press">انگشت را نگه دارید تا نوار سرعت باز شود — در همان حال بکشید تا سرعت را انتخاب کنید.</string>
-    <string name="video_tutorial_vertical">برای صدا، نیمهٔ چپ را بالا یا پایین بکشید؛ برای روشنایی، نیمهٔ راست را.</string>
+    <string name="video_tutorial_vertical">برای صدا، نیمهٔ راست را بالا یا پایین بکشید؛ برای روشنایی، نیمهٔ چپ را.</string>
     <string name="video_tutorial_pinch">با دو انگشت برای بزرگنمایی نیشگون بگیرید؛ دو بار ضربه بزنید تا برگردد.</string>
     <string name="video_tutorial_tap">برای نمایش یا پنهان کردن همهٔ نوارها، روی ویدیو ضربه بزنید.</string>
     <string name="video_tutorial_top">نوار بالا مسیرهای صدا، زیرنویس و منو را دارد؛ پیکان کنترل‌های بیشتر را باز می‌کند.</string>

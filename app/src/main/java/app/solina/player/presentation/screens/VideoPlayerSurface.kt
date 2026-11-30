@@ -317,16 +317,18 @@ fun VideoPlayerSurface(
                                                     change.consume()
                                                     continue
                                                 }
-                                                // Round 22: the swipe sides are swapped —
-                                                // left half = volume, right half = brightness.
-                                                // The edge indicators stay where they were
-                                                // (brightness left, volume right), so a left
-                                                // swipe changes volume and shows its bar on
-                                                // the right, and vice versa.
+                                                // Swipe sides: right half = volume,
+                                                // left half = brightness. The edge
+                                                // indicator bars sit on the opposite side
+                                                // from the swipe (volume swiped on the
+                                                // right shows its bar on the left,
+                                                // brightness swiped on the left shows its
+                                                // bar on the right), so the bar never sits
+                                                // under the swiping finger.
                                                 mode = when {
                                                     abs(dx) > abs(dy) -> VideoGestureMode.Seek
-                                                    down.position.x < size.width / 2f -> VideoGestureMode.Volume
-                                                    else -> VideoGestureMode.Brightness
+                                                    down.position.x < size.width / 2f -> VideoGestureMode.Brightness
+                                                    else -> VideoGestureMode.Volume
                                                 }
                                                 // Round 22: a seek swipe shows nothing but
                                                 // the seek preview/delta chip — no bars, no
