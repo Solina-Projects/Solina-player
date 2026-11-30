@@ -520,7 +520,7 @@
     <string name="setcat_video_background_title">Background playback</string>
     <string name="setcat_video_background_desc">Keep the video’s audio playing when the app goes to the background, like music.</string>
     <string name="setcat_video_gestures_title">Swipe gestures</string>
-    <string name="setcat_video_gestures_desc">Swipe on the video to seek, change brightness (left half) and volume (right half). Tap, hold-for-speed and pinch zoom always work.</string>
+    <string name="setcat_video_gestures_desc">Swipe on the video to seek, change volume (right half) and brightness (left half). Tap, hold-for-speed and pinch zoom always work.</string>
     <string name="setcat_video_subtitle_size_title">Subtitle text size</string>
     <string name="setcat_video_subtitle_size_desc">Default size for subtitles in the video player.</string>
     <string name="setcat_video_subtitle_color_title">Subtitle colour</string>

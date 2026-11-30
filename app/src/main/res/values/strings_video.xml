@@ -215,7 +215,7 @@
     <string name="video_tutorial_title">How to use the player</string>
     <string name="video_tutorial_swipe">Swipe left / right on the video to seek back and forward.</string>
     <string name="video_tutorial_long_press">Press and hold to open the speed bar — slide while holding to pick a speed.</string>
-    <string name="video_tutorial_vertical">Swipe up / down on the left half for volume, on the right half for brightness.</string>
+    <string name="video_tutorial_vertical">Swipe up / down on the right half for volume, on the left half for brightness.</string>
     <string name="video_tutorial_pinch">Pinch with two fingers to zoom the video; double-tap to reset.</string>
     <string name="video_tutorial_tap">Tap the video to show or hide all the bars.</string>
     <string name="video_tutorial_top">The top bar has audio tracks, subtitles and the menu; the arrow opens more controls.</string>
@@ -361,7 +361,6 @@
     <string name="video_selection_delete_failed">Could not delete videos</string>
     <string name="video_selection_delete_cancelled">Deletion cancelled</string>
     <string name="video_selection_deleted_count">%1$d videos deleted</string>
-    <string name="video_selection_cannot_delete_playing">Cannot delete the video that is playing</string>
     <string name="video_selection_rename_title">Rename video</string>
     <string name="video_selection_rename_hint">Video name</string>
     <string name="video_selection_rename_done">Video renamed</string>

@@ -520,7 +520,7 @@
     <string name="setcat_video_background_title">پخش در پس‌زمینه</string>
     <string name="setcat_video_background_desc">وقتی برنامه به پس‌زمینه می‌رود، صدای ویدیو مثل موزیک ادامه پیدا کند.</string>
     <string name="setcat_video_gestures_title">ژست‌های کشویی</string>
-    <string name="setcat_video_gestures_desc">با کشیدن انگشت روی ویدیو جلو/عقب بروید، روشنایی (نیمهٔ چپ) و صدا (نیمهٔ راست) را تغییر دهید. ضربه، نگه‌داشتن برای سرعت و زوم با دو انگشت همیشه کار می‌کنند.</string>
+    <string name="setcat_video_gestures_desc">با کشیدن انگشت روی ویدیو جلو/عقب بروید، صدا (نیمهٔ راست) و روشنایی (نیمهٔ چپ) را تغییر دهید. ضربه، نگه‌داشتن برای سرعت و زوم با دو انگشت همیشه کار می‌کنند.</string>
     <string name="setcat_video_subtitle_size_title">اندازهٔ متن زیرنویس</string>
     <string name="setcat_video_subtitle_size_desc">اندازهٔ پیش‌فرض متن زیرنویس در پخش‌کنندهٔ ویدیو.</string>
     <string name="setcat_video_subtitle_color_title">رنگ زیرنویس</string>

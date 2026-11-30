@@ -296,7 +296,10 @@ fun VideoPlayerScreen(
     var seekPreviewMs by remember { mutableLongStateOf(-1L) }
     var seekDeltaText by remember { mutableStateOf<String?>(null) }
     var gestureHint by remember { mutableStateOf<GestureHint?>(null) }
-    var gestureBrightness by rememberSaveable { mutableStateOf<Float?>(null) }
+    // Gesture brightness lives in the player ViewModel (backed by the
+    // app-scoped holder) so it is restored per video and survives
+    // leaving/reopening the player.
+    val gestureBrightness by videoPlayerViewModel.gestureBrightness.collectAsStateWithLifecycle()
 
     var pendingSingleTap by remember { mutableStateOf(false) }
     LaunchedEffect(pendingSingleTap) {
@@ -726,7 +729,7 @@ fun VideoPlayerScreen(
             },
             onCommitSeek = { target -> videoPlayerViewModel.seekTo(target) },
             onSeekBy = { delta -> videoPlayerViewModel.seekBy(delta) },
-            onBrightnessChange = { gestureBrightness = it },
+            onBrightnessChange = { videoPlayerViewModel.setGestureBrightness(it) },
             onGestureHint = { gestureHint = it },
             onFeedback = { showFeedback(it) },
             onZoomScaleChange = { zoomScale = it },
@@ -1355,7 +1358,11 @@ fun VideoPlayerScreen(
                 percent = edgeHint.percent,
                 isBrightness = isBrightnessHint,
                 modifier = Modifier
-                    .align(if (isBrightnessHint) Alignment.CenterStart else Alignment.CenterEnd)
+                    // Indicator bar on the opposite side from the swipe:
+                    // volume is swiped on the right, its bar shows on the
+                    // left; brightness is swiped on the left, its bar shows
+                    // on the right.
+                    .align(if (isBrightnessHint) Alignment.CenterEnd else Alignment.CenterStart)
                     .padding(horizontal = 16.dp)
             )
         }

@@ -227,7 +227,7 @@ fun SetupScreen(
     }
 
     val pages = remember {
-        buildSetupPages(Build.VERSION.SDK_INT)
+        buildSetupPages()
     }
 
     val pagerState = rememberPagerState(pageCount = { pages.size })
@@ -245,7 +245,7 @@ fun SetupScreen(
     }
 
     val directorySelectionPageIndex = remember(pages) { pages.indexOf(SetupPage.DirectorySelection) }
-    val batteryOptimizationPageIndex = remember(pages) { pages.indexOf(SetupPage.BatteryOptimization) }
+    val permissionsPageIndex = remember(pages) { pages.indexOf(SetupPage.Permissions) }
     val finishPageIndex = remember(pages) { pages.indexOf(SetupPage.Finish) }
 
     LaunchedEffect(setupViewModel, lifecycleOwner) {
@@ -258,8 +258,8 @@ fun SetupScreen(
                     is SetupEvent.RestoreCompleted -> {
                         Toast.makeText(context, event.message, Toast.LENGTH_LONG).show()
                         val targetPageIndex = when {
-                            batteryOptimizationPageIndex >= 0 && !isIgnoringBatteryOptimizations(context) ->
-                                batteryOptimizationPageIndex
+                            permissionsPageIndex >= 0 && !hasMediaPermissionNow(context) ->
+                                permissionsPageIndex
                             finishPageIndex >= 0 -> finishPageIndex
                             else -> null
                         }
@@ -309,7 +309,11 @@ fun SetupScreen(
                 pagerState = pagerState,
                 animated = (pagerState.currentPage != 0),
                 isNextButtonEnabled = isNextButtonEnabled,
-                isFinishButtonEnabled = uiState.allPermissionsGranted,
+                // Finish only needs the media permission (same check as
+                // onFinishClicked). Notifications are optional, so a
+                // declined notification permission must not leave the
+                // Finish button disabled with no way forward.
+                isFinishButtonEnabled = uiState.mediaPermissionGranted || hasMediaPermissionNow(context),
                 onNextClicked = {
                     val page = pages[pagerState.currentPage]
                     if (isPermissionGateSatisfied(context, page, uiState)) {
@@ -359,7 +363,7 @@ fun SetupScreen(
                 ) {
                 when (page) {
                     SetupPage.Welcome -> WelcomePage()
-                    SetupPage.MediaPermission -> MediaPermissionPage(
+                    SetupPage.Permissions -> PermissionsPage(
                         uiState = uiState,
                         onPermissionStateUpdated = { setupViewModel.checkPermissions(context) }
                     )
@@ -395,46 +399,16 @@ fun SetupScreen(
                         onSelectionFinished = setupViewModel::applyPendingDirectoryRuleChanges,
                         onStorageSelected = setupViewModel::selectStorage
                     )
-                    SetupPage.NotificationsPermission -> NotificationsPermissionPage(
+                    SetupPage.Customize -> CustomizePage(
                         uiState = uiState,
-                        onPermissionStateUpdated = { setupViewModel.checkPermissions(context) }
-                    )
-                    SetupPage.AlarmsPermission -> AlarmsPermissionPage(
-                        uiState = uiState,
-                        onSkip = {
-                            navigateToPage(pagerState.currentPage + 1)
-                        }
-                    )
-                    SetupPage.BatteryOptimization -> BatteryOptimizationPage(
-                        onSkip = {
-                            navigateToPage(pagerState.currentPage + 1)
-                        }
-                    )
-                    SetupPage.ThemeSelection -> ThemeSelectionPage(
-                        uiState = uiState,
-                        onModeSelected = setupViewModel::setAppThemeMode
-                    )
-                    SetupPage.ExternalServices -> ExternalServicesPage(
-                        uiState = uiState,
+                        onThemeModeSelected = setupViewModel::setAppThemeMode,
                         onExternalLyricsChanged = setupViewModel::setExternalLyricsEnabled,
-                        onExternalArtistImagesChanged = setupViewModel::setExternalArtistImagesEnabled
+                        onExternalArtistImagesChanged = setupViewModel::setExternalArtistImagesEnabled,
+                        onLibraryModeSelected = setupViewModel::setLibraryNavigationMode,
+                        onNavBarStyleSelected = setupViewModel::setNavBarStyle,
+                        onCustomizeRadius = { showCornerRadiusOverlay = true }
                     )
                     SetupPage.Finish -> FinishPage()
-                    SetupPage.LibraryLayout -> LibraryLayoutPage(
-                        uiState = uiState,
-                        onModeSelected = setupViewModel::setLibraryNavigationMode,
-                        onSkip = {
-                            navigateToPage(pagerState.currentPage + 1)
-                        }
-                    )
-                    SetupPage.NavBarLayout -> NavBarLayoutPage(
-                        uiState = uiState,
-                        onModeSelected = setupViewModel::setNavBarStyle,
-                        onCustomizeRadius = { showCornerRadiusOverlay = true },
-                        onSkip = {
-                            navigateToPage(pagerState.currentPage + 1)
-                        }
-                    )
                 }
                 }
             }
@@ -573,43 +547,26 @@ fun DirectorySelectionPage(
 
 sealed class SetupPage {
     object Welcome : SetupPage()
-    object MediaPermission : SetupPage()
+    // All permission steps on one page: media, notifications, alarms,
+    // battery optimization.
+    object Permissions : SetupPage()
     object BackupRestore : SetupPage()
     object DirectorySelection : SetupPage()
-    object ExternalServices : SetupPage()
-    object ThemeSelection : SetupPage()
-    object NotificationsPermission : SetupPage()
-    object AlarmsPermission : SetupPage()
-    object LibraryLayout : SetupPage()
-    object NavBarLayout : SetupPage()
-    object BatteryOptimization : SetupPage()
+    // All look-and-feel choices on one page: theme, online services,
+    // library layout, navigation bar.
+    object Customize : SetupPage()
     object Finish : SetupPage()
 }
 
-private fun buildSetupPages(sdkInt: Int): List<SetupPage> {
-    val pages = mutableListOf<SetupPage>(
+private fun buildSetupPages(): List<SetupPage> {
+    return listOf(
         SetupPage.Welcome,
-        SetupPage.MediaPermission
+        SetupPage.Permissions,
+        SetupPage.BackupRestore,
+        SetupPage.DirectorySelection,
+        SetupPage.Customize,
+        SetupPage.Finish
     )
-
-    if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
-        pages += SetupPage.NotificationsPermission
-    }
-
-    pages += SetupPage.BackupRestore
-    pages += SetupPage.DirectorySelection
-    pages += SetupPage.ExternalServices
-    pages += SetupPage.ThemeSelection
-    pages += SetupPage.LibraryLayout
-    pages += SetupPage.NavBarLayout
-
-    if (sdkInt >= Build.VERSION_CODES.S) {
-        pages += SetupPage.AlarmsPermission
-    }
-
-    pages += SetupPage.BatteryOptimization
-    pages += SetupPage.Finish
-    return pages
 }
 
 private fun firstBlockedForwardPageIndex(
@@ -631,11 +588,11 @@ private fun isPermissionGateSatisfied(
     uiState: SetupUiState
 ): Boolean {
     return when (page) {
-        SetupPage.MediaPermission -> {
+        SetupPage.Permissions -> {
             uiState.mediaPermissionGranted || hasMediaPermissionNow(context)
         }
-        // Notifications are helpful for playback controls, but declining them must not trap the user in Setup.
-        SetupPage.NotificationsPermission -> true
+        // Notifications, alarms and battery optimization are helpful but
+        // optional: declining them must not trap the user in Setup.
         else -> true
     }
 }
@@ -651,12 +608,6 @@ private fun hasMediaPermissionNow(context: Context): Boolean {
         Manifest.permission.READ_EXTERNAL_STORAGE
     }
     return ContextCompat.checkSelfPermission(context, mediaPermission) == PackageManager.PERMISSION_GRANTED
-}
-
-private fun hasExactAlarmPermissionNow(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
-    val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as android.app.AlarmManager
-    return alarmManager.canScheduleExactAlarms()
 }
 
 @Composable
@@ -854,178 +805,6 @@ private fun SetupLanguagePill() {
             },
             onDismiss = { showLanguageSheet = false }
         )
-    }
-}
-
-@OptIn(ExperimentalPermissionsApi::class)
-@Composable
-fun MediaPermissionPage(
-    uiState: SetupUiState,
-    onPermissionStateUpdated: () -> Unit
-) {
-    val permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        listOf(
-            Manifest.permission.READ_MEDIA_AUDIO,
-            Manifest.permission.READ_MEDIA_VIDEO
-        )
-    } else {
-        listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-    }
-    val permissionState = rememberMultiplePermissionsState(permissions = permissions)
-    val mediaIcons = persistentListOf(
-        R.drawable.rounded_music_note_24,
-        R.drawable.rounded_album_24,
-        R.drawable.rounded_library_music_24,
-        R.drawable.rounded_artist_24,
-        R.drawable.rounded_playlist_play_24
-    )
-
-    val isGranted = uiState.mediaPermissionGranted || permissionState.allPermissionsGranted
-
-    LaunchedEffect(permissionState.allPermissionsGranted) {
-        onPermissionStateUpdated()
-    }
-
-    PermissionPageLayout(
-        title = stringResource(R.string.setup_permission_media_title),
-        granted = isGranted,
-        description = stringResource(R.string.setup_permission_media_description),
-        buttonText = if (isGranted) stringResource(R.string.setup_permission_granted) else stringResource(R.string.setup_grant_media_permission),
-        buttonEnabled = !isGranted,
-        icons = mediaIcons,
-        onGrantClicked = {
-            if (!isGranted) {
-                permissionState.launchMultiplePermissionRequest()
-            }
-        }
-    )
-}
-
-@OptIn(ExperimentalPermissionsApi::class)
-@Composable
-fun NotificationsPermissionPage(
-    uiState: SetupUiState,
-    onPermissionStateUpdated: () -> Unit
-) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-
-    val permissionState = rememberMultiplePermissionsState(permissions = listOf(Manifest.permission.POST_NOTIFICATIONS))
-    val notificationIcons = persistentListOf(
-        R.drawable.rounded_circle_notifications_24,
-        R.drawable.rounded_skip_next_24,
-        R.drawable.rounded_play_arrow_24,
-        R.drawable.rounded_pause_24,
-        R.drawable.rounded_skip_previous_24
-    )
-
-    val isGranted = uiState.notificationsPermissionGranted || permissionState.allPermissionsGranted
-
-    LaunchedEffect(permissionState.allPermissionsGranted) {
-        onPermissionStateUpdated()
-    }
-
-    PermissionPageLayout(
-        title = stringResource(R.string.setup_permission_notifications_title),
-        granted = isGranted,
-        description = stringResource(R.string.setup_permission_notifications_description),
-        buttonText = if (isGranted) stringResource(R.string.setup_permission_granted) else stringResource(R.string.setup_enable_notifications),
-        buttonEnabled = !isGranted,
-        icons = notificationIcons,
-        onGrantClicked = {
-            if (!isGranted) {
-                permissionState.launchMultiplePermissionRequest()
-            }
-        }
-    )
-}
-
-@Composable
-fun AlarmsPermissionPage(
-    uiState: SetupUiState,
-    onSkip: () -> Unit
-) {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
-
-    val context = LocalContext.current
-    val icons = persistentListOf(
-        R.drawable.rounded_alarm_24,
-        R.drawable.rounded_schedule_24,
-        R.drawable.rounded_timer_24,
-        R.drawable.rounded_hourglass_empty_24,
-        R.drawable.rounded_notifications_active_24
-    )
-
-    val isGranted = uiState.alarmsPermissionGranted
-
-    PermissionPageLayout(
-        title = stringResource(R.string.setup_permission_alarms_title),
-        granted = isGranted,
-        description = stringResource(R.string.setup_permission_alarms_description),
-        buttonText = if (isGranted) stringResource(R.string.setup_permission_granted) else stringResource(R.string.setup_grant_permission_generic),
-        buttonEnabled = !isGranted,
-        icons = icons,
-        onGrantClicked = {
-            if (!isGranted) {
-                val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
-                val uri = "package:${context.packageName}".toUri()
-                intent.data = uri
-                context.startActivity(intent)
-            }
-        }
-    ) {
-        if (!isGranted) {
-            TextButton(onClick = onSkip) {
-                Text(stringResource(R.string.skip_for_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-    }
-}
-
-@Composable
-fun BatteryOptimizationPage(
-    onSkip: () -> Unit
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var isIgnoringOptimizations by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
-
-    // Re-check when the user comes back from the system dialog or settings.
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                isIgnoringOptimizations = isIgnoringBatteryOptimizations(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    val icons = persistentListOf(
-        R.drawable.rounded_all_inclusive_24,
-        R.drawable.rounded_headphones_24,
-        R.drawable.rounded_play_arrow_24,
-        R.drawable.rounded_timer_24,
-        R.drawable.rounded_music_note_24
-    )
-
-    PermissionPageLayout(
-        title = stringResource(R.string.setup_battery_optimization_title),
-        granted = isIgnoringOptimizations,
-        description = stringResource(R.string.setup_battery_optimization_description),
-        buttonText = if (isIgnoringOptimizations) stringResource(R.string.setup_permission_granted) else stringResource(R.string.setup_disable_battery_optimization),
-        buttonEnabled = !isIgnoringOptimizations,
-        icons = icons,
-        onGrantClicked = {
-            if (!isIgnoringOptimizations && !openBatteryOptimizationSettings(context)) {
-                Toast.makeText(context, context.getString(R.string.setcat_toast_battery_settings_unavailable), Toast.LENGTH_SHORT).show()
-            }
-        }
-    ) {
-        if (!isIgnoringOptimizations) {
-            TextButton(onClick = onSkip) {
-                Text(stringResource(R.string.skip_for_now), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
     }
 }
 
@@ -1331,73 +1110,6 @@ private fun ThemeModeOptionCard(
 }
 
 @Composable
-fun ExternalServicesPage(
-    uiState: SetupUiState,
-    onExternalLyricsChanged: (Boolean) -> Unit,
-    onExternalArtistImagesChanged: (Boolean) -> Unit
-) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp)
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = stringResource(R.string.setup_external_services_title),
-                style = MaterialTheme.typography.displayMedium.copy(
-                    fontFamily = RoundedSans,
-                    fontSize = 32.sp
-                ),
-                textAlign = TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(16.dp))
-            Text(
-                text = stringResource(R.string.setup_external_services_subtitle),
-                style = MaterialTheme.typography.bodyLarge,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 20.dp)
-        ) {
-            ExternalServiceToggleCard(
-                title = stringResource(R.string.setup_external_lyrics_title),
-                description = stringResource(R.string.setup_external_lyrics_description),
-                checked = uiState.externalLyricsEnabled,
-                onCheckedChange = onExternalLyricsChanged,
-                icon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null) }
-            )
-            ExternalServiceToggleCard(
-                title = stringResource(R.string.setup_external_artist_images_title),
-                description = stringResource(R.string.setup_external_artist_images_description),
-                checked = uiState.externalArtistImagesEnabled,
-                onCheckedChange = onExternalArtistImagesChanged,
-                icon = { Icon(painterResource(R.drawable.rounded_artist_24), null) }
-            )
-
-            Text(
-                text = stringResource(R.string.setup_external_services_footer),
-                style = MaterialTheme.typography.labelMedium,
-                textAlign = TextAlign.Center,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
-            )
-        }
-    }
-}
-
-@Composable
 private fun ExternalServiceToggleCard(
     title: String,
     description: String,
@@ -1461,407 +1173,503 @@ private fun ExternalServiceToggleCard(
     }
 }
 
-@OptIn(ExperimentalAnimationApi::class)
+/**
+ * All permission steps on one page: media (required — the Next button
+ * stays disabled until it is granted), notifications, exact alarms and
+ * battery optimization (all optional). Nothing from the old separate
+ * pages was dropped: every grant action is still here.
+ */
+@OptIn(ExperimentalPermissionsApi::class)
 @Composable
-fun LibraryLayoutPage(
+fun PermissionsPage(
     uiState: SetupUiState,
-    onModeSelected: (String) -> Unit,
-    onSkip: () -> Unit
+    onPermissionStateUpdated: () -> Unit
 ) {
-    val isCompact = uiState.libraryNavigationMode == "compact_pill"
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isCompactHeight = maxHeight < 680.dp
-        val pagePadding = if (maxWidth < 360.dp) 20.dp else 24.dp
-        val titleSize = if (maxWidth < 360.dp || isCompactHeight) 29.sp else 32.sp
-        val previewHeight = if (isCompactHeight) 150.dp else 190.dp
-        val sectionSpacing = if (isCompactHeight) 14.dp else 18.dp
+    val mediaPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        listOf(
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.READ_MEDIA_VIDEO
+        )
+    } else {
+        listOf(Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+    val mediaPermissionState = rememberMultiplePermissionsState(permissions = mediaPermissions)
+    val mediaGranted = uiState.mediaPermissionGranted || mediaPermissionState.allPermissionsGranted
+    LaunchedEffect(mediaPermissionState.allPermissionsGranted) {
+        onPermissionStateUpdated()
+    }
 
-        // The preview has a fixed height instead of weight(1f): a weighted child collapses to
-        // nothing once the content overflows inside a vertical scroll.
+    // Created unconditionally (with an empty list below API 33) so the
+    // remember call order never changes; the card is only shown on API 33+.
+    val notificationsPermissionState = rememberMultiplePermissionsState(
+        permissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            listOf(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            emptyList()
+        }
+    )
+    val notificationsGranted = uiState.notificationsPermissionGranted ||
+        notificationsPermissionState.allPermissionsGranted
+    LaunchedEffect(notificationsPermissionState.allPermissionsGranted) {
+        onPermissionStateUpdated()
+    }
+
+    // Re-check when the user comes back from the system settings screens
+    // (exact alarms, battery optimization).
+    var batteryIgnoring by remember { mutableStateOf(isIgnoringBatteryOptimizations(context)) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                batteryIgnoring = isIgnoringBatteryOptimizations(context)
+                onPermissionStateUpdated()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val alarmsGranted = uiState.alarmsPermissionGranted
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.setup_permissions_title),
+            style = MaterialTheme.typography.displayMedium.copy(
+                fontFamily = RoundedSans,
+                fontSize = 32.sp
+            ),
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.setup_permissions_subtitle),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = pagePadding, vertical = if (isCompactHeight) 18.dp else 24.dp)
+                .fillMaxWidth()
+                .padding(top = 20.dp)
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (!isCompactHeight) {
-                    Spacer(modifier = Modifier.height(16.dp))
+            PermissionCard(
+                title = stringResource(R.string.setup_permission_media_title),
+                description = stringResource(R.string.setup_permission_media_description),
+                granted = mediaGranted,
+                buttonText = if (mediaGranted) {
+                    stringResource(R.string.setup_permission_granted)
+                } else {
+                    stringResource(R.string.setup_grant_media_permission)
+                },
+                icon = { Icon(painterResource(R.drawable.rounded_music_note_24), null) },
+                onGrantClicked = {
+                    if (!mediaGranted) {
+                        mediaPermissionState.launchMultiplePermissionRequest()
+                    }
                 }
-                Text(
-                    text = stringResource(R.string.setup_library_layout_title),
-                    style = MaterialTheme.typography.displayMedium.copy(
-                        fontFamily = RoundedSans,
-                        fontSize = titleSize
-                    ),
-                    textAlign = TextAlign.Center
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                PermissionCard(
+                    title = stringResource(R.string.setup_permission_notifications_title),
+                    description = stringResource(R.string.setup_permission_notifications_description),
+                    granted = notificationsGranted,
+                    buttonText = if (notificationsGranted) {
+                        stringResource(R.string.setup_permission_granted)
+                    } else {
+                        stringResource(R.string.setup_enable_notifications)
+                    },
+                    icon = { Icon(painterResource(R.drawable.rounded_circle_notifications_24), null) },
+                    onGrantClicked = {
+                        if (!notificationsGranted) {
+                            notificationsPermissionState.launchMultiplePermissionRequest()
+                        }
+                    }
                 )
-                Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 16.dp))
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PermissionCard(
+                    title = stringResource(R.string.setup_permission_alarms_title),
+                    description = stringResource(R.string.setup_permission_alarms_description),
+                    granted = alarmsGranted,
+                    buttonText = if (alarmsGranted) {
+                        stringResource(R.string.setup_permission_granted)
+                    } else {
+                        stringResource(R.string.setup_grant_permission_generic)
+                    },
+                    icon = { Icon(painterResource(R.drawable.rounded_alarm_24), null) },
+                    onGrantClicked = {
+                        if (!alarmsGranted) {
+                            val intent = Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                            val uri = "package:${context.packageName}".toUri()
+                            intent.data = uri
+                            context.startActivity(intent)
+                        }
+                    }
+                )
+            }
+            PermissionCard(
+                title = stringResource(R.string.setup_battery_optimization_title),
+                description = stringResource(R.string.setup_battery_optimization_description),
+                granted = batteryIgnoring,
+                buttonText = if (batteryIgnoring) {
+                    stringResource(R.string.setup_permission_granted)
+                } else {
+                    stringResource(R.string.setup_disable_battery_optimization)
+                },
+                icon = { Icon(painterResource(R.drawable.rounded_all_inclusive_24), null) },
+                onGrantClicked = {
+                    if (!batteryIgnoring && !openBatteryOptimizationSettings(context)) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.setcat_toast_battery_settings_unavailable),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            )
+        }
+    }
+}
 
+/**
+ * One permission as a compact card: icon, title, description and a
+ * grant button that turns into a granted check. Used by [PermissionsPage].
+ */
+@Composable
+private fun PermissionCard(
+    title: String,
+    description: String,
+    granted: Boolean,
+    buttonText: String,
+    icon: @Composable () -> Unit,
+    onGrantClicked: () -> Unit
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = RoundedCornerShape(24.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    color = if (granted) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
+                    contentColor = if (granted) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.size(46.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        icon()
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            Button(
+                onClick = onGrantClicked,
+                enabled = !granted,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (granted) {
+                    Icon(Icons.Rounded.Check, null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(buttonText, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+/**
+ * All look-and-feel choices on one page: theme, online services,
+ * library layout and navigation bar. The big layout previews from the
+ * old separate pages were dropped to keep the page compact — the toggle
+ * cards still describe each choice, and everything here can be changed
+ * later in Settings.
+ */
+@Composable
+fun CustomizePage(
+    uiState: SetupUiState,
+    onThemeModeSelected: (String) -> Unit,
+    onExternalLyricsChanged: (Boolean) -> Unit,
+    onExternalArtistImagesChanged: (Boolean) -> Unit,
+    onLibraryModeSelected: (String) -> Unit,
+    onNavBarStyleSelected: (String) -> Unit,
+    onCustomizeRadius: () -> Unit
+) {
+    val themeOptions = listOf(
+        ThemeOptionItem(
+            mode = AppThemeMode.DARK,
+            title = stringResource(R.string.setup_theme_dark_title),
+            description = stringResource(R.string.setup_theme_dark_description),
+            icon = Icons.Rounded.DarkMode,
+            recommended = true
+        ),
+        ThemeOptionItem(
+            mode = AppThemeMode.LIGHT,
+            title = stringResource(R.string.setup_theme_light_title),
+            description = stringResource(R.string.setup_theme_light_description),
+            icon = Icons.Outlined.LightMode
+        ),
+        ThemeOptionItem(
+            mode = AppThemeMode.FOLLOW_SYSTEM,
+            title = stringResource(R.string.setup_theme_follow_title),
+            description = stringResource(R.string.setup_theme_follow_description),
+            icon = Icons.Rounded.PhoneAndroid
+        )
+    )
+    val isCompact = uiState.libraryNavigationMode == "compact_pill"
+    val isDefaultNavBar = uiState.navBarStyle != "full_width"
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.setup_customize_title),
+            style = MaterialTheme.typography.displayMedium.copy(
+                fontFamily = RoundedSans,
+                fontSize = 32.sp
+            ),
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.setup_customize_subtitle),
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        SetupSectionTitle(text = stringResource(R.string.setup_theme_title))
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            themeOptions.forEach { option ->
+                ThemeModeOptionCard(
+                    option = option,
+                    selected = uiState.appThemeMode == option.mode,
+                    onClick = { onThemeModeSelected(option.mode) }
+                )
+            }
+        }
+
+        SetupSectionTitle(text = stringResource(R.string.setup_external_services_title))
+        Column(
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            ExternalServiceToggleCard(
+                title = stringResource(R.string.setup_external_lyrics_title),
+                description = stringResource(R.string.setup_external_lyrics_description),
+                checked = uiState.externalLyricsEnabled,
+                onCheckedChange = onExternalLyricsChanged,
+                icon = { Icon(painterResource(R.drawable.rounded_lyrics_24), null) }
+            )
+            ExternalServiceToggleCard(
+                title = stringResource(R.string.setup_external_artist_images_title),
+                description = stringResource(R.string.setup_external_artist_images_description),
+                checked = uiState.externalArtistImagesEnabled,
+                onCheckedChange = onExternalArtistImagesChanged,
+                icon = { Icon(painterResource(R.drawable.rounded_artist_24), null) }
+            )
+        }
+
+        SetupSectionTitle(text = stringResource(R.string.setup_library_layout_title))
+        LibraryCompactModeCard(
+            isCompact = isCompact,
+            onModeSelected = onLibraryModeSelected
+        )
+
+        SetupSectionTitle(text = stringResource(R.string.setup_app_navigation_title))
+        NavBarStyleCard(
+            isDefault = isDefaultNavBar,
+            onModeSelected = onNavBarStyleSelected,
+            onCustomizeRadius = onCustomizeRadius
+        )
+
+        Spacer(modifier = Modifier.height(16.dp))
+        Text(
+            text = stringResource(R.string.setup_customize_footer),
+            style = MaterialTheme.typography.labelMedium,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+        )
+    }
+}
+
+@Composable
+private fun SetupSectionTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp, bottom = 10.dp)
+    )
+}
+
+/**
+ * Compact-mode toggle for the library navigation (same card as the old
+ * LibraryLayout page, without its preview).
+ */
+@Composable
+private fun LibraryCompactModeCard(
+    isCompact: Boolean,
+    onModeSelected: (String) -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
+        ),
+        shape = RoundedCornerShape(24.dp),
+        onClick = { onModeSelected(if (isCompact) "tab_row" else "compact_pill") }
+    ) {
+        Row(
+            modifier = Modifier
+                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = stringResource(R.string.setup_library_layout_subtitle),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
+                    text = stringResource(R.string.setup_compact_mode),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = if (isCompact) {
+                        stringResource(R.string.setup_compact_mode_pill_hint)
+                    } else {
+                        stringResource(R.string.setup_compact_mode_tab_hint)
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = sectionSpacing)
-                    .height(previewHeight),
-                contentAlignment = Alignment.Center
-            ) {
-                LibraryHeaderPreview(isCompact = isCompact, previewHeight = previewHeight, cornerRadius = uiState.navBarCornerRadius.dp)
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    ),
-                    shape = RoundedCornerShape(24.dp),
-                    onClick = { onModeSelected(if (isCompact) "tab_row" else "compact_pill") }
-                ) {
-                    Row(
-                       modifier = Modifier
-                           .padding(horizontal = 20.dp, vertical = 16.dp)
-                           .fillMaxWidth(),
-                       verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.setup_compact_mode),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = if (isCompact) stringResource(R.string.setup_compact_mode_pill_hint) else stringResource(R.string.setup_compact_mode_tab_hint),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        Switch(
-                            checked = isCompact,
-                            onCheckedChange = { checked ->
-                                onModeSelected(if (checked) "compact_pill" else "tab_row")
-                            }
-                        )
-                    }
+            Switch(
+                checked = isCompact,
+                onCheckedChange = { checked ->
+                    onModeSelected(if (checked) "compact_pill" else "tab_row")
                 }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = stringResource(R.string.setup_library_layout_footer),
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-
-                Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 24.dp))
-            }
+            )
         }
     }
 }
 
+/**
+ * Navigation-bar style toggle (same card as the old NavBarLayout page,
+ * without its preview), including the corner-radius customizer.
+ */
 @Composable
-@OptIn(ExperimentalTextApi::class)
-fun LibraryHeaderPreview(isCompact: Boolean, previewHeight: Dp = 180.dp, cornerRadius: Dp = 24.dp) {
-    val gradientColors = listOf(
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f),
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f),
-        Color.Transparent
-    )
-    
+private fun NavBarStyleCard(
+    isDefault: Boolean,
+    onModeSelected: (String) -> Unit,
+    onCustomizeRadius: () -> Unit
+) {
     Card(
-        shape = RoundedCornerShape(
-            topStart = cornerRadius,
-            topEnd = cornerRadius,
-            bottomStart = 0.dp,
-            bottomEnd = 0.dp
-        ),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
-        modifier = Modifier
-            .fillMaxWidth()
+        shape = RoundedCornerShape(24.dp),
+        onClick = { onModeSelected(if (isDefault) "full_width" else "default") }
     ) {
-        Box(
+        Column(
             modifier = Modifier
+                .padding(horizontal = 20.dp, vertical = 16.dp)
                 .fillMaxWidth()
-                .height(previewHeight)
-                .background(Brush.verticalGradient(gradientColors))
         ) {
-            AnimatedContent(
-                targetState = isCompact,
-                transitionSpec = {
-                    (fadeIn(animationSpec = tween(400)) + scaleIn(initialScale = 0.95f))
-                        .togetherWith(fadeOut(animationSpec = tween(200)) + scaleOut(targetScale = 0.95f))
-                },
-                label = "HeaderPreviewAnim"
-            ) { compact ->
-                if (compact) {
-                    val compactTitleFontFamily = remember {
-                        FontFamily(
-                            Font(
-                                resId = R.font.gflex_variable,
-                                variationSettings = FontVariation.Settings(
-                                    FontVariation.weight(800),
-                                    FontVariation.width(100f),
-                                    FontVariation.slant(-10f),
-                                    FontVariation.Setting("ROND", 46f),
-                                    FontVariation.Setting("XTRA", 520f),
-                                    FontVariation.Setting("YOPQ", 90f),
-                                    FontVariation.Setting("YTLC", 505f)
-                                )
-                            )
-                        )
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = 20.dp, start = 20.dp, end = 20.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Surface(
-                                color = MaterialTheme.colorScheme.primaryContainer,
-                                shape = CircleShape
-                            ) {
-                                Box(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                    contentAlignment = Alignment.CenterStart
-                                ) {
-                                    Text(
-                                        text = stringResource(R.string.tab_songs),
-                                        fontFamily = compactTitleFontFamily,
-                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                        fontSize = 32.sp,
-                                        letterSpacing = (-0.2).sp,
-                                        modifier = Modifier.padding(horizontal = 6.dp)
-                                    )
-                                }
-                            }
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Bookmark,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    shape = CircleShape,
-                                    color = MaterialTheme.colorScheme.primaryContainer,
-                                    modifier = Modifier.size(36.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            painter = painterResource(R.drawable.rounded_settings_24),
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .padding(horizontal = 3.dp)
-                                    .height(4.dp)
-                                    .width(22.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary)
-                            )
-                            repeat(4) {
-                                Box(
-                                    modifier = Modifier
-                                        .padding(horizontal = 3.dp)
-                                        .height(4.dp)
-                                        .width(10.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = RoundedCornerShape(100),
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                modifier = Modifier.height(34.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Shuffle,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(16.dp),
-                                        tint = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
-                                    Text(
-                                        text = stringResource(R.string.shortcut_shuffle_short),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onTertiaryContainer
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = 24.dp, start = 20.dp, end = 20.dp)
-                    ) {
-                        Text(
-                            text = stringResource(R.string.tab_library),
-                            fontFamily = RoundedSans,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontSize = 40.sp,
-                            letterSpacing = 1.sp
-                        )
-                        Spacer(modifier = Modifier.height(18.dp))
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
-                                    modifier = Modifier.background(
-                                        MaterialTheme.colorScheme.surfaceContainerLowest,
-                                        shape = CircleShape
-                                    )
-                                ) {
-                                    Text(
-                                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 14.dp),
-                                        text = stringResource(R.string.tab_songs),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .width(20.dp)
-                                        .height(3.dp)
-                                        .background(
-                                            MaterialTheme.colorScheme.primary,
-                                            RoundedCornerShape(100)
-                                        )
-                                )
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
-                                    modifier = Modifier.background(
-                                        MaterialTheme.colorScheme.surfaceContainerLowest,
-                                        shape = CircleShape
-                                    )
-                                ) {
-                                    Text(
-                                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 14.dp),
-                                        text = stringResource(R.string.tab_albums),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .width(20.dp)
-                                        .height(3.dp)
-                                        .background(
-                                            Color.Transparent,
-                                            RoundedCornerShape(100)
-                                        )
-                                )
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
-                                    modifier = Modifier.background(
-                                        MaterialTheme.colorScheme.surfaceContainerLowest,
-                                        shape = CircleShape
-                                    )
-                                ) {
-                                    Text(
-                                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 14.dp),
-                                        text = stringResource(R.string.tab_artists),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp),
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .width(20.dp)
-                                        .height(3.dp)
-                                        .background(
-                                            Color.Transparent,
-                                            RoundedCornerShape(100)
-                                        )
-                                )
-                            }
-                        }
-                    }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.setup_navbar_default_style),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (isDefault) {
+                            stringResource(R.string.setup_nav_floating_pill_description)
+                        } else {
+                            stringResource(R.string.setup_nav_full_width_description)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
+                Switch(
+                    checked = isDefault,
+                    onCheckedChange = { checked ->
+                        onModeSelected(if (checked) "default" else "full_width")
+                    }
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            FilledTonalButton(
+                onClick = onCustomizeRadius,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                )
+            ) {
+                Icon(
+                    Icons.Rounded.RoundedCorner,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.customize_corner_radius))
             }
         }
     }
 }
-
 
 @Composable
 fun FinishPage() {
@@ -2615,256 +2423,3 @@ fun SetupBottomBar(
     }
 }
 
-@OptIn(ExperimentalAnimationApi::class)
-@Composable
-fun NavBarLayoutPage(
-    uiState: SetupUiState,
-    onModeSelected: (String) -> Unit,
-    onCustomizeRadius: () -> Unit,
-    onSkip: () -> Unit
-) {
-    val isDefault = uiState.navBarStyle != "full_width"
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isCompactHeight = maxHeight < 720.dp
-        val pagePadding = if (maxWidth < 360.dp) 20.dp else 24.dp
-        val titleSize = if (maxWidth < 360.dp || isCompactHeight) 29.sp else 32.sp
-        val previewHeight = if (isCompactHeight) 164.dp else 200.dp
-        val sectionSpacing = if (isCompactHeight) 14.dp else 18.dp
-
-        // Fixed preview height for the same reason as LibraryLayoutPage: weight(1f) cannot share
-        // space inside a vertical scroll.
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = pagePadding, vertical = if (isCompactHeight) 18.dp else 24.dp)
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (!isCompactHeight) {
-                    Spacer(modifier = Modifier.height(16.dp))
-                }
-                Text(
-                    text = stringResource(R.string.setup_app_navigation_title),
-                    style = MaterialTheme.typography.displayMedium.copy(
-                        fontFamily = RoundedSans,
-                        fontSize = titleSize
-                    ),
-                    textAlign = TextAlign.Center
-                )
-                Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 16.dp))
-
-                Text(
-                    text = stringResource(R.string.setup_app_navigation_subtitle),
-                    style = MaterialTheme.typography.bodyLarge,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = sectionSpacing)
-                    .height(previewHeight),
-                contentAlignment = Alignment.Center
-            ) {
-                NavBarPreview(isDefault = isDefault, previewHeight = previewHeight)
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    ),
-                    shape = RoundedCornerShape(24.dp),
-                    onClick = { onModeSelected(if (isDefault) "full_width" else "default") }
-                ) {
-                    Column(
-                        modifier = Modifier
-                           .padding(horizontal = 20.dp, vertical = 16.dp)
-                           .fillMaxWidth()
-                    ) {
-                        Row(
-                           modifier = Modifier.fillMaxWidth(),
-                           verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = stringResource(R.string.setup_navbar_default_style),
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (isDefault) stringResource(R.string.setup_nav_floating_pill_description) else stringResource(R.string.setup_nav_full_width_description),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Switch(
-                                checked = isDefault,
-                                onCheckedChange = { checked ->
-                                    onModeSelected(if (checked) "default" else "full_width")
-                                }
-                            )
-                        }
-
-                        AnimatedVisibility(
-                            visible = true,
-                            enter =   androidx.compose.animation.expandVertically() + fadeIn(),
-                            exit = androidx.compose.animation.shrinkVertically() + fadeOut()
-                        ) {
-                             Column {
-                                 Spacer(modifier = Modifier.height(16.dp))
-                                 FilledTonalButton(
-                                     onClick = onCustomizeRadius,
-                                     modifier = Modifier.fillMaxWidth(),
-                                     colors = ButtonDefaults.filledTonalButtonColors(
-                                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer
-                                     )
-                                 ) {
-                                     Icon(Icons.Rounded.RoundedCorner, contentDescription = null, modifier = Modifier.size(18.dp))
-                                     Spacer(modifier = Modifier.width(8.dp))
-                                     Text(stringResource(R.string.customize_corner_radius))
-                                 }
-                             }
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = stringResource(R.string.setup_navbar_footer),
-                    style = MaterialTheme.typography.labelMedium,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    modifier = Modifier.padding(horizontal = 16.dp)
-                )
-
-                Spacer(modifier = Modifier.height(if (isCompactHeight) 8.dp else 24.dp))
-            }
-        }
-    }
-}
-
-@Composable
-fun NavBarPreview(isDefault: Boolean, previewHeight: Dp = 200.dp) {
-    val gradientColors = listOf(
-        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
-        MaterialTheme.colorScheme.surfaceContainer,
-    )
-    
-    Card(
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceBright
-        ),
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(previewHeight)
-            .padding(horizontal = 8.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                 repeat(3) {
-                     Box(
-                         modifier = Modifier
-                             .fillMaxWidth(if(it==1) 0.7f else 1f)
-                             .height(12.dp)
-                             .clip(RoundedCornerShape(6.dp))
-                             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                     )
-                 }
-            }
-            
-            Box(
-                modifier = Modifier.align(Alignment.BottomCenter)
-            ) {
-                AnimatedContent(
-                    targetState = isDefault,
-                    transitionSpec = {
-                        (fadeIn(animationSpec = tween(400)) + slideInVertically { it })
-                            .togetherWith(fadeOut(animationSpec = tween(200)) + slideOutVertically { it })
-                    },
-                    label = "NavbarPreviewAnim"
-                ) { default ->
-                    if (default) {
-                         Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp)
-                                .height(80.dp),
-                            shape = AbsoluteSmoothCornerShape(
-                                cornerRadiusTL = 28.dp,
-                                cornerRadiusTR = 28.dp,
-                                cornerRadiusBL = 28.dp,
-                                cornerRadiusBR = 28.dp,
-                                smoothnessAsPercentTL = 60,
-                                smoothnessAsPercentTR = 60,
-                                smoothnessAsPercentBL = 60,
-                                smoothnessAsPercentBR = 60
-                            ),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            tonalElevation = 6.dp
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(painterResource(R.drawable.rounded_home_24), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Icon(painterResource(R.drawable.rounded_search_24), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Icon(painterResource(R.drawable.rounded_library_music_24), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    } else {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(80.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainer,
-                            tonalElevation = 6.dp,
-                            shape = AbsoluteSmoothCornerShape(
-                                cornerRadiusTL = 28.dp,
-                                smoothnessAsPercentTL = 60,
-                                cornerRadiusTR = 28.dp,
-                                smoothnessAsPercentTR = 60,
-                                cornerRadiusBL = 0.dp,
-                                smoothnessAsPercentBL = 60,
-                                cornerRadiusBR = 0.dp,
-                                smoothnessAsPercentBR = 60
-                            )
-                        ) {
-                             Row(
-                                modifier = Modifier.fillMaxSize(),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(painterResource(R.drawable.rounded_home_24), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Icon(painterResource(R.drawable.rounded_search_24), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Icon(painterResource(R.drawable.rounded_library_music_24), null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}

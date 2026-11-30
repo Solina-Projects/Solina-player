@@ -67,6 +67,11 @@
     <string name="setup_theme_title">App Theme</string>
     <string name="setup_theme_subtitle">Pick the look you want before you start exploring your library.</string>
     <string name="setup_theme_footer">You can change this later in Settings &gt; Appearance &gt; App Theme.</string>
+    <string name="setup_permissions_title">Permissions</string>
+    <string name="setup_permissions_subtitle">Grant what Solina Player needs to find your music and videos, and to keep playing in the background. Only media access is required — the rest are optional.</string>
+    <string name="setup_customize_title">Make It Yours</string>
+    <string name="setup_customize_subtitle">Pick a theme and how the library and navigation look.</string>
+    <string name="setup_customize_footer">You can change all of this later in Settings.</string>
     <string name="setup_recommended">Recommended</string>
     <string name="setup_external_services_title">Optional Online Services</string>
     <string name="setup_external_services_subtitle">Solina Player works offline by default. Enable only the lookups you want.</string>
