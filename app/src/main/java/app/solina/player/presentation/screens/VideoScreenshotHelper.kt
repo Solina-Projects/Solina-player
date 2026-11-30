@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -187,7 +188,9 @@ private fun showScreenshotToast(appContext: Context, saved: Boolean) {
 }
 
 /**
- * Lightweight 4 MB quantized frame cache for live seek-bar scrubbing previews.
+ * Lightweight 4 MB frame cache for live seek-bar scrubbing previews. One
+ * [MediaMetadataRetriever] is kept open per video (opening a retriever for every
+ * frame was the slowest part of scrubbing) and released when the player closes.
  */
 object VideoSeekPreviewCache {
     private val cache = object : LruCache<String, Bitmap>(4 * 1024) {
@@ -195,30 +198,51 @@ object VideoSeekPreviewCache {
             (value.allocationByteCount / 1024).coerceAtLeast(1)
     }
 
+    private val retrieverLock = kotlinx.coroutines.sync.Mutex()
+    private var retriever: MediaMetadataRetriever? = null
+    private var retrieverUri: String? = null
+
     suspend fun loadFrame(context: Context, videoUri: String, positionMs: Long): Bitmap? {
         if (videoUri.isBlank() || positionMs < 0L) return null
         val bucketMs = (positionMs / 2_000L) * 2_000L
         val key = "$videoUri@$bucketMs"
         cache.get(key)?.let { if (!it.isRecycled) return it }
         return withContext(Dispatchers.IO) {
-            val retriever = MediaMetadataRetriever()
-            val frame = try {
-                retriever.setDataSource(context, Uri.parse(videoUri))
-                retriever.getScaledFrameAtTime(
-                    bucketMs * 1000L,
-                    MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                    192,
-                    108
-                )
-            } catch (_: Throwable) {
-                null
-            } finally {
-                runCatching { retriever.release() }
+            retrieverLock.withLock {
+                val frame = try {
+                    val active = retriever?.takeIf { retrieverUri == videoUri }
+                        ?: run {
+                            runCatching { retriever?.release() }
+                            MediaMetadataRetriever().also {
+                                it.setDataSource(context.applicationContext, Uri.parse(videoUri))
+                                retriever = it
+                                retrieverUri = videoUri
+                            }
+                        }
+                    active.getScaledFrameAtTime(
+                        bucketMs * 1000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                        192,
+                        108
+                    )
+                } catch (_: Throwable) {
+                    releaseLocked()
+                    null
+                }
+                if (frame != null) cache.put(key, frame)
+                frame
             }
-            if (frame != null) {
-                cache.put(key, frame)
-            }
-            frame
         }
+    }
+
+    /** Releases the shared retriever; call when the video player screen closes. */
+    fun release() {
+        screenshotScope.launch { retrieverLock.withLock { releaseLocked() } }
+    }
+
+    private fun releaseLocked() {
+        runCatching { retriever?.release() }
+        retriever = null
+        retrieverUri = null
     }
 }

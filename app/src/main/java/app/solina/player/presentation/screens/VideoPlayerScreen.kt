@@ -431,6 +431,7 @@ fun VideoPlayerScreen(
     DisposableEffect(Unit) {
         onDispose {
             videoPlayerViewModel.onLeavePlayer()
+            VideoSeekPreviewCache.release()
             PhoneOrientationPolicy.videoPlayerActive = false
             activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             ScreenAwakeCoordinator.reset(view)

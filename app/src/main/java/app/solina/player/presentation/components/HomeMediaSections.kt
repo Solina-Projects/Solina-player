@@ -83,6 +83,8 @@ import app.solina.player.presentation.viewmodel.AppearanceViewModel
 import app.solina.player.ui.theme.RoundedSans
 import app.solina.player.utils.formatDuration
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
 
@@ -153,6 +155,9 @@ fun SongArtworkTile(
     }
 }
 
+/** Caps simultaneous thumbnail decodes so fast scrolling a big library cannot starve the CPU. */
+private val thumbnailDecodeLimiter = Semaphore(3)
+
 /** A video frame thumbnail loaded from MediaStore (cached via [VideoThumbnailCache]), with an optional watched-progress strip. */
 @Composable
 fun VideoThumbnail(
@@ -166,6 +171,7 @@ fun VideoThumbnail(
     val bitmap by produceState<Bitmap?>(initialValue = cached, key) {
         if (value != null) return@produceState
         val loaded = withContext(Dispatchers.IO) {
+          thumbnailDecodeLimiter.withPermit {
             runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     context.contentResolver.loadThumbnail(
@@ -180,8 +186,11 @@ fun VideoThumbnail(
                 val retriever = MediaMetadataRetriever()
                 try {
                     retriever.setDataSource(context, Uri.parse(key))
+                    // ~10% into the video (1..60 s) instead of a fixed 1 s, which is
+                    // very often a black intro frame.
+                    val frameTimeUs = (video.durationMs * 100L).coerceIn(1_000_000L, 60_000_000L)
                     retriever.getScaledFrameAtTime(
-                        1_000_000L,
+                        frameTimeUs,
                         MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
                         320,
                         180
@@ -190,6 +199,7 @@ fun VideoThumbnail(
                     runCatching { retriever.release() }
                 }
             }.getOrNull()
+          }
         }
         if (loaded != null) {
             VideoThumbnailCache.put(key, loaded)
