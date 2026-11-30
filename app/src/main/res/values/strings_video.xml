@@ -93,6 +93,7 @@
     <string name="home_music_count_label">%1$d songs</string>
     <string name="home_video_count_label">%1$d videos</string>
     <string name="home_recent_music_title">Recently added music</string>
+    <string name="home_continue_recent_videos_title">Continue watching &amp; new videos</string>
     <string name="home_recent_videos_title">Recently added videos</string>
     <string name="home_see_all">See all</string>
     <string name="home_customize_title">Customise Home</string>

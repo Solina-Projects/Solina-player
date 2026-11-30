@@ -737,6 +737,7 @@ fun RecentlyAddedVideosRow(
     onOpenAllClick: () -> Unit,
     onVideoLongClick: ((VideoItem) -> Unit)? = null,
     progressMap: Map<String, VideoProgressEntry> = emptyMap(),
+    title: String? = null,
     showProgressStrip: Boolean = true,
     // Round 22, item 5: inline playback inside one card at a time.
     inlinePlayingUri: String? = null,
@@ -764,7 +765,7 @@ fun RecentlyAddedVideosRow(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = stringResource(R.string.home_recent_videos_title),
+                text = title ?: stringResource(R.string.home_recent_videos_title),
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = 19.sp,
                     fontWeight = FontWeight.Bold,
