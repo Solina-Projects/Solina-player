@@ -78,6 +78,35 @@ jobs:
         run: chmod +x gradlew
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest
+
+      # Build a universal debug APK so the x86_64 Android 8 emulator can install it.
+      - name: Build API 26 smoke-test APK
+        run: ./gradlew :app:assembleDebug -Psolina.enableAbiSplits=false
+
+      - name: Android 8 (API 26) emulator smoke test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 26
+          target: google_apis
+          arch: x86_64
+          profile: Nexus 6
+          disable-animations: true
+          script: |
+            adb logcat -c
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell am start -W -n app.solina.player.debug/app.solina.player.MainActivity
+            sleep 5
+            if ! adb shell pidof app.solina.player.debug; then
+              adb logcat -d -s AndroidRuntime:E
+              echo "Solina Player did not remain running on Android 8 (API 26)."
+              exit 1
+            fi
+            if adb logcat -d -s AndroidRuntime:E | grep -q "FATAL EXCEPTION"; then
+              adb logcat -d -s AndroidRuntime:E
+              echo "A fatal runtime exception occurred on Android 8 (API 26)."
+              exit 1
+            fi
+            echo "Solina Player installed and launched successfully on Android 8 (API 26)."
       - name: Build PR release APKs
         run: >
           ./gradlew :app:assembleRelease
