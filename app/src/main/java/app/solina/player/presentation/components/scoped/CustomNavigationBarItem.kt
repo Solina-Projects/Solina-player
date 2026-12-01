@@ -79,7 +79,9 @@ fun RowScope.CustomNavigationBarItem(
     )
 
     val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1.1f else 1f,
+        // Refinements (2026-12-01): the active tab is slightly
+        // bigger, with a bolder label and the indicator pill.
+        targetValue = if (selected) 1.15f else 1f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMedium
@@ -180,7 +182,7 @@ fun RowScope.CustomNavigationBarItem(
                     value = MaterialTheme.typography.labelMedium.copy(
                         color = textColor,
                         fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
                     )
                 ) {
                     label?.invoke()

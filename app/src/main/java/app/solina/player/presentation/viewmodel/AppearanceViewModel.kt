@@ -112,12 +112,6 @@ class AppearanceViewModel @Inject constructor(
         viewModelScope.launch { repository.applyPreset(preset) }
     }
 
-    fun setHomeMusicBar(value: BarAppearance) =
-        update { it.copy(homeMusicBar = value) }
-
-    fun setHomeVideoBar(value: BarAppearance) =
-        update { it.copy(homeVideoBar = value) }
-
     fun setSectionVideoBar(value: BarAppearance) =
         update { it.copy(sectionVideoBar = value) }
 
@@ -138,9 +132,6 @@ class AppearanceViewModel @Inject constructor(
                 floatingMusicBar = it.effectiveFloatingMusicBar.copy(palette = palette)
             )
         }
-
-    fun setHomeCards(value: CardAppearance) =
-        update { it.copy(homeCards = value) }
 
     fun setHomeSectionPalette(palette: String) =
         update { it.copy(homeSectionPalette = palette) }
@@ -222,11 +213,8 @@ class AppearanceViewModel @Inject constructor(
         it.copy(glass = AppearancePreferences.glassPresetSettings(preset))
     }
 
-    fun resetHomeMusicBar() = viewModelScope.launch { repository.resetHomeMusicBar() }
-    fun resetHomeVideoBar() = viewModelScope.launch { repository.resetHomeVideoBar() }
     fun resetSectionVideoBar() = viewModelScope.launch { repository.resetSectionVideoBar() }
     fun resetFloatingMusicBar() = viewModelScope.launch { repository.resetFloatingMusicBar() }
-    fun resetHomeCards() = viewModelScope.launch { repository.resetHomeCards() }
     fun resetRecentCards() = viewModelScope.launch { repository.resetRecentCards() }
     fun resetRecentMusicCards() = viewModelScope.launch { repository.resetRecentMusicCards() }
     fun resetRecentVideoCards() = viewModelScope.launch { repository.resetRecentVideoCards() }

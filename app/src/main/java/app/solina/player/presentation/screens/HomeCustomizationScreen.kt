@@ -38,9 +38,11 @@ import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.RoundedCorner
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.ViewCompact
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -75,27 +77,31 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.data.preferences.HomeSectionId
+import app.solina.player.data.preferences.NavBarStyle
 import app.solina.player.presentation.components.MiniPlayerHeight
 import app.solina.player.presentation.navigation.Screen
 import app.solina.player.presentation.navigation.navigateSafely
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
 import app.solina.player.presentation.viewmodel.HomeCustomizationViewModel
+import app.solina.player.presentation.viewmodel.SettingsViewModel
 
 /**
  * Dedicated Home Customisation hub:
  * - Tab 0 (Layout & Sections): header/search behaviour, smart filters, counts, density, and section order.
- * - Tab 1 (Visuals & Style): Home palette, entry cards, recent cards, Your Mix card, and Home mini-bars.
+ * - Tab 1 (Visuals & Style): Home palette, recent cards, Your Mix card, and the global nav bar.
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun HomeCustomizationScreen(
     navController: NavController,
     viewModel: HomeCustomizationViewModel = hiltViewModel(),
-    appearanceViewModel: AppearanceViewModel = hiltViewModel()
+    appearanceViewModel: AppearanceViewModel = hiltViewModel(),
+    settingsViewModel: SettingsViewModel = hiltViewModel()
 ) {
     val sections by viewModel.sections.collectAsStateWithLifecycle()
     val layoutPrefs by viewModel.layoutPrefs.collectAsStateWithLifecycle()
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
+    val settingsState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf(
@@ -424,13 +430,39 @@ fun HomeCustomizationScreen(
                     }
                 }
 
-                item(key = "home_visual_entry_cards") {
-                    CardSection(
-                        title = stringResource(R.string.appearance_home_cards_title),
-                        card = appearance.homeCards,
-                        onChange = { appearanceViewModel.setHomeCards(it) },
-                        onReset = { appearanceViewModel.resetHomeCards() }
-                    )
+                // Refinements (2026-12-01): the global floating nav bar
+                // is the new shape's bar, so its style lives here now —
+                // the same setting the Music Customise screen edits.
+                item(key = "home_visual_global_navbar") {
+                    AppearanceSectionCard(
+                        title = stringResource(R.string.setcat_navigation_bar),
+                        onReset = null
+                    ) {
+                        ChoiceChips(
+                            options = listOf(
+                                NavBarStyle.DEFAULT to stringResource(R.string.setcat_navbar_style_default),
+                                NavBarStyle.FULL_WIDTH to stringResource(R.string.setcat_navbar_style_full_width)
+                            ),
+                            selected = settingsState.navBarStyle,
+                            onSelect = { settingsViewModel.setNavBarStyle(it) },
+                            label = stringResource(R.string.setcat_navbar_style_label)
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        CustomizationSwitchRow(
+                            icon = Icons.Rounded.ViewCompact,
+                            title = stringResource(R.string.setcat_compact_mode_title),
+                            subtitle = stringResource(R.string.setcat_compact_mode_subtitle),
+                            checked = settingsState.navBarCompactMode,
+                            onCheckedChange = { settingsViewModel.setNavBarCompactMode(it) }
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        CustomizationLinkCard(
+                            title = stringResource(R.string.setcat_navbar_corner_title),
+                            subtitle = stringResource(R.string.setcat_navbar_corner_subtitle),
+                            icon = Icons.Rounded.RoundedCorner,
+                            onClick = { navController.navigateSafely(Screen.NavBarCrRad.createRoute()) }
+                        )
+                    }
                 }
 
                 item(key = "home_visual_recent_music") {
@@ -457,24 +489,6 @@ fun HomeCustomizationScreen(
                         card = appearance.yourMixCard,
                         onChange = { appearanceViewModel.setYourMixCard(it) },
                         onReset = { appearanceViewModel.resetYourMixCard() }
-                    )
-                }
-
-                item(key = "home_visual_music_bar") {
-                    BarSection(
-                        title = stringResource(R.string.appearance_home_music_bar_title),
-                        bar = appearance.homeMusicBar,
-                        onChange = { appearanceViewModel.setHomeMusicBar(it) },
-                        onReset = { appearanceViewModel.resetHomeMusicBar() }
-                    )
-                }
-
-                item(key = "home_visual_video_bar") {
-                    BarSection(
-                        title = stringResource(R.string.appearance_home_video_bar_title),
-                        bar = appearance.homeVideoBar,
-                        onChange = { appearanceViewModel.setHomeVideoBar(it) },
-                        onReset = { appearanceViewModel.resetHomeVideoBar() }
                     )
                 }
 

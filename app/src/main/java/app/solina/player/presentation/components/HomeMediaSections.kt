@@ -6,6 +6,16 @@ import android.net.Uri
 import android.os.Build
 import android.util.LruCache
 import android.util.Size
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -49,12 +59,11 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -69,6 +78,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -427,7 +437,20 @@ fun RecentlyAddedMusicRow(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val gap = recent.gap.dp
             val contentWidth = maxWidth - 32.dp
-            if (!isInlinePlaying) {
+            // Refinements (2026-12-01): the 5-across / 3-item switch
+            // animates instead of jump-cutting — crossfade + scale, and
+            // AnimatedContent's size transform grows/shrinks the row.
+            AnimatedContent(
+                targetState = isInlinePlaying,
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(250)) +
+                        scaleIn(initialScale = 0.96f, animationSpec = tween(250))) togetherWith
+                        (fadeOut(animationSpec = tween(200)) +
+                            scaleOut(targetScale = 0.96f, animationSpec = tween(200)))
+                },
+                label = "homeMusicRowMode"
+            ) { inline ->
+                if (!inline) {
                 val shown = songs.take(5)
                 Row(
                     modifier = Modifier
@@ -499,6 +522,7 @@ fun RecentlyAddedMusicRow(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -589,8 +613,20 @@ private fun HomeInlineMusicPlayerCard(
     val cleanArtist = remember(song.displayArtist, unknownArtist) {
         HomeMediaFilter.cleanArtistDisplay(song.displayArtist, unknownArtist)
     }
+    // Refinements (2026-12-01): fade + grow in when the playing song
+    // changes. Same composition slot, so no view is recreated.
+    val switchAnim = remember { Animatable(0f) }
+    LaunchedEffect(song.id) {
+        switchAnim.snapTo(0f)
+        switchAnim.animateTo(1f, tween(250))
+    }
     Card(
-        modifier = modifier,
+        modifier = modifier.graphicsLayer {
+            alpha = switchAnim.value
+            val scale = 0.97f + 0.03f * switchAnim.value
+            scaleX = scale
+            scaleY = scale
+        },
         shape = cardCorners.toShape(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -676,7 +712,8 @@ private fun HomeInlineMusicPlayerCard(
                         onSeek = onSeek,
                         contentColor = Color.White,
                         trackColor = Color.White.copy(alpha = 0.35f),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth(),
+                        isPlaying = isPlaying
                     )
                 }
             }
@@ -755,7 +792,10 @@ private fun HomeInlineSeekBar(
     onSeek: (Long) -> Unit,
     contentColor: Color,
     trackColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Refinements (2026-12-01): wave-shaped like the full player's
+    // seek bar — the same WavySliderExpressive, only smaller.
+    isPlaying: Boolean = true
 ) {
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
@@ -766,24 +806,25 @@ private fun HomeInlineSeekBar(
     }
     val shownFraction = if (dragging) dragFraction else fraction
     Column(modifier = modifier) {
-        Slider(
-            value = shownFraction,
+        WavySliderExpressive(
+            value = { shownFraction },
             onValueChange = {
                 dragging = true
                 dragFraction = it
             },
-            onValueChangeFinished = {
+            onValueCommit = {
                 dragging = false
-                onSeek((dragFraction * durationMs).toLong())
+                onSeek((it * durationMs).toLong())
             },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(20.dp),
-            colors = SliderDefaults.colors(
-                thumbColor = contentColor,
-                activeTrackColor = contentColor,
-                inactiveTrackColor = trackColor
-            )
+            modifier = Modifier.fillMaxWidth(),
+            activeTrackColor = contentColor,
+            inactiveTrackColor = trackColor,
+            thumbColor = contentColor,
+            strokeWidth = 5.dp,
+            thumbRadius = 8.dp,
+            wavelength = 30.dp,
+            isPlaying = isPlaying,
+            semanticsLabel = stringResource(R.string.cd_playback_position)
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -886,7 +927,22 @@ fun RecentlyAddedVideosRow(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val gap = recent.gap.dp
             val contentWidth = maxWidth - 32.dp
-            if (!isInlinePlaying) {
+            // Refinements (2026-12-01): the 5-across / 3-item switch
+            // animates instead of jump-cutting — crossfade + scale, and
+            // AnimatedContent's size transform grows/shrinks the row.
+            // Keyed only on the inline state (not the playing video) so
+            // the live PlayerView is never recreated on track switches.
+            AnimatedContent(
+                targetState = isInlinePlaying,
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(250)) +
+                        scaleIn(initialScale = 0.96f, animationSpec = tween(250))) togetherWith
+                        (fadeOut(animationSpec = tween(200)) +
+                            scaleOut(targetScale = 0.96f, animationSpec = tween(200)))
+                },
+                label = "homeVideoRowMode"
+            ) { inline ->
+                if (!inline) {
                 val shown = videos.take(5)
                 Row(
                     modifier = Modifier
@@ -988,6 +1044,7 @@ fun RecentlyAddedVideosRow(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -1112,8 +1169,21 @@ private fun HomeInlineVideoPlayerCard(
     fontScale: Float,
     modifier: Modifier = Modifier
 ) {
+    // Refinements (2026-12-01): fade + grow in when the playing video
+    // changes. Same composition slot, so the live PlayerView is never
+    // recreated — only its alpha/scale animate.
+    val switchAnim = remember { Animatable(0f) }
+    LaunchedEffect(video.contentUriString) {
+        switchAnim.snapTo(0f)
+        switchAnim.animateTo(1f, tween(250))
+    }
     Card(
-        modifier = modifier,
+        modifier = modifier.graphicsLayer {
+            alpha = switchAnim.value
+            val scale = 0.97f + 0.03f * switchAnim.value
+            scaleX = scale
+            scaleY = scale
+        },
         shape = cardCorners.toShape(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
@@ -1205,7 +1275,8 @@ private fun HomeInlineVideoPlayerCard(
                 onSeek = onSeek,
                 contentColor = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                isPlaying = inlineIsPlaying
             )
         }
     }

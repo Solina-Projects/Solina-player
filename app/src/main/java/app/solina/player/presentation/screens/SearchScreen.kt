@@ -319,16 +319,27 @@ fun SearchScreen(
     // video format narrows the video results.
     val videoViewModel: VideoViewModel = hiltViewModel()
     val allVideos by videoViewModel.videos.collectAsStateWithLifecycle()
+    // Refinements (2026-12-01): with no query, Search is a browser —
+    // it lists the whole library (every song + every video) instead
+    // of an empty state. The type filter still applies.
+    val allSongs by playerViewModel.allSongsFlow.collectAsStateWithLifecycle()
     var videoFormatFilter by rememberSaveable { mutableStateOf<String?>(null) }
     val videoFormats = remember(allVideos) {
         allVideos.groupBy { it.formatExtension.uppercase() }
             .map { (extension, videos) -> extension to videos.size }
             .sortedByDescending { it.second }
     }
-    val videoResults = remember(searchQuery, allVideos, videoFormatFilter) {
+    val videoResults = remember(searchQuery, allVideos, videoFormatFilter, currentFilter) {
         val query = searchQuery.trim()
         if (query.isBlank()) {
-            persistentListOf<VideoItem>()
+            if (currentFilter == SearchFilterType.ALL || currentFilter == SearchFilterType.VIDEOS) {
+                allVideos.filter { video ->
+                    videoFormatFilter == null ||
+                        video.formatExtension.equals(videoFormatFilter, ignoreCase = true)
+                }.toImmutableList()
+            } else {
+                persistentListOf<VideoItem>()
+            }
         } else {
             allVideos.filter { video ->
                 (videoFormatFilter == null ||
@@ -338,10 +349,21 @@ fun SearchScreen(
             }.take(50).toImmutableList()
         }
     }
+    val browseSongResults = remember(searchQuery, allSongs, currentFilter) {
+        if (searchQuery.isBlank() &&
+            (currentFilter == SearchFilterType.ALL || currentFilter == SearchFilterType.SONGS)
+        ) {
+            allSongs.map { SearchResultItem.SongItem(it) }.toImmutableList()
+        } else {
+            persistentListOf<SearchResultItem>()
+        }
+    }
+    val effectiveSearchResults =
+        if (searchQuery.isBlank()) browseSongResults else searchResults
     val showVideoResults = currentFilter == SearchFilterType.ALL ||
         currentFilter == SearchFilterType.VIDEOS
     val visibleVideoResults = if (showVideoResults) videoResults else persistentListOf<VideoItem>()
-    val hasAnyResults = searchResults.isNotEmpty() || visibleVideoResults.isNotEmpty()
+    val hasAnyResults = effectiveSearchResults.isNotEmpty() || visibleVideoResults.isNotEmpty()
     val handleSongMoreOptionsClick: (Song) -> Unit = { song ->
         playerViewModel.selectSongForInfo(song)
         showSongInfoBottomSheet = true
@@ -626,17 +648,17 @@ fun SearchScreen(
                                 onSelectAll = {
                                     when {
                                         isSongSelectionMode -> multiSelectionState.selectAll(
-                                            searchResults.filterIsInstance<SearchResultItem.SongItem>().map { it.song }
+                                            effectiveSearchResults.filterIsInstance<SearchResultItem.SongItem>().map { it.song }
                                         )
                                         isPlaylistSelectionMode -> playlistSelectionState.selectAll(
-                                            searchResults.filterIsInstance<SearchResultItem.PlaylistItem>().map { it.playlist }
+                                            effectiveSearchResults.filterIsInstance<SearchResultItem.PlaylistItem>().map { it.playlist }
                                         )
                                         isAlbumSelectionMode -> {
                                             val remaining = MAX_ALBUM_MULTI_SELECTION - selectedAlbums.size
                                             if (remaining <= 0) {
                                                 showMaxAlbumsToast()
                                             } else {
-                                                val toAdd = searchResults
+                                                val toAdd = effectiveSearchResults
                                                     .filterIsInstance<SearchResultItem.AlbumItem>()
                                                     .map { it.album }
                                                     .filterNot { it.id in selectedAlbumIds }
@@ -676,7 +698,7 @@ fun SearchScreen(
                                     )
                                 } else {
                                     SearchResultsList(
-                                        results = searchResults,
+                                        results = effectiveSearchResults,
                                         videoResults = visibleVideoResults,
                                         onVideoClick = { video ->
                                             navController.navigateSafely(

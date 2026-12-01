@@ -332,10 +332,6 @@ val FLOATING_MUSIC_BAR_DEFAULT_CORNERS = CornerRadii(
 
 @Serializable
 data class AppearanceSettings(
-    /** Fixed music bar under "Recently added music" on Home. */
-    val homeMusicBar: BarAppearance = BarAppearance(),
-    /** Fixed video bar under "Recently added videos" on Home. */
-    val homeVideoBar: BarAppearance = BarAppearance(),
     /** Floating video bar above the bottom bar, in the Video section. */
     val sectionVideoBar: BarAppearance = BarAppearance(),
     /**
@@ -357,8 +353,6 @@ data class AppearanceSettings(
      * colour source of truth for the bar).
      */
     val floatingMusicBarPalette: String = AppearancePaletteNames.DEFAULT,
-    /** The two big Music / Video entry cards on Home. */
-    val homeCards: CardAppearance = CardAppearance(),
     /** Section accent palettes, each independent. */
     val homeSectionPalette: String = AppearancePaletteNames.DEFAULT,
     val musicSectionPalette: String = AppearancePaletteNames.DEFAULT,
@@ -435,15 +429,12 @@ data class AppearanceSettings(
      * never disagree.
      */
     fun migrated(): AppearanceSettings = copy(
-        homeMusicBar = homeMusicBar.migrated(),
-        homeVideoBar = homeVideoBar.migrated(),
         sectionVideoBar = sectionVideoBar.migrated(),
         floatingMusicBar = floatingMusicBar ?: BarAppearance(
             corners = FLOATING_MUSIC_BAR_DEFAULT_CORNERS,
             palette = floatingMusicBarPalette
         ),
         floatingMusicBarPalette = floatingMusicBar?.palette ?: floatingMusicBarPalette,
-        homeCards = homeCards.migrated(),
         recentCards = recentCards.migrated(),
         recentMusicCards = (recentMusicCards ?: recentCards).migrated(),
         recentVideoCards = (recentVideoCards ?: recentCards).migrated(),
@@ -467,30 +458,21 @@ class AppearancePreferences @Inject constructor(
 
         fun presetSettings(preset: String): AppearanceSettings = when (preset) {
             AppearancePresetNames.COMPACT -> AppearanceSettings(
-                homeMusicBar = BarAppearance(scalePercent = 90, cornerDp = 24),
-                homeVideoBar = BarAppearance(scalePercent = 90, cornerDp = 24),
                 sectionVideoBar = BarAppearance(scalePercent = 90, cornerDp = 24),
-                homeCards = CardAppearance(scalePercent = 90, cornerDp = 16),
                 fontScalePercent = 95
             )
 
             AppearancePresetNames.BOLD -> AppearanceSettings(
-                homeMusicBar = BarAppearance(scalePercent = 110, cornerDp = 32),
-                homeVideoBar = BarAppearance(scalePercent = 110, cornerDp = 32),
                 sectionVideoBar = BarAppearance(scalePercent = 110, cornerDp = 32),
-                homeCards = CardAppearance(scalePercent = 108, cornerDp = 28),
                 fontScalePercent = 110
             )
 
             AppearancePresetNames.NIGHT -> AppearanceSettings(
-                homeMusicBar = BarAppearance(palette = AppearancePaletteNames.PURPLE),
-                homeVideoBar = BarAppearance(palette = AppearancePaletteNames.BLUE),
                 sectionVideoBar = BarAppearance(palette = AppearancePaletteNames.BLUE),
                 floatingMusicBarPalette = AppearancePaletteNames.PURPLE,
                 homeSectionPalette = AppearancePaletteNames.TEAL,
                 musicSectionPalette = AppearancePaletteNames.PURPLE,
-                videoSectionPalette = AppearancePaletteNames.BLUE,
-                homeCards = CardAppearance(palette = AppearancePaletteNames.TEAL)
+                videoSectionPalette = AppearancePaletteNames.BLUE
             )
 
             else -> AppearanceSettings()
@@ -563,12 +545,6 @@ class AppearancePreferences @Inject constructor(
         }
     }
 
-    suspend fun resetHomeMusicBar() =
-        update { it.copy(homeMusicBar = BarAppearance()) }
-
-    suspend fun resetHomeVideoBar() =
-        update { it.copy(homeVideoBar = BarAppearance()) }
-
     suspend fun resetSectionVideoBar() =
         update { it.copy(sectionVideoBar = BarAppearance()) }
 
@@ -582,9 +558,6 @@ class AppearancePreferences @Inject constructor(
                 floatingMusicBarPalette = AppearancePaletteNames.DEFAULT
             )
         }
-
-    suspend fun resetHomeCards() =
-        update { it.copy(homeCards = CardAppearance()) }
 
     suspend fun resetSectionColors() = update {
         it.copy(
@@ -640,12 +613,9 @@ class AppearancePreferences @Inject constructor(
     suspend fun resetHomeAppearance() = update {
         it.copy(
             homeSectionPalette = AppearancePaletteNames.DEFAULT,
-            homeCards = CardAppearance(),
             recentMusicCards = RecentCardsAppearance(),
             recentVideoCards = RecentCardsAppearance(),
-            yourMixCard = CardAppearance(cornerDp = 30),
-            homeMusicBar = BarAppearance(),
-            homeVideoBar = BarAppearance()
+            yourMixCard = CardAppearance(cornerDp = 30)
         )
     }
 

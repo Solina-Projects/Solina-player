@@ -66,7 +66,6 @@ data class HomeLayoutPreferences(
     val showSearchBar: Boolean = true,
     /** When false, the search bar scrolls naturally and collapses into a TopBar icon. */
     val pinSearchBar: Boolean = false,
-    val showQuickActionsOnEntryCards: Boolean = true,
     /** Hide short clips (<30s), ringtones & call recordings from Your Mix & Recent Music. */
     val filterShortAudioInMix: Boolean = true,
     val showVideoProgressOnHome: Boolean = true,

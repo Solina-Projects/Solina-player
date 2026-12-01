@@ -72,18 +72,11 @@ import app.solina.player.presentation.viewmodel.VideoViewModel
 import app.solina.player.ui.theme.RoundedSans
 import app.solina.player.utils.formatDuration
 
-/**
- * Which place this video bar lives in — the Video section or the fixed
- * bar under "Recently added videos" on Home.
- */
-enum class VideoMiniPlayerBarKind { SECTION, HOME }
-
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoMiniPlayerBar(
     navController: NavController,
     modifier: Modifier = Modifier,
-    kind: VideoMiniPlayerBarKind = VideoMiniPlayerBarKind.SECTION,
     videoViewModel: VideoViewModel = hiltViewModel(),
     appearanceViewModel: AppearanceViewModel = hiltViewModel()
 ) {
@@ -100,17 +93,21 @@ fun VideoMiniPlayerBar(
     val videos by videoViewModel.videos.collectAsStateWithLifecycle()
 
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
-    val barAppearance = when (kind) {
-        VideoMiniPlayerBarKind.HOME -> appearance.homeVideoBar
-        VideoMiniPlayerBarKind.SECTION -> appearance.sectionVideoBar
-    }
+    // Refinements (2026-12-01): the Home kind is gone (Home redesign
+    // removed the bar from Home) — this bar only lives in the Video
+    // section now, so homeVideoBar is dead too.
+    val barAppearance = appearance.sectionVideoBar
     if (!barAppearance.visible) return
-    val sectionPaletteName = when (kind) {
-        VideoMiniPlayerBarKind.HOME -> appearance.homeSectionPalette
-        VideoMiniPlayerBarKind.SECTION -> appearance.videoSectionPalette
-    }
+    val sectionPaletteName = appearance.videoSectionPalette
     val barHeight = MiniPlayerHeight * (barAppearance.scalePercent / 100f)
     val fontScale = appearance.fontScalePercent / 100f
+    // Refinements (2026-12-01): the floating video bar's bottom
+    // corners are fixed at 10dp; the top corners keep the user's
+    // appearance setting.
+    val barCorners = barAppearance.effectiveCorners.copy(
+        bottomStartDp = 10,
+        bottomEndDp = 10
+    )
 
     val shownVideo = currentVideo
         ?: videos.firstOrNull { it.contentUriString == resumeUri }
@@ -180,7 +177,7 @@ fun VideoMiniPlayerBar(
         if (skipContentAlpha.value != 1f) skipContentAlpha.snapTo(1f)
     }
 
-    val thumbShape = if (kind == VideoMiniPlayerBarKind.HOME) RoundedCornerShape(10.dp) else CircleShape
+    val thumbShape = CircleShape
 
     Surface(
         modifier = modifier
@@ -193,7 +190,7 @@ fun VideoMiniPlayerBar(
             .glassBar(
                 glass = glass,
                 tintColor = colors.primaryContainer,
-                corners = barAppearance.effectiveCorners,
+                corners = barCorners,
                 enabled = glassOn
             )
             .miniPlayerSkipGesture(
@@ -201,7 +198,7 @@ fun VideoMiniPlayerBar(
                 skipHandler = skipGestureHandler
             )
             .clickable { openFullPlayer() },
-        shape = barAppearance.effectiveCorners.toShape(),
+        shape = barCorners.toShape(),
         color = if (glassOn) Color.Transparent else colors.primaryContainer,
         shadowElevation = 4.dp
     ) {
@@ -213,16 +210,10 @@ fun VideoMiniPlayerBar(
                     .padding(start = 10.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Crisp 16:9 thumbnail on Home (preserves video framing), circular in Video section.
+                // Circular thumbnail in the Video section.
                 Box(
                     modifier = Modifier
-                        .then(
-                            if (kind == VideoMiniPlayerBarKind.HOME) {
-                                Modifier.size(width = 56.dp, height = 38.dp)
-                            } else {
-                                Modifier.size(44.dp)
-                            }
-                        )
+                        .size(44.dp)
                         .clip(thumbShape)
                         .background(Color.Black)
                         .then(

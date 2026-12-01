@@ -52,8 +52,6 @@ class HomeCustomizationViewModel @Inject constructor(
     fun setShowGreetingHeader(show: Boolean) = updateLayout { it.copy(showGreetingHeader = show) }
     fun setShowSearchBar(show: Boolean) = updateLayout { it.copy(showSearchBar = show) }
     fun setPinSearchBar(pin: Boolean) = updateLayout { it.copy(pinSearchBar = pin) }
-    fun setShowQuickActionsOnEntryCards(show: Boolean) =
-        updateLayout { it.copy(showQuickActionsOnEntryCards = show) }
     fun setFilterShortAudioInMix(filter: Boolean) =
         updateLayout { it.copy(filterShortAudioInMix = filter) }
     fun setShowVideoProgressOnHome(show: Boolean) =
