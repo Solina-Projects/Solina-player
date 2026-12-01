@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Blur Engine is invoked only on API 29+; API 26-28 use the native tinted-glass fallback. -->
+    <uses-sdk tools:overrideLibrary="dev.blurengine.mrsluffy.compose,dev.blurengine.mrsluffy.view,dev.blurengine.mrsluffy.render,dev.blurengine.mrsluffy.capture,dev.blurengine.mrsluffy.platform" />
+
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

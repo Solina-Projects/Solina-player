@@ -1,5 +1,6 @@
 package app.solina.player.utils
 
+import android.os.Build
 import android.os.Trace
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -28,6 +29,12 @@ inline fun <T> traceSection(label: String, block: () -> T): T {
  * making them the only safe form for suspend functions.
  */
 suspend fun <T> traceAsyncSection(label: String, block: suspend () -> T): T {
+    // Async trace APIs are only available from Android 10 (API 29).
+    // Older versions still execute the suspend block normally without instrumentation.
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+        return block()
+    }
+
     val cookie = traceCookieGenerator.incrementAndGet()
     Trace.beginAsyncSection(label, cookie)
     try {

@@ -3,7 +3,9 @@ package app.solina.player.presentation.components
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.os.Build
 import android.view.View
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,7 +19,6 @@ import androidx.compose.material3.contentColorFor
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -29,18 +30,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.solina.player.data.preferences.GlassAppearance
 import app.solina.player.data.preferences.GlassStyleNames
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
-import dev.blurengine.mrsluffy.compose.blurSurface
 
 /**
  * Glass & blur surfaces (blur-engine test build, 2026-11-17).
  *
  * blur-engine (`io.github.mrsluffy:blur-compose:1.0.0`, Apache-2.0)
- * blurs whatever the window draws *behind* the element, on the GPU
- * RenderEffect path (API 31+, our minSdk). Its liquid-glass
- * refraction is an AGSL shader that only exists on API 33+; on
- * API 31/32 the library degrades gracefully to blur + tint + rim
- * light, so no SDK check is needed here — just don't promise
- * refraction in the UI copy below API 33.
+ * blurs whatever the window draws *behind* the element. The library
+ * uses OpenGL on API 29/30 and RenderEffect on API 31+; its liquid-glass
+ * refraction is an AGSL shader available on API 33+. Android 8/9 use
+ * a tinted Compose surface instead, because Blur Engine uses RenderNode
+ * APIs introduced in API 29.
  *
  * Rules this file enforces:
  * - Glass is DEFAULT OFF and every surface checks the master switch
@@ -111,64 +110,29 @@ fun Modifier.glassSurface(
     useSheetValues: Boolean = false
 ): Modifier {
     if (!enabled || !glass.enabled) return this
-    // Round 16, item 5: the corner shape (and the rim radius that
-    // follows it) is read as snapshot state INSIDE the blurSurface
-    // block, not as a captured value. BlurSurfaceNode is an
-    // ObserverModifierNode: it observes the state reads made while
-    // the block runs and re-runs applySettings() when one changes
-    // (verified against blur-compose 1.0.0 bytecode — update() also
-    // re-applies settings when the block reference changes, but a
-    // captured `shape` alone only updates on that path, so a corner
-    // drag could move the Surface clip while the blur kept its old
-    // shape). Reading the state here makes the blur re-capture on
-    // every corner change, glass on or off the recomposition path.
-    val shapeState = rememberUpdatedState(shape)
-    val rimCornerState = rememberUpdatedState(rimCornerDp)
-    // Read inside the block: slider drags then update the blur
-    // without recomposing every animation frame.
-    return this.blurSurface {
-        // Per-surface values (C5): the bar sliders drive the mini
-        // bars, the sheet sliders drive sheets/dialogs; saturation
-        // and refraction stay global.
-        val groupRadius = if (useSheetValues) glass.sheetRadius else glass.miniBarRadius
-        val groupTintAlpha = if (useSheetValues) glass.sheetTintAlpha else glass.miniBarTintAlpha
-        val effectiveTintAlpha = maxOf(groupTintAlpha, minTintAlpha)
-        radius = groupRadius.dp
-        tint(tintColor.copy(alpha = effectiveTintAlpha))
-        saturation = glass.saturation
-        when (glass.style) {
-            GlassStyleNames.CLEAR -> {
-                radius = 3.dp
-                tint(tintColor.copy(alpha = minOf(effectiveTintAlpha, 0.08f)))
-                glass(
-                    refraction = 26.dp,
-                    edgeWidth = 40.dp,
-                    dispersion = 0.35f,
-                    highlight = 0.8f,
-                    gloss = 0.16f
-                )
-                cornerRadius(rimCornerState.value)
-                this.shape = shapeState.value
-            }
-
-            GlassStyleNames.LIQUID -> {
-                glass(
-                    refraction = glass.refraction.dp,
-                    edgeWidth = 20.dp,
-                    dispersion = 0.35f,
-                    highlight = 0.8f,
-                    gloss = 0.16f
-                )
-                cornerRadius(rimCornerState.value)
-                this.shape = shapeState.value
-            }
-
-            else -> {
-                this.shape = shapeState.value
-            }
-        }
-        source?.let { this.source = it }
+    // Blur Engine uses Android RenderNode (API 29+). Keep its classes out of
+    // the API 26-28 execution path and render a tinted glass surface there.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        return Api29GlassSurface.apply(
+            modifier = this,
+            glass = glass,
+            tintColor = tintColor,
+            shape = shape,
+            rimCornerDp = rimCornerDp,
+            source = source,
+            minTintAlpha = minTintAlpha,
+            useSheetValues = useSheetValues
+        )
     }
+
+    val groupTintAlpha = if (useSheetValues) glass.sheetTintAlpha else glass.miniBarTintAlpha
+    val effectiveTintAlpha = maxOf(groupTintAlpha, minTintAlpha)
+    val fallbackTintAlpha = if (glass.style == GlassStyleNames.CLEAR) {
+        minOf(effectiveTintAlpha, 0.08f)
+    } else {
+        effectiveTintAlpha
+    }
+    return background(tintColor.copy(alpha = fallbackTintAlpha), shape)
 }
 
 /** Glass for a playback bar: stadium pill, rim follows the bar's own corners.
