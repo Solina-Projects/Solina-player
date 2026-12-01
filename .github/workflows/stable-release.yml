@@ -60,11 +60,11 @@ jobs:
             echo "keyPassword=$CI_KEYSTORE_PASSWORD"
           } > keystore.properties
 
-      - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest
-
       - name: Make gradlew executable
         run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest
 
       - name: Build stable release APK
         run: >
