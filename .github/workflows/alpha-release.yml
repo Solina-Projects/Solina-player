@@ -12,6 +12,7 @@ on:
       - "assets/**"
       - "fastlane/**"
       - "metadata/**"
+      - "release/**"
       - "LICENSE"
       - ".github/**"
   workflow_dispatch:
@@ -53,10 +54,8 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6.2.0
 
-      # The shared CI keystore lives in the CI_KEYSTORE_B64 + CI_KEYSTORE_PASSWORD
-      # repo secrets so every workflow signs with the same stable key and builds
-      # install over each other. Without the secrets we fall back to a throwaway
-      # keystore with a random one-off password (signature varies per run).
+      # The shared CI keystore lives in repository secrets so builds install over
+      # each other. Without the secrets we fall back to a throwaway key.
       - name: Set up CI keystore
         env:
           CI_KEYSTORE_B64: ${{ secrets.CI_KEYSTORE_B64 }}
@@ -98,9 +97,6 @@ jobs:
             cp "$apk" "release-apks/SolinaPlayer-${{ steps.version.outputs.name }}-$abi.apk"
           done
 
-      # The R8 mapping is the only way to retrace crash reports from this build,
-      # so publish it next to the APKs. It is ~200 MB as plain text, hence gzip.
-      # The in-app updater only picks `.apk` assets, so this one is ignored there.
       - name: Compress R8 mapping
         run: |
           mapping="app/build/outputs/mapping/release/mapping.txt"
