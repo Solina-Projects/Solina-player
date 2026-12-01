@@ -105,10 +105,8 @@ import app.solina.player.presentation.components.DailyMixSection
 import app.solina.player.presentation.components.EqBars
 import app.solina.player.presentation.components.GlassModalBottomSheet
 import app.solina.player.presentation.components.HomeGradientTopBar
-import app.solina.player.presentation.components.HomeMusicPlaybackBar
 import app.solina.player.presentation.components.HomeOptionsBottomSheet
 import app.solina.player.presentation.components.HomeQuickShortcutsRow
-import app.solina.player.presentation.components.MediaEntryCards
 import app.solina.player.presentation.components.RecentlyAddedMusicRow
 import app.solina.player.presentation.components.RecentlyAddedVideosRow
 import app.solina.player.presentation.components.RecentlyPlayedSection
@@ -117,8 +115,6 @@ import app.solina.player.presentation.components.RecentlyPlayedSongOptionsSheet
 import app.solina.player.presentation.components.SongArtworkTile
 import app.solina.player.presentation.components.StatsOverviewCard
 import app.solina.player.presentation.components.StreamingProviderSheet
-import app.solina.player.presentation.components.VideoMiniPlayerBar
-import app.solina.player.presentation.components.VideoMiniPlayerBarKind
 import app.solina.player.presentation.components.effectivePalette
 import app.solina.player.presentation.components.rememberModalSheetState
 import app.solina.player.presentation.components.subcomps.PlayingEqIcon
@@ -236,17 +232,10 @@ fun HomeScreen(
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
 
     val rawRecentMusic by homeMediaViewModel.recentMusic.collectAsStateWithLifecycle()
-    val audioCount by homeMediaViewModel.audioCount.collectAsStateWithLifecycle()
-    val albumCount by homeMediaViewModel.albumCount.collectAsStateWithLifecycle()
     val rawRecentVideos by homeMediaViewModel.recentVideos.collectAsStateWithLifecycle()
     val videoCount by homeMediaViewModel.videoCount.collectAsStateWithLifecycle()
-    val videoFolderCount by homeMediaViewModel.videoFolderCount.collectAsStateWithLifecycle()
 
     val videoProgressMap by videoViewModel.videoProgressMap.collectAsStateWithLifecycle()
-    val unfinishedVideos by videoViewModel.unfinishedVideos.collectAsStateWithLifecycle()
-    val showVideoMiniBar by videoViewModel.showVideoMiniBar.collectAsStateWithLifecycle()
-    val videoResumeUri by videoViewModel.videoResumeUri.collectAsStateWithLifecycle()
-    val videoResumePos by videoViewModel.videoResumePositionMs.collectAsStateWithLifecycle()
 
     val isSectionVisible: (HomeSectionId) -> Boolean = { id ->
         homeSections.firstOrNull { it.id == id.name }?.visible ?: true
@@ -283,11 +272,10 @@ fun HomeScreen(
             .take(layoutPrefs.effectiveRecentLimit)
             .toImmutableList()
     }
-    // Half-watched videos come first ("continue watching"), then the newest additions.
-    val displayRecentVideos = remember(rawRecentVideos, unfinishedVideos, layoutPrefs.effectiveRecentLimit) {
-        val unfinishedIds = unfinishedVideos.map { it.id }.toSet()
-        (unfinishedVideos + rawRecentVideos.filterNot { it.id in unfinishedIds })
-            .take(layoutPrefs.effectiveRecentLimit)
+    // Home redesign (2026-12-01): newest additions first, by date added —
+    // the old "continue watching first" order is gone with the redesign.
+    val displayRecentVideos = remember(rawRecentVideos, layoutPrefs.effectiveRecentLimit) {
+        rawRecentVideos.take(layoutPrefs.effectiveRecentLimit)
     }
 
     var homePlaceholderRefreshGeneration by rememberSaveable { mutableIntStateOf(0) }
@@ -396,6 +384,13 @@ fun HomeScreen(
     val openingFullPlayer = remember { mutableStateOf(false) }
     val inlinePlayer by videoViewModel.videoPlaybackHolder.player.collectAsStateWithLifecycle()
     val inlineIsPlaying by videoViewModel.videoPlaybackHolder.isPlaying.collectAsStateWithLifecycle()
+    val inlinePositionMs by videoViewModel.videoPlaybackHolder.positionMs.collectAsStateWithLifecycle()
+    val inlineDurationMs by videoViewModel.videoPlaybackHolder.durationMs.collectAsStateWithLifecycle()
+    // Home redesign (2026-12-01): live position for the inline music row's seek bar.
+    val musicPositionMs by playerViewModel.currentPlaybackPosition.collectAsStateWithLifecycle()
+    val musicTotalDurationMs by remember(playerViewModel.stablePlayerState) {
+        playerViewModel.stablePlayerState.map { it.totalDuration }
+    }.collectAsStateWithLifecycle(initialValue = 0L)
     DisposableEffect(Unit) {
         onDispose {
             // Leaving Home stops the inline playback in the card — unless
@@ -604,47 +599,6 @@ fun HomeScreen(
                     var dashboardRowEmitted = false
                     for (section in homeSections) {
                         when (section.id) {
-                            HomeSectionId.ENTRY_CARDS.name -> {
-                                if (isSectionVisible(HomeSectionId.ENTRY_CARDS)) {
-                                    item(
-                                        key = "home_entry_cards",
-                                        contentType = "home_entry_cards"
-                                    ) {
-                                        MediaEntryCards(
-                                            musicCount = audioCount,
-                                            videoCount = videoCount,
-                                            albumCount = albumCount,
-                                            videoFolderCount = videoFolderCount,
-                                            showQuickActions = layoutPrefs.showQuickActionsOnEntryCards,
-                                            onMusicClick = {
-                                                navController.navigateSafely(Screen.Library.route)
-                                            },
-                                            onVideoClick = {
-                                                navController.navigateSafely(Screen.VideoFolders.route)
-                                            },
-                                            onQuickPlayMusic = {
-                                                playerViewModel.shuffleAllSongs(queueName = yourMixQueueName)
-                                            },
-                                            onQuickPlayVideo = {
-                                                val targetUri = videoResumeUri
-                                                    ?: displayRecentVideos.firstOrNull()?.contentUriString
-                                                if (targetUri != null) {
-                                                    val pos = if (targetUri == videoResumeUri) videoResumePos else 0L
-                                                    navController.navigateSafely(
-                                                        Screen.VideoPlayer.createRoute(
-                                                            startUri = targetUri,
-                                                            queueUris = displayRecentVideos.map { it.contentUriString },
-                                                            startPositionMs = pos
-                                                        )
-                                                    )
-                                                } else {
-                                                    navController.navigateSafely(Screen.VideoFolders.route)
-                                                }
-                                            },
-                                        )
-                                    }
-                                }
-                            }
                             HomeSectionId.QUICK_SHORTCUTS.name -> {
                                 if (isSectionVisible(HomeSectionId.QUICK_SHORTCUTS)) {
                                     item(
@@ -681,21 +635,27 @@ fun HomeScreen(
                                             RecentlyAddedMusicRow(
                                                 songs = displayRecentMusic,
                                                 onSongClick = { song ->
-                                                    // Round 22, item 4: first tap plays,
-                                                    // second tap (same song, already
-                                                    // current) opens the full player —
-                                                    // navigate FIRST, then expand the
-                                                    // sheet (Round 21 mechanism).
-                                                    if (currentSong?.id == song.id) {
-                                                        if (navController.navigateSafely(Screen.Library.route)) {
-                                                            playerViewModel.requestExpandPlayerSheetAfterNavigation()
-                                                        }
-                                                    } else {
-                                                        playerViewModel.playSongs(
-                                                            songsToPlay = displayRecentMusic,
-                                                            startSong = song,
-                                                            queueName = recentMusicQueueName
-                                                        )
+                                                    playerViewModel.playSongs(
+                                                        songsToPlay = displayRecentMusic,
+                                                        startSong = song,
+                                                        queueName = recentMusicQueueName
+                                                    )
+                                                },
+                                                // Home redesign (2026-12-01): the row
+                                                // follows the real playback — when
+                                                // the current song is in this list
+                                                // it becomes the centred 3-item row.
+                                                playingSongId = currentSong?.id,
+                                                isPlaying = isPlaying,
+                                                positionMs = musicPositionMs,
+                                                durationMs = musicTotalDurationMs,
+                                                onPlayPause = { playerViewModel.playPause() },
+                                                onPrevious = { playerViewModel.previousSong() },
+                                                onNext = { playerViewModel.nextSong() },
+                                                onSeek = { playerViewModel.seekTo(it) },
+                                                onOpenFullPlayer = {
+                                                    if (navController.navigateSafely(Screen.Library.route)) {
+                                                        playerViewModel.requestExpandPlayerSheetAfterNavigation()
                                                     }
                                                 },
                                                 onSongLongClick = { song ->
@@ -721,23 +681,6 @@ fun HomeScreen(
                                             )
                                         }
                                     }
-                                    // Emit playback bar ONLY when both active and visible — zero empty gaps.
-                                    if (currentSong != null && appearance.homeMusicBar.visible) {
-                                        item(
-                                            key = "home_music_playback_bar",
-                                            contentType = "home_music_playback_bar"
-                                        ) {
-                                            HomeMusicPlaybackBar(
-                                                playerViewModel = playerViewModel,
-                                                onOpenFullPlayer = {
-                                                    if (navController.navigateSafely(Screen.Library.route)) {
-                                                        playerViewModel.requestExpandPlayerSheetAfterNavigation()
-                                                    }
-                                                },
-                                                modifier = Modifier.padding(horizontal = 16.dp)
-                                            )
-                                        }
-                                    }
                                 }
                             }
                             HomeSectionId.RECENT_VIDEOS.name -> {
@@ -750,12 +693,49 @@ fun HomeScreen(
                                             val recentVideoQueue = remember(displayRecentVideos) {
                                                 displayRecentVideos.map { it.contentUriString }
                                             }
+                                            // Home redesign (2026-12-01): step to the
+                                            // neighbour inside the recent list, so
+                                            // the row always follows the video.
+                                            val stepInlineVideo: (Int) -> Unit = { step ->
+                                                val currentIndex = displayRecentVideos.indexOfFirst {
+                                                    it.contentUriString == inlineVideoUri
+                                                }
+                                                if (currentIndex >= 0) {
+                                                    displayRecentVideos.getOrNull(currentIndex + step)?.let { target ->
+                                                        val savedPos = videoProgressMap[target.contentUriString]?.positionMs ?: 0L
+                                                        videoViewModel.videoPlaybackHolder.playQueue(
+                                                            recentVideoQueue,
+                                                            startIndex = currentIndex + step,
+                                                            startPositionMs = savedPos
+                                                        )
+                                                        inlineVideoUri = target.contentUriString
+                                                    }
+                                                }
+                                            }
+                                            // Fullscreen at the current inline
+                                            // position (restart from 0 if within
+                                            // 1.5 s of the end).
+                                            val openVideoFullPlayer: (VideoItem) -> Unit = { video ->
+                                                val position = videoViewModel.videoPlaybackHolder.positionMs.value
+                                                val duration = videoViewModel.videoPlaybackHolder.durationMs.value
+                                                val startPosition = if (duration > 0L && duration - position <= 1500L) {
+                                                    0L
+                                                } else {
+                                                    position
+                                                }
+                                                openingFullPlayer.value = true
+                                                inlineVideoUri = null
+                                                navController.navigateSafely(
+                                                    Screen.VideoPlayer.createRoute(
+                                                        startUri = video.contentUriString,
+                                                        queueUris = recentVideoQueue,
+                                                        startPositionMs = startPosition
+                                                    )
+                                                )
+                                            }
                                             RecentlyAddedVideosRow(
                                                 videos = displayRecentVideos,
                                                 progressMap = videoProgressMap,
-                                                title = if (unfinishedVideos.isNotEmpty()) {
-                                                    stringResource(R.string.home_continue_recent_videos_title)
-                                                } else null,
                                                 showProgressStrip = layoutPrefs.showVideoProgressOnHome,
                                                 // Round 22, item 5: inline playback
                                                 // inside the tapped card.
@@ -765,36 +745,34 @@ fun HomeScreen(
                                                 onInlinePlayPause = {
                                                     videoViewModel.videoPlaybackHolder.togglePlayPause()
                                                 },
+                                                inlinePositionMs = inlinePositionMs,
+                                                inlineDurationMs = inlineDurationMs,
+                                                onInlineSeek = { pos ->
+                                                    videoViewModel.videoPlaybackHolder.seekTo(pos)
+                                                },
+                                                onInlineNext = { stepInlineVideo(1) },
+                                                onInlinePrevious = { stepInlineVideo(-1) },
+                                                onOpenFullPlayer = openVideoFullPlayer,
                                                 onVideoClick = { video ->
                                                     if (inlineVideoUri == video.contentUriString) {
-                                                        // Second tap on the same video:
-                                                        // open the full player at the
-                                                        // current inline position (restart
-                                                        // from 0 if within 1.5 s of the end).
-                                                        val position = videoViewModel.videoPlaybackHolder.positionMs.value
-                                                        val duration = videoViewModel.videoPlaybackHolder.durationMs.value
-                                                        val startPosition = if (duration > 0L && duration - position <= 1500L) {
-                                                            0L
-                                                        } else {
-                                                            position
-                                                        }
-                                                        openingFullPlayer.value = true
-                                                        inlineVideoUri = null
-                                                        navController.navigateSafely(
-                                                            Screen.VideoPlayer.createRoute(
-                                                                startUri = video.contentUriString,
-                                                                queueUris = recentVideoQueue,
-                                                                startPositionMs = startPosition
-                                                            )
-                                                        )
+                                                        // Tap on the playing card:
+                                                        // toggle play / pause.
+                                                        videoViewModel.videoPlaybackHolder.togglePlayPause()
                                                     } else {
                                                         // First tap: play inside this
                                                         // card (tapping another video
-                                                        // switches the inline playback).
+                                                        // switches the inline playback),
+                                                        // with the recent list as the
+                                                        // queue so next / previous and
+                                                        // swipe step through it.
+                                                        val index = displayRecentVideos.indexOfFirst {
+                                                            it.contentUriString == video.contentUriString
+                                                        }
                                                         val savedPos = videoProgressMap[video.contentUriString]?.positionMs ?: 0L
-                                                        videoViewModel.videoPlaybackHolder.play(
-                                                            video.contentUriString,
-                                                            savedPos
+                                                        videoViewModel.videoPlaybackHolder.playQueue(
+                                                            recentVideoQueue,
+                                                            startIndex = index.coerceAtLeast(0),
+                                                            startPositionMs = savedPos
                                                         )
                                                         inlineVideoUri = video.contentUriString
                                                     }
@@ -805,19 +783,6 @@ fun HomeScreen(
                                                 onOpenAllClick = {
                                                     navController.navigateSafely(Screen.VideoFolders.route)
                                                 }
-                                            )
-                                        }
-                                    }
-                                    // Emit video playback bar ONLY when both active and visible — zero empty gaps.
-                                    if (showVideoMiniBar && appearance.homeVideoBar.visible) {
-                                        item(
-                                            key = "home_video_playback_bar",
-                                            contentType = "home_video_playback_bar"
-                                        ) {
-                                            VideoMiniPlayerBar(
-                                                navController = navController,
-                                                kind = VideoMiniPlayerBarKind.HOME,
-                                                modifier = Modifier.padding(horizontal = 16.dp)
                                             )
                                         }
                                     }

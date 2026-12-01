@@ -107,16 +107,6 @@ class VideoViewModel @Inject constructor(
         userPreferencesRepository.miniPlayerSwipeToSkipFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val isVideoSearchGridView: StateFlow<Boolean> =
-        userPreferencesRepository.isVideoSearchGridViewFlow
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
-
-    fun toggleVideoSearchViewMode() {
-        viewModelScope.launch {
-            userPreferencesRepository.setVideoSearchGridView(!isVideoSearchGridView.value)
-        }
-    }
-
     val isVideoFoldersGridView: StateFlow<Boolean> =
         userPreferencesRepository.isVideoFoldersGridViewFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)

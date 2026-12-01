@@ -48,6 +48,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -56,6 +57,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
 import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.data.model.VideoItem
@@ -88,6 +90,9 @@ fun VideoMiniPlayerBar(
     val holder = videoViewModel.videoPlaybackHolder
     val currentVideo by holder.currentVideo.collectAsStateWithLifecycle()
     val isPlaying by holder.isPlaying.collectAsStateWithLifecycle()
+    // Home redesign (2026-12-01, item 7): the live player, so the video
+    // actually plays inside the bar's small square while it is alive.
+    val livePlayer by holder.player.collectAsStateWithLifecycle()
     val queueUris by holder.queueUris.collectAsStateWithLifecycle()
     val resumeUri by videoViewModel.videoResumeUri.collectAsStateWithLifecycle()
     val resumePositionMs by videoViewModel.videoResumePositionMs.collectAsStateWithLifecycle()
@@ -229,7 +234,24 @@ fun VideoMiniPlayerBar(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (shownVideo != null) {
+                    // Home redesign (2026-12-01, item 7): the video
+                    // actually plays inside this small square while its
+                    // player is alive; a still thumbnail is the fallback
+                    // (resume state, no player yet). The bar is never
+                    // placed on the full-player route, so this never
+                    // steals the player screen's surface.
+                    if (livePlayer != null) {
+                        AndroidView(
+                            factory = { context ->
+                                PlayerView(context).apply {
+                                    player = livePlayer
+                                    useController = false
+                                }
+                            },
+                            update = { view -> view.player = livePlayer },
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else if (shownVideo != null) {
                         VideoThumbnail(
                             video = shownVideo,
                             modifier = Modifier.fillMaxSize()

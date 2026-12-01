@@ -139,7 +139,6 @@ sealed class Screen(val route: String) {
     // Bottom-bar feedback (2026-11-16): the video section gets its own
     // bottom bar — Home, video Search, Folders — instead of the music
     // Home / Search / Library bar.
-    object VideoSearch : Screen("video_search")
     object VideoFolders : Screen("video_folders")
     object VideoFolderDetail : Screen("video_folder/{folderPath}") {
         fun createRoute(folderPath: String) =

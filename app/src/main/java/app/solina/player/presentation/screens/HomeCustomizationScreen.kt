@@ -252,14 +252,6 @@ fun HomeCustomizationScreen(
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             CustomizationSwitchRow(
-                                icon = Icons.Rounded.Bolt,
-                                title = stringResource(R.string.home_pref_entry_quick_actions_title),
-                                subtitle = stringResource(R.string.home_pref_entry_quick_actions_subtitle),
-                                checked = layoutPrefs.showQuickActionsOnEntryCards,
-                                onCheckedChange = viewModel::setShowQuickActionsOnEntryCards
-                            )
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                            CustomizationSwitchRow(
                                 icon = Icons.Rounded.PlayCircle,
                                 title = stringResource(R.string.home_pref_video_progress_title),
                                 subtitle = stringResource(R.string.home_pref_video_progress_subtitle),

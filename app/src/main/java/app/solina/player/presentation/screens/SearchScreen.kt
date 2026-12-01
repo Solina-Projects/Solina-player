@@ -314,16 +314,27 @@ fun SearchScreen(
     // from music — the video list comes from VideoRepository (MediaStore.Video)
     // and is filtered here by title / mime type. Never mixed into the music
     // results; shown as their own "Videos" section below.
+    // Home redesign (2026-12-01): the deleted Video Search screen's format
+    // chips live on here — when the Videos filter is active, one chip per
+    // video format narrows the video results.
     val videoViewModel: VideoViewModel = hiltViewModel()
     val allVideos by videoViewModel.videos.collectAsStateWithLifecycle()
-    val videoResults = remember(searchQuery, allVideos) {
+    var videoFormatFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    val videoFormats = remember(allVideos) {
+        allVideos.groupBy { it.formatExtension.uppercase() }
+            .map { (extension, videos) -> extension to videos.size }
+            .sortedByDescending { it.second }
+    }
+    val videoResults = remember(searchQuery, allVideos, videoFormatFilter) {
         val query = searchQuery.trim()
         if (query.isBlank()) {
             persistentListOf<VideoItem>()
         } else {
             allVideos.filter { video ->
-                video.displayTitle.contains(query, ignoreCase = true) ||
-                    (video.mimeType?.contains(query, ignoreCase = true) == true)
+                (videoFormatFilter == null ||
+                    video.formatExtension.equals(videoFormatFilter, ignoreCase = true)) &&
+                    (video.displayTitle.contains(query, ignoreCase = true) ||
+                        (video.mimeType?.contains(query, ignoreCase = true) == true))
             }.take(50).toImmutableList()
         }
     }
@@ -581,6 +592,32 @@ fun SearchScreen(
                                     SearchFilterChip(SearchFilterType.ALBUMS, currentFilter, playerViewModel)
                                     SearchFilterChip(SearchFilterType.ARTISTS, currentFilter, playerViewModel)
                                     SearchFilterChip(SearchFilterType.PLAYLISTS, currentFilter, playerViewModel)
+                                }
+                                // Video format chips (from the deleted Video
+                                // Search screen): only while the Videos
+                                // filter is active, so they never confuse
+                                // the music results.
+                                if (currentFilter == SearchFilterType.VIDEOS && videoFormats.isNotEmpty()) {
+                                    FlowRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                                    ) {
+                                        VideoFormatToggleButton(
+                                            label = stringResource(R.string.search_filter_all),
+                                            selected = videoFormatFilter == null,
+                                            onClick = { videoFormatFilter = null }
+                                        )
+                                        videoFormats.forEach { (extension, count) ->
+                                            VideoFormatToggleButton(
+                                                label = "$extension ($count)",
+                                                selected = videoFormatFilter.equals(extension, ignoreCase = true),
+                                                onClick = { videoFormatFilter = extension }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         ) {
@@ -1892,6 +1929,41 @@ private fun SearchSelectionBadge(
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/** Mime subtype, e.g. "mp4" for video/mp4, "x-matroska" for video/x-matroska. */
+private val VideoItem.formatExtension: String
+    get() = mimeType?.substringAfter('/')?.ifBlank { "?" } ?: "?"
+
+/** Format chip for the video results, same ToggleButton style as [SearchFilterChip]. */
+@Composable
+private fun VideoFormatToggleButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    ToggleButton(
+        checked = selected,
+        onCheckedChange = { onClick() },
+        modifier = modifier,
+        colors = ToggleButtonDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            checkedContainerColor = MaterialTheme.colorScheme.primary,
+            checkedContentColor = MaterialTheme.colorScheme.onPrimary
+        )
+    ) {
+        if (selected) {
+            Icon(
+                painter = painterResource(R.drawable.rounded_check_circle_24),
+                contentDescription = stringResource(R.string.presentation_batch_g_cd_selected),
+                modifier = Modifier.size(FilterChipDefaults.IconSize)
+            )
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(label)
+    }
+}
+
 @Composable
 fun SearchFilterChip(
     filterType: SearchFilterType,

@@ -95,6 +95,50 @@ internal fun resolveNavBarOccupiedHeight(
     useNavigationRail: Boolean = false
 ): Dp = if (useNavigationRail) 0.dp else resolveNavBarContentHeight(compactMode) + systemNavBarInset
 
+/**
+ * Home redesign (2026-12-01): the global bar has 5 top-level tabs, so a
+ * detail / sub-screen must still highlight its section's tab — an exact
+ * route match alone would leave every detail screen with no selected tab.
+ * [currentRoute] is the NavController destination route (a pattern, e.g.
+ * "video_folder/{folderPath}"), so prefix matching works like elsewhere.
+ */
+internal fun isGlobalNavItemSelected(currentRoute: String?, screen: Screen): Boolean {
+    if (currentRoute == null) return false
+    if (currentRoute == screen.route) return true
+    return when (screen) {
+        Screen.VideoFolders -> currentRoute == Screen.VideoLibrary.route ||
+            currentRoute.startsWith("video_folder")
+        Screen.Library -> currentRoute.startsWith("album_detail") ||
+            currentRoute.startsWith("artist_detail") ||
+            currentRoute.startsWith("genre_detail") ||
+            currentRoute.startsWith("playlist_detail") ||
+            currentRoute == Screen.DailyMixScreen.route ||
+            currentRoute == Screen.RecentlyPlayed.route
+        Screen.Settings -> currentRoute.startsWith("settings") ||
+            currentRoute == Screen.AppearanceCustomization.route ||
+            currentRoute == Screen.HomeCustomization.route ||
+            currentRoute == Screen.MusicCustomization.route ||
+            currentRoute == Screen.VideoCustomization.route ||
+            currentRoute == Screen.PaletteStyle.route ||
+            currentRoute == Screen.Experimental.route ||
+            currentRoute == Screen.LyricsSettings.route ||
+            currentRoute == Screen.ArtistSettings.route ||
+            currentRoute == Screen.Equalizer.route ||
+            currentRoute == Screen.DelimiterConfig.route ||
+            currentRoute == Screen.WordDelimiterConfig.route ||
+            currentRoute == Screen.ExcludedDirectories.route ||
+            currentRoute == Screen.DeviceCapabilities.route ||
+            currentRoute == Screen.Accounts.route ||
+            currentRoute == Screen.About.route ||
+            currentRoute == Screen.Licenses.route ||
+            currentRoute == Screen.Updates.route ||
+            currentRoute == Screen.EasterEgg.route ||
+            currentRoute == Screen.AudioBookmarks.route ||
+            currentRoute.startsWith("audio_bookmarks")
+        else -> false
+    }
+}
+
 @Composable
 private fun PlayerInternalNavigationItemsRow(
     navController: NavHostController,
@@ -131,7 +175,7 @@ private fun PlayerInternalNavigationItemsRow(
         val scope = rememberCoroutineScope()
         var lastSearchTapTimestamp by remember { mutableStateOf(0L) }
         navItems.forEach { item ->
-            val isSelected = currentRoute != null && currentRoute == item.screen.route
+            val isSelected = isGlobalNavItemSelected(currentRoute, item.screen)
             val selectedColor = MaterialTheme.colorScheme.primary
             val unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
             val indicatorColorFromTheme = MaterialTheme.colorScheme.secondaryContainer

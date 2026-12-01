@@ -261,10 +261,6 @@ constructor(
 
         val IS_GENRE_GRID_VIEW = booleanPreferencesKey("is_genre_grid_view")
 
-        // Search feedback (2026-11-16): the Video Search browse grid has its
-        // own persisted grid/list mode, mirroring the genre grid above.
-        val IS_VIDEO_SEARCH_GRID_VIEW = booleanPreferencesKey("is_video_search_grid_view")
-
         // Video Folders + Player feedback (2026-11-16): the Folders settings
         // dialog (view mode / layout / sort, mirroring the reference app's
         // View Mode / Layout / Sort dialog) and the video player's extra
@@ -897,17 +893,6 @@ constructor(
     suspend fun setGenreGridView(isGrid: Boolean) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.IS_GENRE_GRID_VIEW] = isGrid
-        }
-    }
-
-    val isVideoSearchGridViewFlow: Flow<Boolean> =
-        dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.IS_VIDEO_SEARCH_GRID_VIEW] ?: true
-        }.distinctUntilChanged()
-
-    suspend fun setVideoSearchGridView(isGrid: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.IS_VIDEO_SEARCH_GRID_VIEW] = isGrid
         }
     }
 

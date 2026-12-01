@@ -24,6 +24,10 @@ import javax.inject.Singleton
  * order is saved atomically (a toggle or a move never leaves a half order).
  */
 enum class HomeSectionId {
+    // ENTRY_CARDS was removed 2026-12-01 (Home redesign item 3: the
+    // "Choose what to play" Music / Video cards are gone). The value
+    // stays so a stored section id can never fail to parse; it is no
+    // longer in the defaults, like COUNTS below.
     ENTRY_CARDS,
     QUICK_SHORTCUTS,
     // COUNTS was removed 2026-11-17 (bug-fix item 3: the count cards duplicated
@@ -92,7 +96,6 @@ class HomeCustomizationRepository @Inject constructor(
     companion object {
         /** Default order, top to bottom, everything visible. */
         val DEFAULT_SECTIONS: List<HomeSectionConfig> = listOf(
-            HomeSectionConfig(HomeSectionId.ENTRY_CARDS.name, true, 0),
             HomeSectionConfig(HomeSectionId.QUICK_SHORTCUTS.name, true, 1),
             HomeSectionConfig(HomeSectionId.RECENT_MUSIC.name, true, 2),
             HomeSectionConfig(HomeSectionId.RECENT_VIDEOS.name, true, 3),

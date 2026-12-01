@@ -85,6 +85,8 @@
     <string name="setup_compact_mode">حالت فشرده</string>
     <string name="setup_library_layout_footer">می‌توانید بعداً در تنظیمات &gt; ظاهر &gt; ناوبری کتابخانه آن را عوض کنید.</string>
     <string name="tab_library">کتابخانه</string>
+    <string name="tab_video">ویدیو</string>
+    <string name="tab_settings">تنظیمات</string>
     <string name="tab_songs">آهنگ‌ها</string>
     <string name="tab_albums">آلبوم‌ها</string>
     <string name="tab_artists">خواننده‌ها</string>
