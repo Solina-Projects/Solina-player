@@ -290,5 +290,7 @@
 
     <string name="tab_home">Início</string>
     <string name="tab_library">Biblioteca</string>
+    <string name="tab_video">Vídeo</string>
+    <string name="tab_settings">Configurações</string>
 </resources>
 
