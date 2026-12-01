@@ -1,6 +1,7 @@
 package app.solina.player.utils
 
 import android.content.Context
+import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
 import android.os.storage.StorageVolume
@@ -71,19 +72,28 @@ object StorageUtils {
     }
 
     /**
-     * Get the file path for a StorageVolume
+     * Resolve a StorageVolume path without linking against API 30-only
+     * StorageVolume.getDirectory(), which would crash on Android 8 and 9.
      */
     private fun getVolumePath(volume: StorageVolume): File? {
         return try {
-            volume.directory
-        } catch (e: Exception) {
-            try {
-                val getPath = volume.javaClass.getMethod("getPath")
-                val path = getPath.invoke(volume) as? String
-                path?.let { File(it) }
-            } catch (e: Exception) {
-                null
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val directory = StorageVolume::class.java
+                    .getMethod("getDirectory")
+                    .invoke(volume) as? File
+                if (directory != null) return directory
             }
+
+            if (volume.isPrimary) {
+                return Environment.getExternalStorageDirectory()
+            }
+
+            // StorageVolume.getUuid() is available from API 24. Removable
+            // volumes are conventionally mounted under /storage/<volume-uuid>.
+            val uuid = volume.uuid
+            uuid?.takeIf { it.isNotBlank() }?.let { File("/storage", it) }
+        } catch (e: Exception) {
+            null
         }
     }
 
@@ -100,7 +110,7 @@ object StorageUtils {
         }
 
         val description = volume.getDescription(null)?.lowercase() ?: ""
-        
+
         return when {
             description.contains("usb") -> StorageType.USB
             description.contains("otg") -> StorageType.USB
