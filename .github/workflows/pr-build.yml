@@ -94,7 +94,6 @@ jobs:
           profile: Nexus 6
           disable-animations: true
           script: |
-            adb logcat -c
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell am start -W -n app.solina.player.debug/app.solina.player.MainActivity
             sleep 5
