@@ -94,22 +94,7 @@ jobs:
           profile: Nexus 6
           disable-animations: true
           script: |
-            adb install -r app/build/outputs/apk/debug/app-debug.apk
-            adb shell am start -W -n app.solina.player.debug/app.solina.player.MainActivity || true
-            sleep 8
-            PID="$(adb shell pidof app.solina.player.debug 2>/dev/null || true)"
-            if [ -z "$PID" ]; then
-              adb logcat -d -s AndroidRuntime:E || true
-              echo "Solina Player did not remain running on Android 8 (API 26)."
-              exit 1
-            fi
-            RUNTIME_LOG="$(adb logcat -d -s AndroidRuntime:E 2>/dev/null || true)"
-            if printf '%s' "$RUNTIME_LOG" | grep -q "FATAL EXCEPTION"; then
-              printf '%s\\n' "$RUNTIME_LOG"
-              echo "A fatal runtime exception occurred on Android 8 (API 26)."
-              exit 1
-            fi
-            echo "Solina Player installed and launched successfully on Android 8 (API 26)."
+            adb install -r app/build/outputs/apk/debug/app-debug.apk; adb shell am start -W -n app.solina.player.debug/app.solina.player.MainActivity || true; sleep 8; test -n "$(adb shell pidof app.solina.player.debug 2>/dev/null)" || { adb logcat -d -s AndroidRuntime:E || true; echo "Solina Player did not remain running on Android 8 (API 26)."; exit 1; }; adb logcat -d -s AndroidRuntime:E 2>/dev/null | grep -q "FATAL EXCEPTION" && { adb logcat -d -s AndroidRuntime:E; echo "A fatal runtime exception occurred on Android 8 (API 26)."; exit 1; } || echo "Solina Player installed and launched successfully on Android 8 (API 26)."
       - name: Build PR release APKs
         run: >
           ./gradlew :app:assembleRelease
