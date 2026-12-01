@@ -6,6 +6,7 @@ on:
       - main
     paths:
       - "release/**"
+      - ".github/workflows/stable-release.yml"
   pull_request:
     types:
       - closed
@@ -89,7 +90,7 @@ jobs:
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/aapt2" dump badging "$APK" | tee apk-badging.txt
           grep -q "versionName='1.5.0'" apk-badging.txt
           grep -q "versionCode='7'" apk-badging.txt
-          grep -q "sdkVersion:'26'" apk-badging.txt
+          grep -q "minSdkVersion:'26'" apk-badging.txt
           "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose "$APK"
           mkdir -p release-assets
           cp "$APK" "release-assets/SolinaPlayer-1.5.0-arm64-v8a.apk"
