@@ -197,6 +197,8 @@
     <string name="action_copy">کپی</string>
     <string name="action_share">اشتراک‌گذاری</string>
 
+    <string name="search_screen_title">کاوش در کتابخانه</string>
+    <string name="search_screen_subtitle">جستجوی آهنگ، آلبوم، هنرمند و ویدئو</string>
     <string name="search_placeholder">جستجو…</string>
     <string name="cd_search_icon">جستجو</string>
     <string name="cd_clear_search_query">پاک کردن جستجو</string>
