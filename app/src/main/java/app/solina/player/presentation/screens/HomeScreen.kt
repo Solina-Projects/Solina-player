@@ -175,11 +175,15 @@ private fun HomeSearchBar(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp)
-            .height(50.dp),
-        shape = RoundedCornerShape(26.dp),
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.32f)
-            .compositeOver(MaterialTheme.colorScheme.surfaceContainerLowest)
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .height(58.dp)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f),
+                shape = RoundedCornerShape(20.dp)
+            ),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
     ) {
         Row(
             modifier = Modifier
