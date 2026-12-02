@@ -1,0 +1,1 @@
+Redesigned Home with a playback-aware monitor, four-item recent music and video rows, unified floating navigation, and a now-playing bar that follows playback across app sections. Android 8 (API 26) and arm64-v8a.
