@@ -199,7 +199,7 @@
 
     <string name="search_screen_title">Explore your library</string>
     <string name="search_screen_subtitle">Find songs, albums, artists and videos</string>
-    <string name="search_placeholder">Search…</string>
+    <string name="search_placeholder">Search songs, artists, albums &amp; videos…</string>
     <string name="cd_search_icon">Search</string>
     <string name="cd_clear_search_query">Clear search</string>
     <string name="recent_searches">Recent searches</string>
