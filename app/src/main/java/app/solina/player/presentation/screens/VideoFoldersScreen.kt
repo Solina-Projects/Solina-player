@@ -439,12 +439,8 @@ fun VideoFoldersScreen(
                     showPaths = showPaths,
                     showAllVideosCard = viewMode == FolderViewMode.ALL_FOLDERS &&
                         playAllVideos.isNotEmpty(),
-                    allVideosCount = if (query.isBlank()) videos.size else playAllVideos.size,
-                    allVideosDurationMs = if (query.isBlank()) {
-                        videos.sumOf { it.durationMs }
-                    } else {
-                        playAllVideos.sumOf { it.durationMs }
-                    },
+                    allVideosCount = videos.size,
+                    allVideosDurationMs = videos.sumOf { it.durationMs },
                     onAllVideosClick = {
                         navController.navigateSafely(
                             Screen.VideoPlayer.createRoute(
