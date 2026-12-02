@@ -268,7 +268,6 @@ fun SearchScreen(
             mapOf(
                 "durationMs" to
                     (android.os.SystemClock.elapsedRealtime() - searchScreenEnteredAt).toString(),
-                "genreCount" to genres.size.toString(),
             )
         }
     }
@@ -678,7 +677,6 @@ fun SearchScreen(
                         )
                     }
                 }
-            }
         }
 
         if (bottomGradientHeight > 0.dp) {
