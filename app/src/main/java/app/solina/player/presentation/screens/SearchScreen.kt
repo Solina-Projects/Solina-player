@@ -516,43 +516,51 @@ fun SearchScreen(
                         showSelectionActions = resultSelectionCount > 0,
                         modifier = Modifier.fillMaxWidth(),
                         filterChips = {
-                            FlowRow(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp, horizontal = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(0.dp)
-                            ) {
-                                SearchFilterChip(SearchFilterType.ALL, currentFilter, playerViewModel)
-                                SearchFilterChip(SearchFilterType.SONGS, currentFilter, playerViewModel)
-                                SearchFilterChip(SearchFilterType.VIDEOS, currentFilter, playerViewModel)
-                                SearchFilterChip(SearchFilterType.ALBUMS, currentFilter, playerViewModel)
-                                SearchFilterChip(SearchFilterType.ARTISTS, currentFilter, playerViewModel)
-                                SearchFilterChip(SearchFilterType.PLAYLISTS, currentFilter, playerViewModel)
-                            }
-                            // Video format chips (from the deleted Video
-                            // Search screen): only while the Videos filter
-                            // is active, so they never confuse the music
-                            // results.
-                            if (currentFilter == SearchFilterType.VIDEOS && videoFormats.isNotEmpty()) {
+                            // Round 3 (2026-12-02): the two chip rows must
+                            // be ONE measurable — SearchResultsHeader's
+                            // custom Layout places every direct child of
+                            // this lambda at the same x/y, so the format
+                            // row used to draw exactly on top of the type
+                            // row whenever Videos was selected.
+                            Column {
                                 FlowRow(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 8.dp),
+                                        .padding(vertical = 8.dp, horizontal = 8.dp),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalArrangement = Arrangement.spacedBy(0.dp)
                                 ) {
-                                    VideoFormatToggleButton(
-                                        label = stringResource(R.string.search_filter_all),
-                                        selected = videoFormatFilter == null,
-                                        onClick = { videoFormatFilter = null }
-                                    )
-                                    videoFormats.forEach { (extension, count) ->
+                                    SearchFilterChip(SearchFilterType.ALL, currentFilter, playerViewModel)
+                                    SearchFilterChip(SearchFilterType.SONGS, currentFilter, playerViewModel)
+                                    SearchFilterChip(SearchFilterType.VIDEOS, currentFilter, playerViewModel)
+                                    SearchFilterChip(SearchFilterType.ALBUMS, currentFilter, playerViewModel)
+                                    SearchFilterChip(SearchFilterType.ARTISTS, currentFilter, playerViewModel)
+                                    SearchFilterChip(SearchFilterType.PLAYLISTS, currentFilter, playerViewModel)
+                                }
+                                // Video format chips (from the deleted Video
+                                // Search screen): only while the Videos filter
+                                // is active, so they never confuse the music
+                                // results.
+                                if (currentFilter == SearchFilterType.VIDEOS && videoFormats.isNotEmpty()) {
+                                    FlowRow(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(0.dp)
+                                    ) {
                                         VideoFormatToggleButton(
-                                            label = "$extension ($count)",
-                                            selected = videoFormatFilter.equals(extension, ignoreCase = true),
-                                            onClick = { videoFormatFilter = extension }
+                                            label = stringResource(R.string.search_filter_all),
+                                            selected = videoFormatFilter == null,
+                                            onClick = { videoFormatFilter = null }
                                         )
+                                        videoFormats.forEach { (extension, count) ->
+                                            VideoFormatToggleButton(
+                                                label = "$extension ($count)",
+                                                selected = videoFormatFilter.equals(extension, ignoreCase = true),
+                                                onClick = { videoFormatFilter = extension }
+                                            )
+                                        }
                                     }
                                 }
                             }

@@ -52,7 +52,7 @@ class VideoPlayerViewModel @Inject constructor(
     private val _isFullscreen = MutableStateFlow(false)
     val isFullscreen: StateFlow<Boolean> = _isFullscreen.asStateFlow()
 
-    val availableSpeeds: List<Float> = listOf(0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 4f)
+    val availableSpeeds: List<Float> = listOf(0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f)
 
     val aspectMode: StateFlow<String> =
         userPreferencesRepository.videoAspectModeFlow

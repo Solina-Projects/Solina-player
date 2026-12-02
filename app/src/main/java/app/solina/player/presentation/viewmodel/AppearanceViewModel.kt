@@ -180,10 +180,10 @@ class AppearanceViewModel @Inject constructor(
     fun setSeekBarStyle(style: String) =
         update {
             it.copy(
-                seekBarStyle = if (style == SeekBarStyleNames.CLASSIC) {
-                    SeekBarStyleNames.CLASSIC
-                } else {
-                    SeekBarStyleNames.WAVY
+                seekBarStyle = when (style) {
+                    SeekBarStyleNames.CLASSIC -> SeekBarStyleNames.CLASSIC
+                    SeekBarStyleNames.MOUNTAIN -> SeekBarStyleNames.MOUNTAIN
+                    else -> SeekBarStyleNames.WAVY
                 }
             )
         }

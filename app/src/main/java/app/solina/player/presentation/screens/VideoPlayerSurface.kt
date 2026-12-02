@@ -252,7 +252,11 @@ fun VideoPlayerSurface(
                                                                                 onHoldPinnedChange(false)
                                         val entrySpeed = availableSpeeds[speedIndex]
                                         onApplySpeedLive(entrySpeed)
-                                        onSpeedBarState(true, true)
+                                        // Round 3 (2026-12-02): no speed bar —
+                                        // show only the current speed as a
+                                        // number (transparent centre feedback,
+                                        // like two-finger speed).
+                                        onFeedback(formatSpeedText(entrySpeed))
                                         // Round 20: the hold speed bar is solo — hide the
                                         // other bars instead of showing them.
                                         onSpeedBarShown()
@@ -420,6 +424,7 @@ fun VideoPlayerSurface(
                                                 speedAnchorX = pos.x
                                                 speedSlideChanged = true
                                                 onApplySpeedLive(availableSpeeds[speedIndex])
+                                                onFeedback(formatSpeedText(availableSpeeds[speedIndex]))
                                             }
                                         }
                                         else -> Unit

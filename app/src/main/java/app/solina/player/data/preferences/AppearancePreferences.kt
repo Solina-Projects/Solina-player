@@ -200,8 +200,9 @@ data class CornerRadii(
 object SeekBarStyleNames {
     const val WAVY = "wavy"
     const val CLASSIC = "classic"
+    const val MOUNTAIN = "mountain"
 
-    val ALL = listOf(WAVY, CLASSIC)
+    val ALL = listOf(WAVY, CLASSIC, MOUNTAIN)
 }
 
 /** One user-saved look (round 15, wave 2, C7): a name + a whole [AppearanceSettings]. */

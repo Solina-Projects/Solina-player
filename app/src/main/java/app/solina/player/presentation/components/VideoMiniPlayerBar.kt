@@ -177,10 +177,13 @@ fun VideoMiniPlayerBar(
 
     val thumbShape = CircleShape
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(barHeight)
+    // Round 3 (2026-12-02): the now-playing bar stays English (LTR)
+    // in every language.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(barHeight)
             .graphicsLayer {
                 translationX = skipOffsetX.value
                 alpha = skipContentAlpha.value
@@ -380,6 +383,7 @@ fun VideoMiniPlayerBar(
                     .fillMaxWidth()
                     .height(3.dp)
             )
+        }
         }
     }
 }

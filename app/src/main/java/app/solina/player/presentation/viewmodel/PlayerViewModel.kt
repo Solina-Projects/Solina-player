@@ -1917,15 +1917,29 @@ class PlayerViewModel @Inject constructor(
      * Saved on song change, on pause, and every 15s while playing. The
      * saved value is deliberately never cleared when the queue stops —
      * "stop" keeps the resume.
+     *
+     * Round 3 (2026-12-02): the first emission after a cold start only
+     * SEEDS the state — a song restored from the last session is not a
+     * new play, so it must not get a fresh resume timestamp. Without
+     * this, every restart re-stamped the music resume with "now" and the
+     * monitor's timestamp tie-break always picked the song over a more
+     * recently played video.
      */
     private fun startMusicResumeSaver() {
         viewModelScope.launch {
             var lastSongId: String? = null
             var lastIsPlaying = false
             var lastSavedAtMs = 0L
+            var seeded = false
             combine(stablePlayerState, currentPlaybackPosition) { state, position ->
                 Triple(state.currentSong?.id, state.isPlaying, position)
             }.collect { (songId, isPlaying, position) ->
+                if (!seeded) {
+                    seeded = true
+                    lastSongId = songId
+                    lastIsPlaying = isPlaying
+                    return@collect
+                }
                 if (songId == null) {
                     lastSongId = null
                     lastIsPlaying = isPlaying

@@ -15,15 +15,18 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import app.solina.player.R
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavHostController
@@ -786,12 +789,16 @@ fun AppNavigation(
                 val videoQueue = VideoQueueStore.get(queueKey)
                 val startMs = backStackEntry.arguments?.getLong("startMs") ?: 0L
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    VideoPlayerScreen(
-                        navController = navController,
-                        videoUri = videoUri,
-                        videoQueue = videoQueue,
-                        startPositionMs = startMs
-                    )
+                    // Round 3 (2026-12-02): the fullscreen playback UI
+                    // stays English (LTR) in every language.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        VideoPlayerScreen(
+                            navController = navController,
+                            videoUri = videoUri,
+                            videoQueue = videoQueue,
+                            startPositionMs = startMs
+                        )
+                    }
                 }
             }
             composable(

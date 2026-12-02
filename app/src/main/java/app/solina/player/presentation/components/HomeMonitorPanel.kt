@@ -23,12 +23,15 @@ import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -41,32 +44,37 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import app.solina.player.R
 import app.solina.player.data.model.Song
 import app.solina.player.data.model.VideoItem
+import app.solina.player.data.preferences.SeekBarStyleNames
+import app.solina.player.presentation.viewmodel.AppearanceViewModel
 import app.solina.player.presentation.viewmodel.PlayerViewModel
 import app.solina.player.presentation.viewmodel.VideoViewModel
 import app.solina.player.ui.theme.RoundedSans
 import app.solina.player.utils.formatDuration
 
-/** Height of the Home monitor panel: 21% of the screen height (30% less than the first version). */
-private const val MONITOR_HEIGHT_FRACTION = 0.21f
+/** Height of the Home monitor panel: ~17.85% of the screen height (15% less than round 2's 21%). */
+private const val MONITOR_HEIGHT_FRACTION = 0.1785f
 
 private enum class MonitorMode { HERO, MUSIC, VIDEO }
 
 /**
  * Home monitor panel (Home redesign, 2026-12-02): a full-width panel at the
- * very top of Home, ~21% of the screen height (30% less than the first
- * version, 2026-12-02 round 2).
+ * very top of Home, ~18% of the screen height (15% less than round 2's
+ * 21%, 2026-12-02 round 3).
  *
  * What it shows, in priority order:
  * - the video that is playing in the app video holder,
@@ -147,7 +155,11 @@ fun HomeMonitorPanel(
             .height(screenHeight * MONITOR_HEIGHT_FRACTION)
             .clip(panelShape)
     ) {
-        when (mode) {
+        // Round 3 (2026-12-02): playback layout stays English (LTR) in
+        // every language — Persian RTL must not mirror the monitor's
+        // transport / seek bar / title row.
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            when (mode) {
             MonitorMode.HERO -> MonitorHeroContent(
                 featuredSong = featuredSong,
                 hasAnyMusic = hasAnyMusic,
@@ -206,6 +218,7 @@ fun HomeMonitorPanel(
                 onSeek = { holder.seekTo(it) },
                 onOpenFullPlayer = onOpenFullVideoPlayer
             )
+        }
         }
     }
 }
@@ -372,7 +385,9 @@ private fun MonitorMusicContent(
                     Text(
                         text = song.title,
                         style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            // Round 3 (2026-12-02): monitor title 35% smaller.
+                            fontSize = MaterialTheme.typography.titleMedium.fontSize * 0.65f
                         ),
                         color = Color.White,
                         maxLines = 1,
@@ -482,7 +497,9 @@ private fun MonitorVideoContent(
                 Text(
                     text = video.displayTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        // Round 3 (2026-12-02): monitor title 35% smaller.
+                        fontSize = MaterialTheme.typography.titleMedium.fontSize * 0.65f
                     ),
                     color = Color.White,
                     maxLines = 1,
@@ -582,8 +599,12 @@ private fun MonitorSeekBar(
     isPlaying: Boolean,
     onSeek: (Long) -> Unit,
     contentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    // Round 3 (2026-12-02): the monitor seek bar follows the Customise
+    // seek-bar style (wavy / classic / mountain wave).
+    appearanceViewModel: AppearanceViewModel = hiltViewModel()
 ) {
+    val seekBarStyle by appearanceViewModel.seekBarStyle.collectAsStateWithLifecycle()
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
     val fraction = if (durationMs > 0) {
@@ -593,25 +614,60 @@ private fun MonitorSeekBar(
     }
     val shownFraction = if (dragging) dragFraction else fraction
     Column(modifier = modifier) {
-        WavySliderExpressive(
-            value = { shownFraction },
-            onValueChange = {
-                dragging = true
-                dragFraction = it
-            },
-            onValueCommit = {
-                dragging = false
-                onSeek((dragFraction * durationMs).toLong())
-            },
-            isPlaying = isPlaying,
-            activeTrackColor = contentColor,
-            inactiveTrackColor = contentColor.copy(alpha = 0.35f),
-            thumbColor = contentColor,
-            strokeWidth = 5.dp,
-            thumbRadius = 8.dp,
-            wavelength = 30.dp,
-            modifier = Modifier.fillMaxWidth()
-        )
+        when (seekBarStyle) {
+            SeekBarStyleNames.CLASSIC -> Slider(
+                value = shownFraction,
+                onValueChange = {
+                    dragging = true
+                    dragFraction = it
+                },
+                onValueChangeFinished = {
+                    dragging = false
+                    onSeek((dragFraction * durationMs).toLong())
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = contentColor,
+                    activeTrackColor = contentColor,
+                    inactiveTrackColor = contentColor.copy(alpha = 0.35f)
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            SeekBarStyleNames.MOUNTAIN -> MountainWaveSlider(
+                value = { shownFraction },
+                onValueChange = {
+                    dragging = true
+                    dragFraction = it
+                },
+                onValueCommit = {
+                    dragging = false
+                    onSeek((dragFraction * durationMs).toLong())
+                },
+                isPlaying = isPlaying,
+                activeTrackColor = contentColor,
+                inactiveTrackColor = contentColor.copy(alpha = 0.35f),
+                thumbColor = contentColor,
+                modifier = Modifier.fillMaxWidth()
+            )
+            else -> WavySliderExpressive(
+                value = { shownFraction },
+                onValueChange = {
+                    dragging = true
+                    dragFraction = it
+                },
+                onValueCommit = {
+                    dragging = false
+                    onSeek((dragFraction * durationMs).toLong())
+                },
+                isPlaying = isPlaying,
+                activeTrackColor = contentColor,
+                inactiveTrackColor = contentColor.copy(alpha = 0.35f),
+                thumbColor = contentColor,
+                strokeWidth = 5.dp,
+                thumbRadius = 8.dp,
+                wavelength = 30.dp,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
