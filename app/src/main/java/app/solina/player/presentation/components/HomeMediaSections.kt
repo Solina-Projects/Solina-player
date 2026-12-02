@@ -451,7 +451,8 @@ fun RecentlyAddedMusicRow(
                 label = "homeMusicRowMode"
             ) { inline ->
                 if (!inline) {
-                val shown = songs.take(5)
+                // Three spacious cards are easier to scan than five compressed tiles.
+                val shown = songs.take(3)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -943,7 +944,8 @@ fun RecentlyAddedVideosRow(
                 label = "homeVideoRowMode"
             ) { inline ->
                 if (!inline) {
-                val shown = videos.take(5)
+                // Match the music row's more generous three-card rhythm.
+                val shown = videos.take(3)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
