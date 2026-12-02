@@ -197,6 +197,8 @@
     <string name="action_copy">Copy</string>
     <string name="action_share">Share</string>
 
+    <string name="search_screen_title">Explore your library</string>
+    <string name="search_screen_subtitle">Find songs, albums, artists and videos</string>
     <string name="search_placeholder">Search…</string>
     <string name="cd_search_icon">Search</string>
     <string name="cd_clear_search_query">Clear search</string>
