@@ -96,6 +96,10 @@
     <string name="home_continue_recent_videos_title">Continue watching &amp; new videos</string>
     <string name="home_recent_videos_title">Recently added videos</string>
     <string name="home_see_all">See all</string>
+    <string name="home_monitor_hero_title">Enjoy Your Music</string>
+    <string name="home_monitor_hero_subtitle">Anywhere, Anytime</string>
+    <string name="home_monitor_play_now">Play Now</string>
+    <string name="home_open_full_player">Open full player</string>
     <string name="home_customize_title">Customise Home</string>
     <string name="home_customize_subtitle">Choose which sections show on Home, and in which order.</string>
     <string name="home_customize_reset">Reset to defaults</string>

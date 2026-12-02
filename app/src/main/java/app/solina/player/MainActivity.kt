@@ -1384,16 +1384,23 @@ class MainActivity : ComponentActivity() {
                             miniPlayerSchemeOverride = miniPlayerSchemeOverride
                         )
 
-                        // Video mini-player bar (2026-11-16): in the Video
-                        // section (library / folders / search / folder
-                        // detail — never on the full player itself), a bar
-                        // above the floating nav bar shows the last-played
-                        // video, like the music now-playing bar. It stacks
-                        // above the music mini-player when that is visible.
-                        // The bar hides itself when no video was ever
-                        // played, so this only places it.
-                        if (isVideoSection &&
-                            currentRoute?.startsWith("video_player") != true
+                        // Video mini-player bar (2026-11-16): a bar above
+                        // the floating nav bar shows the last-played video,
+                        // like the music now-playing bar. It stacks above
+                        // the music mini-player when that is visible.
+                        // Home monitor redesign (2026-12-02): the bar now
+                        // follows the video everywhere EXCEPT Home (the
+                        // monitor panel shows it there) and the full player
+                        // itself — so a video started from Home keeps
+                        // playing with its bar visible when the user
+                        // navigates to another section. Recap / NavBarCrRad
+                        // stay excluded like before. The bar hides itself
+                        // when no video was ever played, so this only places
+                        // it.
+                        if (currentRoute != Screen.Home.route &&
+                            currentRoute?.startsWith("video_player") != true &&
+                            currentRoute != Screen.Recap.route &&
+                            currentRoute != Screen.NavBarCrRad.route
                         ) {
                             VideoMiniPlayerBar(
                                 navController = navController,
