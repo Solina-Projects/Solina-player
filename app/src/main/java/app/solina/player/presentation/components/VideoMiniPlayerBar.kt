@@ -43,6 +43,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -55,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.data.model.VideoItem
@@ -70,24 +73,20 @@ import app.solina.player.presentation.viewmodel.VideoViewModel
 import app.solina.player.ui.theme.RoundedSans
 import app.solina.player.utils.formatDuration
 
-/**
- * Which place this video bar lives in — the Video section or the fixed
- * bar under "Recently added videos" on Home.
- */
-enum class VideoMiniPlayerBarKind { SECTION, HOME }
-
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoMiniPlayerBar(
     navController: NavController,
     modifier: Modifier = Modifier,
-    kind: VideoMiniPlayerBarKind = VideoMiniPlayerBarKind.SECTION,
     videoViewModel: VideoViewModel = hiltViewModel(),
     appearanceViewModel: AppearanceViewModel = hiltViewModel()
 ) {
     val holder = videoViewModel.videoPlaybackHolder
     val currentVideo by holder.currentVideo.collectAsStateWithLifecycle()
     val isPlaying by holder.isPlaying.collectAsStateWithLifecycle()
+    // Home monitor round 2 (2026-12-02): the live player, so the video
+    // actually plays inside the bar's small square while it is alive.
+    val livePlayer by holder.player.collectAsStateWithLifecycle()
     val queueUris by holder.queueUris.collectAsStateWithLifecycle()
     val resumeUri by videoViewModel.videoResumeUri.collectAsStateWithLifecycle()
     val resumePositionMs by videoViewModel.videoResumePositionMs.collectAsStateWithLifecycle()
@@ -95,17 +94,18 @@ fun VideoMiniPlayerBar(
     val videos by videoViewModel.videos.collectAsStateWithLifecycle()
 
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
-    val barAppearance = when (kind) {
-        VideoMiniPlayerBarKind.HOME -> appearance.homeVideoBar
-        VideoMiniPlayerBarKind.SECTION -> appearance.sectionVideoBar
-    }
+    val barAppearance = appearance.sectionVideoBar
     if (!barAppearance.visible) return
-    val sectionPaletteName = when (kind) {
-        VideoMiniPlayerBarKind.HOME -> appearance.homeSectionPalette
-        VideoMiniPlayerBarKind.SECTION -> appearance.videoSectionPalette
-    }
+    val sectionPaletteName = appearance.videoSectionPalette
     val barHeight = MiniPlayerHeight * (barAppearance.scalePercent / 100f)
     val fontScale = appearance.fontScalePercent / 100f
+    // Round 2: the floating video bar's bottom corners are 8dp by
+    // default (like the music bar's); the top corners keep the user's
+    // appearance setting.
+    val barCorners = barAppearance.effectiveCorners.copy(
+        bottomStartDp = 8,
+        bottomEndDp = 8
+    )
 
     val shownVideo = currentVideo
         ?: videos.firstOrNull { it.contentUriString == resumeUri }
@@ -175,12 +175,15 @@ fun VideoMiniPlayerBar(
         if (skipContentAlpha.value != 1f) skipContentAlpha.snapTo(1f)
     }
 
-    val thumbShape = if (kind == VideoMiniPlayerBarKind.HOME) RoundedCornerShape(10.dp) else CircleShape
+    val thumbShape = CircleShape
 
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(barHeight)
+    // Round 3 (2026-12-02): the now-playing bar stays English (LTR)
+    // in every language.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(barHeight)
             .graphicsLayer {
                 translationX = skipOffsetX.value
                 alpha = skipContentAlpha.value
@@ -188,7 +191,7 @@ fun VideoMiniPlayerBar(
             .glassBar(
                 glass = glass,
                 tintColor = colors.primaryContainer,
-                corners = barAppearance.effectiveCorners,
+                corners = barCorners,
                 enabled = glassOn
             )
             .miniPlayerSkipGesture(
@@ -196,7 +199,7 @@ fun VideoMiniPlayerBar(
                 skipHandler = skipGestureHandler
             )
             .clickable { openFullPlayer() },
-        shape = barAppearance.effectiveCorners.toShape(),
+        shape = barCorners.toShape(),
         color = if (glassOn) Color.Transparent else colors.primaryContainer,
         shadowElevation = 4.dp
     ) {
@@ -208,16 +211,13 @@ fun VideoMiniPlayerBar(
                     .padding(start = 10.dp, end = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Crisp 16:9 thumbnail on Home (preserves video framing), circular in Video section.
+                // The live video inside a small square while the video is
+                // playing — the "now playing" square of the single bar.
+                // When there is no live player (paused after stop / app
+                // restart), the thumbnail / icon keeps the bar's place.
                 Box(
                     modifier = Modifier
-                        .then(
-                            if (kind == VideoMiniPlayerBarKind.HOME) {
-                                Modifier.size(width = 56.dp, height = 38.dp)
-                            } else {
-                                Modifier.size(44.dp)
-                            }
-                        )
+                        .size(44.dp)
                         .clip(thumbShape)
                         .background(Color.Black)
                         .then(
@@ -229,7 +229,18 @@ fun VideoMiniPlayerBar(
                         ),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (shownVideo != null) {
+                    if (livePlayer != null) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize(),
+                            factory = { context ->
+                                PlayerView(context).apply {
+                                    useController = false
+                                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                                }
+                            },
+                            update = { playerView -> playerView.player = livePlayer }
+                        )
+                    } else if (shownVideo != null) {
                         VideoThumbnail(
                             video = shownVideo,
                             modifier = Modifier.fillMaxSize()
@@ -372,6 +383,7 @@ fun VideoMiniPlayerBar(
                     .fillMaxWidth()
                     .height(3.dp)
             )
+        }
         }
     }
 }

@@ -162,6 +162,7 @@ import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
 import timber.log.Timber
 import java.util.Locale
 import kotlin.math.roundToLong
+import app.solina.player.presentation.components.MountainWaveSlider
 import app.solina.player.presentation.components.WavySliderExpressive
 import app.solina.player.presentation.components.ToggleSegmentButton
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -1682,8 +1683,13 @@ private fun PlayerColumnContent(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             songMetadataSection()
-            playerProgressSection()
-            controlsSection()
+            // Round 3 (2026-12-02): playback bars stay English (LTR) in
+            // every language — Persian RTL must not mirror the seek bar
+            // or the transport controls.
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                playerProgressSection()
+                controlsSection()
+            }
         }
     }
 }
@@ -1728,9 +1734,15 @@ private fun FullPlayerLandscapeContent(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 songMetadataSection()
-                playerProgressSection()
+                // Round 3 (2026-12-02): playback bars stay English (LTR)
+                // in every language.
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    playerProgressSection()
+                }
             }
-            controlsSection()
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                controlsSection()
+            }
         }
     }
 }
@@ -2163,6 +2175,24 @@ private fun EfficientSlider(
                 activeTrackColor = activeTrackColor,
                 inactiveTrackColor = inactiveTrackColor
             ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp, horizontal = 0.dp)
+        )
+        return
+    }
+
+    // Round 3 (2026-12-02): mountain-wave seek-bar style from Customise.
+    if (seekBarStyle == SeekBarStyleNames.MOUNTAIN) {
+        MountainWaveSlider(
+            value = { valueState.value },
+            onValueChange = onValueChangeWithHaptics,
+            onValueCommit = onValueCommit,
+            activeTrackColor = activeTrackColor,
+            inactiveTrackColor = inactiveTrackColor,
+            thumbColor = thumbColor,
+            isPlaying = isPlaying,
+            semanticsLabel = stringResource(R.string.cd_playback_position),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 8.dp, horizontal = 0.dp)

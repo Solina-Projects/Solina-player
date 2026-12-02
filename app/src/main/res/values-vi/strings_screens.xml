@@ -72,6 +72,8 @@
     <string name="setup_compact_mode">Chế độ thu gọn</string>
     <string name="setup_library_layout_footer">Tùy biến các thẻ theo ý thích của bạn.</string>
     <string name="tab_library">Thư viện</string>
+    <string name="tab_video">Video</string>
+    <string name="tab_settings">Cài đặt</string>
     <string name="tab_songs">Bài hát</string>
     <string name="tab_albums">Album</string>
     <string name="tab_artists">Nghệ sĩ</string>

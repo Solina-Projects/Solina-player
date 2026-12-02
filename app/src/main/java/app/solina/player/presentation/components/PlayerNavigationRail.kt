@@ -85,7 +85,7 @@ fun PlayerNavigationRail(
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically)
         ) {
             navItems.forEach { item ->
-                val isSelected = currentRoute != null && currentRoute == item.screen.route
+                val isSelected = isGlobalNavItemSelected(currentRoute, item.screen)
                 val label = stringResource(item.labelResId)
                 val iconPainterResId = if (isSelected && item.selectedIconResId != null && item.selectedIconResId != 0) {
                     item.selectedIconResId

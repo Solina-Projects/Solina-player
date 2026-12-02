@@ -242,7 +242,7 @@ fun UnifiedPlayerSheetV2(
     )
     val collapsedSheetBottomRadiusState = rememberUpdatedState(
         if (isNavBarHidden) 32.dp
-        else if (navBarStyle == NavBarStyle.DEFAULT) 10.dp
+        else if (navBarStyle == NavBarStyle.DEFAULT) 8.dp
         else if (navBarStyle == NavBarStyle.FULL_WIDTH) 32.dp
         else navBarCornerRadius.dp
     )

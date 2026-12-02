@@ -200,8 +200,9 @@ data class CornerRadii(
 object SeekBarStyleNames {
     const val WAVY = "wavy"
     const val CLASSIC = "classic"
+    const val MOUNTAIN = "mountain"
 
-    val ALL = listOf(WAVY, CLASSIC)
+    val ALL = listOf(WAVY, CLASSIC, MOUNTAIN)
 }
 
 /** One user-saved look (round 15, wave 2, C7): a name + a whole [AppearanceSettings]. */
@@ -325,8 +326,8 @@ data class ListRowsAppearance(
 val FLOATING_MUSIC_BAR_DEFAULT_CORNERS = CornerRadii(
     topStartDp = 32,
     topEndDp = 32,
-    bottomStartDp = 10,
-    bottomEndDp = 10,
+    bottomStartDp = 8,
+    bottomEndDp = 8,
     linked = false
 )
 

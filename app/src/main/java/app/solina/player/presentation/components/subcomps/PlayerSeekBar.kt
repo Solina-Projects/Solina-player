@@ -1,6 +1,7 @@
 package app.solina.player.presentation.components.subcomps
 
 import androidx.compose.foundation.background
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -35,11 +37,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.sp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.solina.player.R
 import app.solina.player.data.preferences.SeekBarStyleNames
+import app.solina.player.presentation.components.MountainWaveSlider
 import app.solina.player.presentation.components.WavySliderExpressive
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
 import app.solina.player.utils.formatDuration
@@ -87,10 +91,13 @@ fun PlayerSeekBar(
         }
     }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .shadow(
+    // Round 3 (2026-12-02): the playback bar stays English (LTR)
+    // in every language.
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(
+            modifier = modifier
+                .fillMaxWidth()
+                .shadow(
                 elevation = 8.dp,
                 shape = CircleShape,
                 clip = false
@@ -122,8 +129,10 @@ fun PlayerSeekBar(
             lastSeekFinishedTime = System.currentTimeMillis()
             isUserSeeking = false
         }
-        if (seekBarStyle == SeekBarStyleNames.CLASSIC) {
-            Slider(
+        // Round 3 (2026-12-02): seek-bar style from Customise
+        // (classic / wavy / mountain wave).
+        when (seekBarStyle) {
+            SeekBarStyleNames.CLASSIC -> Slider(
                 value = seekFraction,
                 onValueChange = onSeekFractionChange,
                 onValueChangeFinished = { onSeekFractionCommit(seekFraction) },
@@ -137,8 +146,20 @@ fun PlayerSeekBar(
                     .fillMaxWidth()
                     .padding(horizontal = 0.dp)
             )
-        } else {
-            WavySliderExpressive(
+            SeekBarStyleNames.MOUNTAIN -> MountainWaveSlider(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 0.dp),
+                value = { seekFraction },
+                onValueChange = onSeekFractionChange,
+                onValueCommit = onSeekFractionCommit,
+                activeTrackColor = primaryColor,
+                inactiveTrackColor = primaryColor.copy(alpha = 0.2f),
+                thumbColor = primaryColor,
+                isPlaying = isPlaying,
+                semanticsLabel = stringResource(R.string.cd_playback_position)
+            )
+            else -> WavySliderExpressive(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 0.dp),
@@ -155,5 +176,6 @@ fun PlayerSeekBar(
                 semanticsLabel = stringResource(R.string.cd_playback_position)
             )
         }
+    }
     }
 }

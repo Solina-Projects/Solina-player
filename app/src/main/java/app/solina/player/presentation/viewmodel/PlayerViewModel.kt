@@ -874,6 +874,7 @@ class PlayerViewModel @Inject constructor(
         lyricsStateHolder.initialize(viewModelScope, lyricsLoadCallback, playbackStateHolder.stablePlayerState)
         playbackStateHolder.initialize(coroutineScope = viewModelScope)
         themeStateHolder.initialize(viewModelScope)
+        startMusicResumeSaver()
 
         viewModelScope.launch {
             val snapshot = runCatching {
@@ -1082,6 +1083,23 @@ class PlayerViewModel @Inject constructor(
     private val _isInitialDataLoaded = MutableStateFlow(false)
 
     val allSongsFlow: StateFlow<ImmutableList<Song>> = libraryStateHolder.allSongs
+
+    /**
+     * Last-played song, for the Home monitor's resume state (round 2,
+     * 2026-12-02): the song id, the position it was left at, and when it
+     * was saved — the monitor's tie-breaker vs a paused video.
+     */
+    val musicResumeSongId: StateFlow<String?> =
+        userPreferencesRepository.musicResumeSongIdFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    val musicResumePositionMs: StateFlow<Long> =
+        userPreferencesRepository.musicResumePositionMsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
+
+    val musicResumeAtMs: StateFlow<Long> =
+        userPreferencesRepository.musicResumeAtMsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     /** Null until the first genre list arrives, so the Genres tab can tell loading from empty. */
     private val loadedGenres: StateFlow<ImmutableList<Genre>?> = libraryStateHolder.genres
@@ -1889,6 +1907,58 @@ class PlayerViewModel @Inject constructor(
             checkAndUpdateDailyMixIfNeeded()
         } finally {
             Trace.endSection()
+        }
+    }
+
+    /**
+     * Home monitor round 2 (2026-12-02): persist the last-played song +
+     * position so the Home monitor can show it and resume it after a stop
+     * or an app restart, even when the music service has no current song.
+     * Saved on song change, on pause, and every 15s while playing. The
+     * saved value is deliberately never cleared when the queue stops —
+     * "stop" keeps the resume.
+     *
+     * Round 3 (2026-12-02): the first emission after a cold start only
+     * SEEDS the state — a song restored from the last session is not a
+     * new play, so it must not get a fresh resume timestamp. Without
+     * this, every restart re-stamped the music resume with "now" and the
+     * monitor's timestamp tie-break always picked the song over a more
+     * recently played video.
+     */
+    private fun startMusicResumeSaver() {
+        viewModelScope.launch {
+            var lastSongId: String? = null
+            var lastIsPlaying = false
+            var lastSavedAtMs = 0L
+            var seeded = false
+            combine(stablePlayerState, currentPlaybackPosition) { state, position ->
+                Triple(state.currentSong?.id, state.isPlaying, position)
+            }.collect { (songId, isPlaying, position) ->
+                if (!seeded) {
+                    seeded = true
+                    lastSongId = songId
+                    lastIsPlaying = isPlaying
+                    return@collect
+                }
+                if (songId == null) {
+                    lastSongId = null
+                    lastIsPlaying = isPlaying
+                    return@collect
+                }
+                val now = System.currentTimeMillis()
+                val songChanged = songId != lastSongId
+                val justPaused = lastIsPlaying && !isPlaying
+                val dueForPeriodicSave = isPlaying && now - lastSavedAtMs >= 15_000L
+                if (songChanged || justPaused || dueForPeriodicSave) {
+                    lastSavedAtMs = now
+                    userPreferencesRepository.saveMusicResume(
+                        songId,
+                        if (songChanged) 0L else position.coerceAtLeast(0L)
+                    )
+                }
+                lastSongId = songId
+                lastIsPlaying = isPlaying
+            }
         }
     }
 
@@ -2895,7 +2965,7 @@ class PlayerViewModel @Inject constructor(
     }
 
 
-    fun playSongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null) {
+    fun playSongs(songsToPlay: List<Song>, startSong: Song, queueName: String = "None", playlistId: String? = null, startPositionMs: Long = 0L) {
         cancelPendingFullQueuePlayback()
         val requestToken = beginDirectPlaybackRequest()
         directPlaybackJob = viewModelScope.launch {
@@ -2936,6 +3006,11 @@ class PlayerViewModel @Inject constructor(
             throwIfDirectPlaybackRequestIsStale(requestToken)
 
             internalPlaySongs(finalSongsToPlay, validStartSong, queueName, playlistId)
+            // Home monitor round 2 (2026-12-02): resuming the last-played
+            // song starts it at its saved position, once the queue is set.
+            if (startPositionMs > 0L) {
+                seekTo(startPositionMs)
+            }
             if (requestToken == directPlaybackToken) {
                 directPlaybackJob = null
             }

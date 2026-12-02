@@ -164,6 +164,7 @@ import androidx.media3.ui.PlayerView
 import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.data.preferences.SeekBarStyleNames
+import app.solina.player.presentation.components.MountainWaveSlider
 import app.solina.player.presentation.components.WavySliderExpressive
 import app.solina.player.presentation.utils.LocalIsInPictureInPicture
 import app.solina.player.presentation.utils.ScreenAwakeCoordinator
@@ -686,8 +687,10 @@ fun VideoPlayerScreen(
     val hint = gestureHint
     val indicatorText: String? = when {
         feedbackLabel != null -> null
-        seekPreviewMs >= 0L && seekDeltaText != null ->
-            "$seekDeltaText • ${formatVideoTime(seekPreviewMs)}"
+        // Round 3 (2026-12-02): swipe seek shows only the number
+        // (the delta), no bar, transparent — the target time and the
+        // dark pill are gone.
+        seekPreviewMs >= 0L && seekDeltaText != null -> seekDeltaText
         else -> null
     }
 
@@ -1171,7 +1174,7 @@ fun VideoPlayerScreen(
                     durationMs = durationMs,
                     videoUri = currentVideo?.contentUriString ?: decodedUri,
                     isPlaying = isPlaying,
-                    classicStyle = appearance.seekBarStyle == SeekBarStyleNames.CLASSIC,
+                    seekBarStyle = appearance.seekBarStyle,
                     externalSeekPreviewMs = seekPreviewMs,
                     markersMs = bookmarks.map { it.positionMs },
                     onScrubStart = {
@@ -1317,19 +1320,16 @@ fun VideoPlayerScreen(
 
         // 6. Center Seek Delta / Feedback / Edge Sliders / Buffering / Playback Error
         indicatorText?.let { text ->
-            Surface(
-                color = Color.Black.copy(alpha = 0.68f),
-                shape = RoundedCornerShape(20.dp),
+            Text(
+                text = text,
+                color = Color.White,
+                fontSize = 28.sp,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.displaySmall.copy(
+                    shadow = Shadow(color = Color.Black.copy(alpha = 0.7f), blurRadius = 12f)
+                ),
                 modifier = Modifier.align(Alignment.Center)
-            ) {
-                Text(
-                    text = text,
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
-                )
-            }
+            )
         }
 
         AnimatedVisibility(
@@ -1650,7 +1650,7 @@ private fun VideoSeekBarSection(
     durationMs: Long,
     videoUri: String,
     isPlaying: Boolean,
-    classicStyle: Boolean,
+    seekBarStyle: String,
     externalSeekPreviewMs: Long,
     onScrubStart: () -> Unit,
     onScrubStop: (Long) -> Unit,
@@ -1774,8 +1774,10 @@ private fun VideoSeekBarSection(
             )
         }
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            if (classicStyle) {
-                Slider(
+            // Round 3 (2026-12-02): seek-bar style from Customise
+            // (classic / wavy / mountain wave).
+            when (seekBarStyle) {
+                SeekBarStyleNames.CLASSIC -> Slider(
                     value = seekFraction,
                     onValueChange = onValueChange,
                     onValueChangeFinished = onValueChangeFinished,
@@ -1789,8 +1791,20 @@ private fun VideoSeekBarSection(
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp)
                 )
-            } else {
-                WavySliderExpressive(
+                SeekBarStyleNames.MOUNTAIN -> MountainWaveSlider(
+                    value = { seekFraction },
+                    onValueChange = onValueChange,
+                    onValueChangeFinished = onValueChangeFinished,
+                    enabled = durationMs > 0L,
+                    activeTrackColor = videoAccentColor,
+                    inactiveTrackColor = Color.White.copy(alpha = 0.35f),
+                    thumbColor = Color.White,
+                    isPlaying = isPlaying,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp)
+                )
+                else -> WavySliderExpressive(
                     value = { seekFraction },
                     onValueChange = onValueChange,
                     onValueChangeFinished = onValueChangeFinished,

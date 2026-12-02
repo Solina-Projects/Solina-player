@@ -19,11 +19,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
@@ -169,18 +171,22 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                     val isMiniPlayerVisible by remember {
                         derivedStateOf { playerContentExpansionFraction.value < 0.01f }
                     }
-                    MiniPlayerContentInternal(
-                        song = currentSongNonNull,
-                        isPlaying = infrequentPlayerState.isPlaying,
-                        isOutputConnecting = isOutputConnecting,
-                        isPreparingPlayback = isPreparingPlayback,
-                        onPlayPause = { playerViewModel.playPause() },
-                        onPrevious = { playerViewModel.previousSong() },
-                        onNext = { playerViewModel.nextSong() },
-                        canScroll = isMiniPlayerVisible && infrequentPlayerState.isPlaying,
-                        modifier = Modifier.fillMaxSize(),
-                        glassOn = glass.enabled && glass.miniBars
-                    )
+                    // Round 3 (2026-12-02): the now-playing bar stays
+                    // English (LTR) in every language.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        MiniPlayerContentInternal(
+                            song = currentSongNonNull,
+                            isPlaying = infrequentPlayerState.isPlaying,
+                            isOutputConnecting = isOutputConnecting,
+                            isPreparingPlayback = isPreparingPlayback,
+                            onPlayPause = { playerViewModel.playPause() },
+                            onPrevious = { playerViewModel.previousSong() },
+                            onNext = { playerViewModel.nextSong() },
+                            canScroll = isMiniPlayerVisible && infrequentPlayerState.isPlaying,
+                            modifier = Modifier.fillMaxSize(),
+                            glassOn = glass.enabled && glass.miniBars
+                        )
+                    }
                 }
             }
         }

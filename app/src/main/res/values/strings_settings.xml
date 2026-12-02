@@ -481,6 +481,7 @@
     <string name="appearance_seek_bar_title">Seek bar style</string>
     <string name="appearance_seek_bar_wavy">Wavy</string>
     <string name="appearance_seek_bar_classic">Classic</string>
+    <string name="appearance_seek_bar_mountain">Mountain wave</string>
     <string name="appearance_glass_sheets_group">Sheets &amp; dialogs</string>
     <string name="appearance_saved_presets_title">Your saved looks</string>
     <string name="appearance_saved_preset_hint">Tap a look to apply it. Saving with a name you already used overwrites that look.</string>

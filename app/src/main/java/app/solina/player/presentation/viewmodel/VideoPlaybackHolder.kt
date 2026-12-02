@@ -812,6 +812,11 @@ class VideoPlaybackHolder @Inject constructor(
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
+            // Round 3 (2026-12-02): persist the video resume every ~15s
+            // while playing (same cadence as the full player), so killing
+            // the app mid-playback cannot lose the last-played video —
+            // the pause-only save never runs when the process just dies.
+            var ticksSinceResumeSave = 0
             while (isActive) {
                 val p = exoPlayer
                 if (p == null || !p.isPlaying) {
@@ -820,6 +825,10 @@ class VideoPlaybackHolder @Inject constructor(
                 _positionMs.value = p.currentPosition
                 _durationMs.value = p.duration.coerceAtLeast(0L)
                 _isPlaying.value = true
+                if (++ticksSinceResumeSave >= 60) {
+                    ticksSinceResumeSave = 0
+                    saveResumePosition()
+                }
                 delay(250)
             }
         }

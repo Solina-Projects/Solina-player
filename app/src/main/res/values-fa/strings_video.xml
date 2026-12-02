@@ -96,6 +96,10 @@
     <string name="home_continue_recent_videos_title">ادامه‌ی تماشا و ویدیوهای تازه</string>
     <string name="home_recent_videos_title">ویدیوهای تازه اضافه‌شده</string>
     <string name="home_see_all">مشاهدهٔ همه</string>
+    <string name="home_monitor_hero_title">از موزیکت لذت ببر</string>
+    <string name="home_monitor_hero_subtitle">هرجا، هر وقت</string>
+    <string name="home_monitor_play_now">الان پخش کن</string>
+    <string name="home_open_full_player">باز کردن پخش‌کننده کامل</string>
     <string name="home_customize_title">شخصی‌سازی خانه</string>
     <string name="home_customize_subtitle">انتخاب کنید کدام بخش‌ها در خانه نمایش داده شوند و به چه ترتیبی.</string>
     <string name="home_customize_reset">بازنشانی به پیش‌فرض</string>

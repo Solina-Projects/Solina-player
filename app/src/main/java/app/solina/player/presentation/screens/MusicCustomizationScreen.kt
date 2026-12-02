@@ -189,7 +189,8 @@ fun MusicCustomizationScreen(
                         ChoiceChips(
                             options = listOf(
                                 SeekBarStyleNames.WAVY to stringResource(R.string.appearance_seek_bar_wavy),
-                                SeekBarStyleNames.CLASSIC to stringResource(R.string.appearance_seek_bar_classic)
+                                SeekBarStyleNames.CLASSIC to stringResource(R.string.appearance_seek_bar_classic),
+                                SeekBarStyleNames.MOUNTAIN to stringResource(R.string.appearance_seek_bar_mountain)
                             ),
                             selected = appearance.seekBarStyle,
                             onSelect = { appearanceViewModel.setSeekBarStyle(it) },
