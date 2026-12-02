@@ -896,13 +896,10 @@ class MainActivity : ComponentActivity() {
             rootView.rootView?.isHapticFeedbackEnabled = hapticsEnabled
         }
 
-        val horizontalPadding = if (navBarStyle == NavBarStyle.DEFAULT) {
-            if (systemNavBarInset > 30.dp) 14.dp else systemNavBarInset
-        } else {
-            0.dp
-        }
+        // Solina Home refresh: use an edge-to-edge bottom dock instead of a floating pill.
+        val horizontalPadding = 0.dp
         val animatedBottomBarPadding by animateDpAsState(
-            targetValue = if (navBarStyle == NavBarStyle.FULL_WIDTH) 0.dp else systemNavBarInset,
+            targetValue = 0.dp,
             animationSpec = tween(400),
             label = "BottomBarPadding"
         )
@@ -1092,7 +1089,7 @@ class MainActivity : ComponentActivity() {
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = null)
                         val showPlayerContentArea = currentSongId != null
-                        val navBarElevation = 3.dp
+                        val navBarElevation = 0.dp
 
                         val animatedNavBarCornerRadius = animateDpAsState(
                             targetValue = navBarCornerRadius.dp,
@@ -1164,7 +1161,11 @@ class MainActivity : ComponentActivity() {
                                             NavBarStyle.FULL_WIDTH -> 0.dp
                                             else -> animatedNavBarCornerRadius.value
                                         }
-                                        shape = navBarShapeCache.get(this, topDp.toPx(), bottomDp.toPx(), useSmoothCorners)
+                                        shape = if (navBarStyle == NavBarStyle.DEFAULT) {
+                                            RoundedCornerShape(0.dp)
+                                        } else {
+                                            navBarShapeCache.get(this, topDp.toPx(), bottomDp.toPx(), useSmoothCorners)
+                                        }
                                         clip = true
                                         shadowElevation = navBarElevationPx
                                     },
