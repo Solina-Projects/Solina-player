@@ -9,23 +9,35 @@ import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-class MainNavItemsTest {
+class GlobalNavItemsTest {
 
     @Test
-    fun `navigation shows home search and library in order`() {
+    fun `navigation shows home video music search and settings in order`() {
         assertEquals(
-            listOf(Screen.Home, Screen.Search, Screen.Library),
-            MainNavItems.map { it.screen },
+            listOf(
+                Screen.Home,
+                Screen.VideoFolders,
+                Screen.Library,
+                Screen.Search,
+                Screen.Settings
+            ),
+            GlobalNavItems.map { it.screen },
         )
         assertEquals(
-            listOf(R.string.tab_home, R.string.search, R.string.tab_library),
-            MainNavItems.map { it.labelResId },
+            listOf(
+                R.string.tab_home,
+                R.string.tab_video,
+                R.string.tab_library,
+                R.string.search,
+                R.string.tab_settings
+            ),
+            GlobalNavItems.map { it.labelResId },
         )
     }
 
     @Test
     fun `every navigation label is translated in every locale`() {
-        assertTranslatedEverywhere(MainNavItems.map { nameOf(it.labelResId) })
+        assertTranslatedEverywhere(GlobalNavItems.map { nameOf(it.labelResId) })
     }
 
     @Test
@@ -33,7 +45,7 @@ class MainNavItemsTest {
         val english = stringsIn("values")
         val chinese = stringsIn("values-zh-rCN")
 
-        MainNavItems.forEach { item ->
+        GlobalNavItems.forEach { item ->
             val name = nameOf(item.labelResId)
             val label = chinese[name]
             assertTrue(!label.isNullOrEmpty(), "values-zh-rCN has no text for $name")

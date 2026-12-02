@@ -93,7 +93,10 @@ class HomeCustomizationRepository @Inject constructor(
         /** Default order, top to bottom, everything visible. */
         val DEFAULT_SECTIONS: List<HomeSectionConfig> = listOf(
             HomeSectionConfig(HomeSectionId.ENTRY_CARDS.name, true, 0),
-            HomeSectionConfig(HomeSectionId.QUICK_SHORTCUTS.name, true, 1),
+            // QUICK_SHORTCUTS was removed 2026-12-02 (round 2: the four
+            // quick tiles are gone, the sections live in the global nav
+            // bar). The value stays in the enum so a stored section id can
+            // never fail to parse; it is no longer in the defaults.
             HomeSectionConfig(HomeSectionId.RECENT_MUSIC.name, true, 2),
             HomeSectionConfig(HomeSectionId.RECENT_VIDEOS.name, true, 3),
             HomeSectionConfig(HomeSectionId.YOUR_MIX.name, true, 4),

@@ -59,7 +59,6 @@ import app.solina.player.presentation.screens.VideoLibraryScreen
 import app.solina.player.presentation.screens.VideoPlayerScreen
 import app.solina.player.presentation.screens.VideoFolderDetailScreen
 import app.solina.player.presentation.screens.VideoFoldersScreen
-import app.solina.player.presentation.screens.VideoSearchScreen
 import app.solina.player.presentation.screens.NavBarCornerRadiusScreen
 import app.solina.player.presentation.screens.PaletteStyleSettingsScreen
 import app.solina.player.presentation.screens.PlaylistDetailScreen
@@ -793,17 +792,6 @@ fun AppNavigation(
                         videoQueue = videoQueue,
                         startPositionMs = startMs
                     )
-                }
-            }
-            composable(
-                Screen.VideoSearch.route,
-                enterTransition = { enterTransition() },
-                exitTransition = { exitTransition() },
-                popEnterTransition = { popEnterTransition() },
-                popExitTransition = { popExitTransition() },
-            ) {
-                ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    VideoSearchScreen(navController = navController)
                 }
             }
             composable(

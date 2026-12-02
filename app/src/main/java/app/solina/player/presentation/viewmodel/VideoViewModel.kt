@@ -107,16 +107,6 @@ class VideoViewModel @Inject constructor(
         userPreferencesRepository.miniPlayerSwipeToSkipFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    val isVideoSearchGridView: StateFlow<Boolean> =
-        userPreferencesRepository.isVideoSearchGridViewFlow
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
-
-    fun toggleVideoSearchViewMode() {
-        viewModelScope.launch {
-            userPreferencesRepository.setVideoSearchGridView(!isVideoSearchGridView.value)
-        }
-    }
-
     val isVideoFoldersGridView: StateFlow<Boolean> =
         userPreferencesRepository.isVideoFoldersGridViewFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
@@ -164,6 +154,11 @@ class VideoViewModel @Inject constructor(
     val videoResumeTitle: StateFlow<String?> =
         userPreferencesRepository.videoResumeTitleFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** When the video resume above was last saved — the monitor's tie-breaker vs a paused song. */
+    val videoResumeAtMs: StateFlow<Long> =
+        userPreferencesRepository.videoResumeAtMsFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
     fun clearVideoResume() {
         viewModelScope.launch { userPreferencesRepository.clearVideoResume() }

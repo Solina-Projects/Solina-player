@@ -76,6 +76,8 @@
     <string name="setup_compact_mode">紧凑模式</string>
     <string name="setup_library_layout_footer">后续可在 设置＞外观＞库导航 中修改。</string>
     <string name="tab_library">音乐库</string>
+    <string name="tab_video">视频</string>
+    <string name="tab_settings">设置</string>
     <string name="tab_songs">歌曲</string>
     <string name="tab_albums">专辑</string>
     <string name="tab_artists">艺术家</string>

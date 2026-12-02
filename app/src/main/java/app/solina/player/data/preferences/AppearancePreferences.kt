@@ -325,8 +325,8 @@ data class ListRowsAppearance(
 val FLOATING_MUSIC_BAR_DEFAULT_CORNERS = CornerRadii(
     topStartDp = 32,
     topEndDp = 32,
-    bottomStartDp = 10,
-    bottomEndDp = 10,
+    bottomStartDp = 8,
+    bottomEndDp = 8,
     linked = false
 )
 

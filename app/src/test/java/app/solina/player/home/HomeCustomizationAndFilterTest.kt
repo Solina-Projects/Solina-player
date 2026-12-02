@@ -86,8 +86,8 @@ class HomeCustomizationAndFilterTest {
     }
 
     @Test
-    fun `default sections include QUICK_SHORTCUTS and layout prefs clamp safely`() {
-        assertTrue(HomeCustomizationRepository.DEFAULT_SECTIONS.any { it.id == HomeSectionId.QUICK_SHORTCUTS.name })
+    fun `default sections no longer include QUICK_SHORTCUTS and layout prefs clamp safely`() {
+        assertTrue(HomeCustomizationRepository.DEFAULT_SECTIONS.none { it.id == HomeSectionId.QUICK_SHORTCUTS.name })
         val clamped = HomeLayoutPreferences(recentCardsLimit = 999, sectionSpacingDp = 2)
         assertEquals(20, clamped.effectiveRecentLimit)
         assertEquals(12, clamped.effectiveSectionSpacingDp)

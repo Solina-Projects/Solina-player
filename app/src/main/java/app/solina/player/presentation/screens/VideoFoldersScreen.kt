@@ -55,7 +55,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -149,8 +148,6 @@ fun VideoFoldersScreen(
         .getOrElse { FolderSort.TITLE }
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    var searchActive by rememberSaveable { mutableStateOf(false) }
-    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     val folders = remember(videos, folderSort, sortAscending) {
         val grouped = groupVideosByFolder(videos)
@@ -200,24 +197,12 @@ fun VideoFoldersScreen(
         if (sortAscending) sorted else sorted.reversed()
     }
 
-    val query = searchQuery.trim()
-    val shownFolders = remember(folders, query) {
-        if (query.isBlank()) folders
-        else folders.filter { it.name.contains(query, ignoreCase = true) }
-    }
-    val shownVideos = remember(flatVideos, query) {
-        if (query.isBlank()) flatVideos
-        else flatVideos.filter { it.displayTitle.contains(query, ignoreCase = true) }
-    }
-
-    // Filter fix (Home-entry + Player, 2026-11-16): "Play all" and the
-    // "All videos" card used to play the FULL unfiltered list even while a
-    // search was active, so the filter looked broken. They now play exactly
-    // what is shown on screen: the filtered videos in Files mode, the
-    // videos of the filtered folders in the folder modes.
-    val playAllVideos = remember(viewMode, shownVideos, shownFolders) {
-        if (viewMode == FolderViewMode.FILES) shownVideos
-        else shownFolders.flatMap { it.videos }
+    // Home monitor round 2 (2026-12-02): the separate in-section search is
+    // gone — search lives in the unified Search screen now. "Play all"
+    // plays exactly what is shown on screen.
+    val playAllVideos = remember(viewMode, flatVideos, folders) {
+        if (viewMode == FolderViewMode.FILES) flatVideos
+        else folders.flatMap { it.videos }
     }
 
     if (showFavouritesDialog) {
@@ -289,8 +274,7 @@ fun VideoFoldersScreen(
                 },
                 actions = {
                     IconButton(onClick = {
-                        searchActive = !searchActive
-                        if (!searchActive) searchQuery = ""
+                        navController.navigateSafely(Screen.Search.route)
                     }) {
                         Icon(
                             imageVector = Icons.Rounded.Search,
@@ -333,32 +317,6 @@ fun VideoFoldersScreen(
                 .padding(padding)
                 .padding(horizontal = 16.dp)
         ) {
-            if (searchActive) {
-                OutlinedTextField(
-                    value = searchQuery,
-                    onValueChange = { searchQuery = it },
-                    placeholder = {
-                        Text(
-                            text = stringResource(
-                                if (viewMode == FolderViewMode.FILES) {
-                                    R.string.video_folders_search_videos_hint
-                                } else {
-                                    R.string.video_folders_search_hint
-                                }
-                            )
-                        )
-                    },
-                    leadingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = null
-                        )
-                    },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
-            }
             // Folder settings: sort order + show full paths.
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -425,9 +383,9 @@ fun VideoFoldersScreen(
                     selectedCount = selectedUris.size,
                     onSelectAll = {
                         val uris = if (viewMode == FolderViewMode.FILES) {
-                            shownVideos.map { it.contentUriString }
+                            flatVideos.map { it.contentUriString }
                         } else {
-                            shownFolders.flatMap { it.videos }
+                            folders.flatMap { it.videos }
                                 .map { it.contentUriString }
                         }
                         videoViewModel.selectAllVideos(uris)
@@ -460,7 +418,7 @@ fun VideoFoldersScreen(
                 }
             } else if (viewMode == FolderViewMode.FILES) {
                 VideoFilesList(
-                    videos = shownVideos,
+                    videos = flatVideos,
                     progressMap = progressMap,
                     isGrid = isGrid,
                     navController = navController,
@@ -476,7 +434,7 @@ fun VideoFoldersScreen(
                 )
             } else {
                 VideoFolderList(
-                    folders = shownFolders,
+                    folders = folders,
                     isGrid = isGrid,
                     showPaths = showPaths,
                     showAllVideosCard = viewMode == FolderViewMode.ALL_FOLDERS &&

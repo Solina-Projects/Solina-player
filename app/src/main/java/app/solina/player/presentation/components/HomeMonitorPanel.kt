@@ -16,15 +16,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -44,7 +40,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -63,19 +58,23 @@ import app.solina.player.presentation.viewmodel.VideoViewModel
 import app.solina.player.ui.theme.RoundedSans
 import app.solina.player.utils.formatDuration
 
-/** Height of the Home monitor panel: 30% of the screen height, like the reference banner. */
-private const val MONITOR_HEIGHT_FRACTION = 0.30f
+/** Height of the Home monitor panel: 21% of the screen height (30% less than the first version). */
+private const val MONITOR_HEIGHT_FRACTION = 0.21f
 
 private enum class MonitorMode { HERO, MUSIC, VIDEO }
 
 /**
  * Home monitor panel (Home redesign, 2026-12-02): a full-width panel at the
- * very top of Home, the same size as the hero banner in the reference
- * mockup (~30% of the screen height).
+ * very top of Home, ~21% of the screen height (30% less than the first
+ * version, 2026-12-02 round 2).
  *
  * What it shows, in priority order:
- * - the video that is playing (or paused) in the app video holder,
- * - the music that is playing (or paused) in the app music player,
+ * - the video that is playing in the app video holder,
+ * - the music that is playing in the app music player,
+ * - otherwise the most recently played of a paused song / paused video
+ *   (by saved timestamp), so a stop or an app restart comes back to the
+ *   previous state, resumable — the paused song falls back to the
+ *   persisted last-played song when the player has no current song,
  * - otherwise the hero banner: "Enjoy Your Music" + Play Now (shuffle all),
  *   with the last added music as the featured item on first launch.
  *
@@ -99,6 +98,15 @@ fun HomeMonitorPanel(
     onOpenFullVideoPlayer: () -> Unit,
     onVideoPlay: (VideoItem) -> Unit,
     onVideoStep: (Int) -> Unit,
+    // Round 2 (2026-12-02): the persisted last-played song, for the
+    // resume state when the player has no current song.
+    lastPlayedSong: Song?,
+    lastPlayedPositionMs: Long,
+    musicResumeAtMs: Long,
+    videoResumeAtMs: Long,
+    videoResumePositionMs: Long,
+    onResumeLastPlayedSong: (Song, Long) -> Unit,
+    onStepLastPlayedSong: (Song, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
@@ -115,10 +123,17 @@ fun HomeMonitorPanel(
     val holderCurrentVideo by holder.currentVideo.collectAsStateWithLifecycle()
 
     val activeVideo = inlineVideo ?: holderCurrentVideo ?: resumeVideo
+    // Round 2: the live song, or the persisted last-played one when the
+    // player has nothing (stopped / restarted) — its position is the
+    // saved one, not the live playback position.
+    val monitorSong = currentSong ?: lastPlayedSong
+    val monitorPositionMs = if (currentSong != null) musicPositionMs else lastPlayedPositionMs
     val mode = when {
         inlineIsPlaying -> MonitorMode.VIDEO
         isMusicPlaying -> MonitorMode.MUSIC
-        currentSong != null -> MonitorMode.MUSIC
+        monitorSong != null && activeVideo != null ->
+            if (musicResumeAtMs >= videoResumeAtMs) MonitorMode.MUSIC else MonitorMode.VIDEO
+        monitorSong != null -> MonitorMode.MUSIC
         activeVideo != null -> MonitorMode.VIDEO
         else -> MonitorMode.HERO
     }
@@ -141,14 +156,38 @@ fun HomeMonitorPanel(
             )
 
             MonitorMode.MUSIC -> MonitorMusicContent(
-                song = currentSong!!,
+                song = monitorSong!!,
                 isPlaying = isMusicPlaying,
-                positionMs = musicPositionMs,
-                durationMs = musicDurationMs,
-                onPlayPause = { playerViewModel.playPause() },
-                onPrevious = { playerViewModel.previousSong() },
-                onNext = { playerViewModel.nextSong() },
-                onSeek = { playerViewModel.seekTo(it) },
+                positionMs = monitorPositionMs,
+                durationMs = if (currentSong != null) musicDurationMs else monitorSong.duration,
+                onPlayPause = {
+                    if (currentSong != null) {
+                        playerViewModel.playPause()
+                    } else {
+                        onResumeLastPlayedSong(monitorSong, monitorPositionMs)
+                    }
+                },
+                onPrevious = {
+                    if (currentSong != null) {
+                        playerViewModel.previousSong()
+                    } else {
+                        onStepLastPlayedSong(monitorSong, -1)
+                    }
+                },
+                onNext = {
+                    if (currentSong != null) {
+                        playerViewModel.nextSong()
+                    } else {
+                        onStepLastPlayedSong(monitorSong, 1)
+                    }
+                },
+                onSeek = { position ->
+                    if (currentSong != null) {
+                        playerViewModel.seekTo(position)
+                    } else {
+                        onResumeLastPlayedSong(monitorSong, position)
+                    }
+                },
                 onOpenFullPlayer = onOpenFullMusicPlayer
             )
 
@@ -156,7 +195,8 @@ fun HomeMonitorPanel(
                 video = activeVideo!!,
                 player = inlinePlayer,
                 isPlaying = inlineIsPlaying,
-                positionMs = inlinePositionMs,
+                // No live player (resume state): show the saved position.
+                positionMs = if (inlinePlayer != null) inlinePositionMs else videoResumePositionMs,
                 durationMs = inlineDurationMs,
                 onPlayPause = {
                     if (inlinePlayer == null) onVideoPlay(activeVideo) else holder.togglePlayPause()
@@ -587,100 +627,6 @@ private fun MonitorSeekBar(
                 text = formatDuration(durationMs),
                 style = MaterialTheme.typography.labelSmall,
                 color = contentColor.copy(alpha = 0.85f)
-            )
-        }
-    }
-}
-
-/**
- * Four quick tiles (Music / Videos / Favorites / Recent) linking to existing
- * sections — the screenshot's tile row, in the current light theme.
- */
-@Composable
-fun HomeQuickTiles(
-    onMusicClick: () -> Unit,
-    onVideosClick: () -> Unit,
-    onFavoritesClick: () -> Unit,
-    onRecentClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        HomeQuickTile(
-            labelRes = R.string.home_music_card_title,
-            icon = Icons.Rounded.MusicNote,
-            tint = MaterialTheme.colorScheme.primary,
-            onClick = onMusicClick,
-            modifier = Modifier.weight(1f)
-        )
-        HomeQuickTile(
-            labelRes = R.string.home_video_card_title,
-            icon = Icons.Rounded.VideoLibrary,
-            tint = MaterialTheme.colorScheme.tertiary,
-            onClick = onVideosClick,
-            modifier = Modifier.weight(1f)
-        )
-        HomeQuickTile(
-            labelRes = R.string.library_tab_liked,
-            icon = Icons.Rounded.Favorite,
-            tint = MaterialTheme.colorScheme.error,
-            onClick = onFavoritesClick,
-            modifier = Modifier.weight(1f)
-        )
-        HomeQuickTile(
-            labelRes = R.string.home_shortcut_recent,
-            icon = Icons.Rounded.History,
-            tint = MaterialTheme.colorScheme.secondary,
-            onClick = onRecentClick,
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-private fun HomeQuickTile(
-    labelRes: Int,
-    icon: ImageVector,
-    tint: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = modifier.height(76.dp)
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(tint.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(22.dp)
-                )
-            }
-            Text(
-                text = stringResource(labelRes),
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
             )
         }
     }

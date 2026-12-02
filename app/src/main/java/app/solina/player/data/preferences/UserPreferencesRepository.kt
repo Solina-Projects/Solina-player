@@ -261,10 +261,6 @@ constructor(
 
         val IS_GENRE_GRID_VIEW = booleanPreferencesKey("is_genre_grid_view")
 
-        // Search feedback (2026-11-16): the Video Search browse grid has its
-        // own persisted grid/list mode, mirroring the genre grid above.
-        val IS_VIDEO_SEARCH_GRID_VIEW = booleanPreferencesKey("is_video_search_grid_view")
-
         // Video Folders + Player feedback (2026-11-16): the Folders settings
         // dialog (view mode / layout / sort, mirroring the reference app's
         // View Mode / Layout / Sort dialog) and the video player's extra
@@ -276,6 +272,16 @@ constructor(
         val VIDEO_RESUME_URI = stringPreferencesKey("video_resume_uri")
         val VIDEO_RESUME_POSITION_MS = longPreferencesKey("video_resume_position_ms")
         val VIDEO_RESUME_TITLE = stringPreferencesKey("video_resume_title")
+        // Home monitor round 2 (2026-12-02): when the last video was
+        // played, so the monitor can tell which of a paused song / paused
+        // video was played most recently.
+        val VIDEO_RESUME_AT_MS = longPreferencesKey("video_resume_at_ms")
+        // Home monitor round 2 (2026-12-02): the last-played song, so the
+        // monitor can show it and resume it after a stop or an app
+        // restart — even when the music service has no current song.
+        val MUSIC_RESUME_SONG_ID = stringPreferencesKey("music_resume_song_id")
+        val MUSIC_RESUME_POSITION_MS = longPreferencesKey("music_resume_position_ms")
+        val MUSIC_RESUME_AT_MS = longPreferencesKey("music_resume_at_ms")
         val VIDEO_BACKGROUND_PLAYBACK = booleanPreferencesKey("video_background_playback")
         val VIDEO_NIGHT_LIGHT = booleanPreferencesKey("video_night_light")
         val VIDEO_BRIGHTNESS = intPreferencesKey("video_brightness")
@@ -900,17 +906,6 @@ constructor(
         }
     }
 
-    val isVideoSearchGridViewFlow: Flow<Boolean> =
-        dataStore.data.map { preferences ->
-            preferences[PreferencesKeys.IS_VIDEO_SEARCH_GRID_VIEW] ?: true
-        }.distinctUntilChanged()
-
-    suspend fun setVideoSearchGridView(isGrid: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.IS_VIDEO_SEARCH_GRID_VIEW] = isGrid
-        }
-    }
-
     // ---- Video Folders + Player (2026-11-16) ----
 
     val isVideoFoldersGridViewFlow: Flow<Boolean> =
@@ -971,11 +966,18 @@ constructor(
     val videoResumeTitleFlow: Flow<String?> =
         dataStore.data.map { preferences -> preferences[PreferencesKeys.VIDEO_RESUME_TITLE] }.distinctUntilChanged()
 
+    /** When the video resume above was last saved (epoch ms, 0 = never). */
+    val videoResumeAtMsFlow: Flow<Long> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.VIDEO_RESUME_AT_MS] ?: 0L
+        }.distinctUntilChanged()
+
     suspend fun saveVideoResume(uri: String, positionMs: Long, title: String) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.VIDEO_RESUME_URI] = uri
             preferences[PreferencesKeys.VIDEO_RESUME_POSITION_MS] = positionMs
             preferences[PreferencesKeys.VIDEO_RESUME_TITLE] = title
+            preferences[PreferencesKeys.VIDEO_RESUME_AT_MS] = System.currentTimeMillis()
         }
     }
 
@@ -984,6 +986,39 @@ constructor(
             preferences.remove(PreferencesKeys.VIDEO_RESUME_URI)
             preferences.remove(PreferencesKeys.VIDEO_RESUME_POSITION_MS)
             preferences.remove(PreferencesKeys.VIDEO_RESUME_TITLE)
+            preferences.remove(PreferencesKeys.VIDEO_RESUME_AT_MS)
+        }
+    }
+
+    /** Last-played song id, for the Home monitor's resume state. */
+    val musicResumeSongIdFlow: Flow<String?> =
+        dataStore.data.map { preferences -> preferences[PreferencesKeys.MUSIC_RESUME_SONG_ID] }.distinctUntilChanged()
+
+    /** Position (ms) the last-played song was left at. */
+    val musicResumePositionMsFlow: Flow<Long> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.MUSIC_RESUME_POSITION_MS] ?: 0L
+        }.distinctUntilChanged()
+
+    /** When the music resume above was last saved (epoch ms, 0 = never). */
+    val musicResumeAtMsFlow: Flow<Long> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.MUSIC_RESUME_AT_MS] ?: 0L
+        }.distinctUntilChanged()
+
+    suspend fun saveMusicResume(songId: String, positionMs: Long) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.MUSIC_RESUME_SONG_ID] = songId
+            preferences[PreferencesKeys.MUSIC_RESUME_POSITION_MS] = positionMs.coerceAtLeast(0L)
+            preferences[PreferencesKeys.MUSIC_RESUME_AT_MS] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun clearMusicResume() {
+        dataStore.edit { preferences ->
+            preferences.remove(PreferencesKeys.MUSIC_RESUME_SONG_ID)
+            preferences.remove(PreferencesKeys.MUSIC_RESUME_POSITION_MS)
+            preferences.remove(PreferencesKeys.MUSIC_RESUME_AT_MS)
         }
     }
 

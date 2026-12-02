@@ -196,22 +196,19 @@ data class BottomNavItem(
     val screen: Screen
 )
 
-/** Top-level destinations shared by the bottom navigation bar and the navigation rail. */
-internal val MainNavItems: ImmutableList<BottomNavItem> = persistentListOf(
-    BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
-    BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search),
-    BottomNavItem(R.string.tab_library, R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library)
-)
-
 /**
- * Bottom bar for the video section (feedback, 2026-11-16): Home, video
- * Search and Folders. The music Library tab is replaced by Folders here —
- * video folders live in their own screen, not the music library.
+ * Home monitor round 2 (2026-12-02): ONE global floating bar for every
+ * page — Home, Video, Music, Search, Settings — replacing the old
+ * per-section bars (music: Home / Search / Library; video: Home / Search
+ * / Folders). Video lands on Folders (the video section's home: folders
+ * + All videos).
  */
-internal val VideoNavItems: ImmutableList<BottomNavItem> = persistentListOf(
+internal val GlobalNavItems: ImmutableList<BottomNavItem> = persistentListOf(
     BottomNavItem(R.string.tab_home, R.drawable.rounded_home_24, R.drawable.home_24_rounded_filled, Screen.Home),
-    BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.VideoSearch),
-    BottomNavItem(R.string.library_tab_folders, R.drawable.rounded_folder_24, R.drawable.rounded_folder_open_24, Screen.VideoFolders)
+    BottomNavItem(R.string.tab_video, R.drawable.alt_video, R.drawable.alt_video, Screen.VideoFolders),
+    BottomNavItem(R.string.tab_library, R.drawable.rounded_library_music_24, R.drawable.round_library_music_24, Screen.Library),
+    BottomNavItem(R.string.search, R.drawable.rounded_search_24, R.drawable.rounded_search_24, Screen.Search),
+    BottomNavItem(R.string.tab_settings, R.drawable.rounded_settings_24, R.drawable.rounded_settings_24, Screen.Settings)
 )
 
 private data class DismissUndoBarSlice(
@@ -841,55 +838,16 @@ class MainActivity : ComponentActivity() {
         val useNavigationRail =
             windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
 
+        // Home monitor round 2 (2026-12-02): the global floating bar shows
+        // on EVERY page — Home, Video, Music, Search, Settings and their
+        // sub-screens. Only true full-screen destinations hide it: the
+        // video player (it must never cover the player controls), the
+        // Recap story, and the nav-bar corner-radius preview screen.
         val routesWithHiddenNavigationBar = remember {
             setOf(
-                // Home feedback (2026-11-16): the floating bottom bar must not
-                // show on Home — only once inside the Music (Library) or Video
-                // (VideoLibrary / VideoPlayer) sections. Customise Home is
-                // reached from Home, so it hides it too.
-                // Search feedback (2026-11-16): Screen.Search is NOT hidden
-                // any more — the floating bar stays active on the Music
-                // Search screen (Home / Search / Library, Search selected).
-                // The video Search screen shows the video bar instead.
-                // Folders + Player feedback (2026-11-16): the floating bar
-                // must be HIDDEN while a video is playing, so it never
-                // covers the player controls.
                 Screen.VideoPlayer.route,
-                Screen.Home.route,
-                Screen.HomeCustomization.route,
-                Screen.MusicCustomization.route,
-                Screen.VideoCustomization.route,
-                Screen.AppearanceCustomization.route,
-                Screen.Settings.route,
-                Screen.Accounts.route,
-                Screen.PlaylistDetail.route,
-                Screen.DailyMixScreen.route,
-                Screen.RecentlyPlayed.route,
-                Screen.GenreDetail.route,
-                Screen.AlbumDetail.route,
-                Screen.ArtistDetail.route,
-                Screen.DJSpace.route,
-                Screen.NavBarCrRad.route,
-                Screen.About.route,
-                Screen.Licenses.route,
-                Screen.Stats.route,
                 Screen.Recap.route,
-                Screen.EditTransition.route,
-                Screen.Experimental.route,
-                Screen.LyricsSettings.route,
-                Screen.ArtistSettings.route,
-                Screen.Equalizer.route,
-                Screen.SettingsCategory.route,
-                Screen.DelimiterConfig.route,
-                Screen.PaletteStyle.route,
-                Screen.RecentlyPlayed.route,
-                Screen.DeviceCapabilities.route,
-                Screen.EasterEgg.route,
-                Screen.WordDelimiterConfig.route,
-                Screen.ExcludedDirectories.route,
-                Screen.AudioBookmarks.route,
-                Screen.AudioBookmarkFolder.route,
-                Screen.Updates.route
+                Screen.NavBarCrRad.route
             )
         }
         val shouldHideNavigationBar by remember(currentRoute, isSearchBarActive) {
@@ -912,21 +870,9 @@ class MainActivity : ComponentActivity() {
 
         val navBarStyle by playerViewModel.navBarStyle.collectAsStateWithLifecycle()
 
-        // Bottom-bar feedback (2026-11-16): the video section (library,
-        // player, video search, folders) shows Home / Search / Folders;
-        // everywhere else the music bar (Home / Search / Library) is used.
-        // Route patterns carry "{...}" placeholders, so prefix-match them.
-        val isVideoSection by remember(currentRoute) {
-            derivedStateOf {
-                val route = currentRoute.orEmpty()
-                route == Screen.VideoLibrary.route ||
-                    route == Screen.VideoSearch.route ||
-                    route == Screen.VideoFolders.route ||
-                    route.startsWith("video_player") ||
-                    route.startsWith("video_folder")
-            }
-        }
-        val bottomNavItems = if (isVideoSection) VideoNavItems else MainNavItems
+        // Home monitor round 2 (2026-12-02): one global bar for every page —
+        // no per-section bars any more.
+        val bottomNavItems = GlobalNavItems
         val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
         val navBarCornerRadiusRaw by playerViewModel.navBarCornerRadius.collectAsStateWithLifecycle()
         val navBarCornerRadius = sanitizeNavBarCornerRadius(navBarCornerRadiusRaw)
@@ -1253,37 +1199,54 @@ class MainActivity : ComponentActivity() {
                                 .map { it.currentSong?.id != null }
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = false)
-                        // The recap story is full screen; its own Play button closes it so the
-                        // player shows up again.
-                        // Home + mini-player feedback (2026-11-16): the floating music
-                        // mini player must NOT show on Home, and must NOT show on any
-                        // video screen (library / folders / search / folder detail /
-                        // player) — Home gets fixed in-flow playback bars instead,
-                        // and the Video section has its own video mini bar. It
-                        // stays visible in the Music section (Library / Search).
-                        // Video routes carry "{...}" placeholders, so prefix-match
-                        // them like routesWithHiddenNavigationBar does.
+                        // Home monitor round 2 (2026-12-02): ONE now-playing
+                        // bar in every section except Home — music takes the
+                        // animated-EQ mini-player shape, video the small
+                        // square video bar. Only one shows at a time:
+                        // video playing > music playing > video paused
+                        // (resume) > music paused. The full video player,
+                        // the Recap story and the nav-bar radius screen
+                        // hide both bars.
                         val routesWithHiddenMiniPlayer = remember {
                             setOf(
                                 Screen.NavBarCrRad.route,
                                 Screen.Recap.route,
-                                Screen.Home.route,
-                                Screen.VideoLibrary.route,
-                                Screen.VideoSearch.route,
-                                Screen.VideoFolders.route
+                                Screen.Home.route
                             )
                         }
                         val shouldHideMiniPlayer by remember(currentRoute) {
                             derivedStateOf {
                                 val route = currentRoute.orEmpty()
                                 route in routesWithHiddenMiniPlayer ||
-                                    route.startsWith("video_player") ||
-                                    route.startsWith("video_folder")
+                                    route.startsWith("video_player")
                             }
                         }
+                        val videoResumeUri by userPreferencesRepository.videoResumeUriFlow
+                            .collectAsStateWithLifecycle(initialValue = null)
+                        val isMusicPlaying by remember(playerViewModel) {
+                            playerViewModel.stablePlayerState
+                                .map { it.isPlaying }
+                                .distinctUntilChanged()
+                        }.collectAsStateWithLifecycle(initialValue = false)
+                        val videoHasContent = currentVideoItem != null || videoResumeUri != null
+                        val showVideoNowPlaying = when {
+                            !videoHasContent -> false
+                            isVideoPlaying -> true
+                            isMusicPlaying -> false
+                            else -> true
+                        }
+                        val showMusicNowPlaying = when {
+                            !showPlayerContentInitially -> false
+                            isVideoPlaying -> false
+                            isMusicPlaying -> true
+                            videoHasContent -> false
+                            else -> true
+                        }
+                        val hideMusicMiniPlayer = shouldHideMiniPlayer || !showMusicNowPlaying
+                        val musicMiniPlayerVisible = showPlayerContentInitially && !hideMusicMiniPlayer
 
                         val miniPlayerH = with(density) { MiniPlayerHeight.toPx() }
-                        val totalSheetHeightWhenContentCollapsedPx = if (showPlayerContentInitially && !shouldHideMiniPlayer) miniPlayerH else 0f
+                        val totalSheetHeightWhenContentCollapsedPx = if (musicMiniPlayerVisible) miniPlayerH else 0f
 
                         val bottomMargin = miniPlayerBottomMargin
 
@@ -1376,7 +1339,7 @@ class MainActivity : ComponentActivity() {
                             collapsedStateHorizontalPadding = miniPlayerPaddingStart,
                             collapsedStateHorizontalPaddingStart = miniPlayerPaddingStart,
                             collapsedStateHorizontalPaddingEnd = miniPlayerPaddingEnd,
-                            hideMiniPlayer = shouldHideMiniPlayer,
+                            hideMiniPlayer = hideMusicMiniPlayer,
                             containerHeight = containerHeight,
                             containerWidth = containerWidth,
                             navController = navController,
@@ -1384,33 +1347,23 @@ class MainActivity : ComponentActivity() {
                             miniPlayerSchemeOverride = miniPlayerSchemeOverride
                         )
 
-                        // Video mini-player bar (2026-11-16): a bar above
-                        // the floating nav bar shows the last-played video,
-                        // like the music now-playing bar. It stacks above
-                        // the music mini-player when that is visible.
-                        // Home monitor redesign (2026-12-02): the bar now
-                        // follows the video everywhere EXCEPT Home (the
-                        // monitor panel shows it there) and the full player
-                        // itself — so a video started from Home keeps
-                        // playing with its bar visible when the user
-                        // navigates to another section. Recap / NavBarCrRad
-                        // stay excluded like before. The bar hides itself
-                        // when no video was ever played, so this only places
-                        // it.
-                        if (currentRoute != Screen.Home.route &&
-                            currentRoute?.startsWith("video_player") != true &&
-                            currentRoute != Screen.Recap.route &&
-                            currentRoute != Screen.NavBarCrRad.route
-                        ) {
+                        // Video now-playing bar (Home monitor round 2): in
+                        // every section except Home (never on the full
+                        // player itself), a bar above the floating nav bar
+                        // shows the playing / last-played video — a small
+                        // square with the video actually playing inside it.
+                        // It is the one now-playing bar while a video is
+                        // active; the music mini player hides meanwhile.
+                        // The bar hides itself when no video was ever
+                        // played, so this only places it.
+                        if (showVideoNowPlaying && !shouldHideMiniPlayer) {
                             VideoMiniPlayerBar(
                                 navController = navController,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
                                     .padding(
                                         bottom = miniPlayerBottomMargin + 8.dp +
-                                            if (showPlayerContentInitially &&
-                                                !shouldHideMiniPlayer
-                                            ) {
+                                            if (musicMiniPlayerVisible) {
                                                 MiniPlayerHeight + 8.dp
                                             } else {
                                                 0.dp
