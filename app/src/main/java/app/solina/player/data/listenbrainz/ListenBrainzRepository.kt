@@ -50,27 +50,27 @@ class ListenBrainzRepository @Inject constructor(
         private const val MAX_QUEUE_SIZE = 3000
     }
 
-    private val prefs: SharedPreferences = createCredentialPrefs()
+    private val prefs: SharedPreferences? = createCredentialPrefs()
 
     /** Serializes queue mutation against disconnect so consent revocation is a clean boundary. */
     private val queueMutex = Mutex()
 
     @Volatile
-    private var cachedToken: String? = prefs.getString(KEY_TOKEN, null)
+    private var cachedToken: String? = prefs?.getString(KEY_TOKEN, null)
 
     private val _accountState = MutableStateFlow(
         ListenBrainzAccountState(
             isConnected = cachedToken != null,
-            userName = prefs.getString(KEY_USER_NAME, null),
-            needsReauth = prefs.getBoolean(KEY_AUTH_INVALID, false),
-            serverUrl = prefs.getString(KEY_SERVER_URL, null)
+            userName = prefs?.getString(KEY_USER_NAME, null),
+            needsReauth = prefs?.getBoolean(KEY_AUTH_INVALID, false) ?: false,
+            serverUrl = prefs?.getString(KEY_SERVER_URL, null)
         )
     )
     val accountState: StateFlow<ListenBrainzAccountState> = _accountState.asStateFlow()
 
     init {
         endpoint.setCustom(
-            prefs.getString(KEY_SERVER_URL, null)?.let(ListenBrainzEndpoint::parseBaseUrl)
+            prefs?.getString(KEY_SERVER_URL, null)?.let(ListenBrainzEndpoint::parseBaseUrl)
         )
     }
 
@@ -89,17 +89,13 @@ class ListenBrainzRepository @Inject constructor(
         )
     }
 
-    private fun createCredentialPrefs(): SharedPreferences = try {
+    // A transient Keystore failure must neither delete existing credentials
+    // nor downgrade future sign-ins to an unencrypted file.
+    private fun createCredentialPrefs(): SharedPreferences? = try {
         createEncryptedPrefs()
     } catch (e: Exception) {
-        Timber.e(e, "$TAG: EncryptedSharedPreferences unreadable, deleting and recreating")
-        context.deleteSharedPreferences(PREFS_NAME)
-        try {
-            createEncryptedPrefs()
-        } catch (e2: Exception) {
-            Timber.e(e2, "$TAG: Encrypted prefs unavailable, falling back to plain")
-            context.getSharedPreferences("${PREFS_NAME}_plain", Context.MODE_PRIVATE)
-        }
+        Timber.e(e, "$TAG: Secure account storage unavailable")
+        null
     }
 
     fun hasToken(): Boolean = cachedToken != null
@@ -134,6 +130,9 @@ class ListenBrainzRepository @Inject constructor(
      * server (self-hosted ListenBrainz, Maloja, …). Returns the user name on success.
      */
     suspend fun connect(token: String, serverUrl: String? = null): Result<String> {
+        if (prefs == null) return Result.failure(IllegalStateException(
+            context.getString(app.solina.player.R.string.account_storage_unavailable)
+        ))
         val trimmed = token.trim()
         if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("Empty token"))
 
@@ -155,7 +154,7 @@ class ListenBrainzRepository @Inject constructor(
                 // an empty name rather than treating the account as invalid.
                 val userName = body.userName.orEmpty()
                 val storedUrl = customBase?.toString()
-                prefs.edit {
+                prefs?.edit {
                     putString(KEY_TOKEN, trimmed)
                     putString(KEY_USER_NAME, userName)
                     putBoolean(KEY_AUTH_INVALID, false)
@@ -187,8 +186,9 @@ class ListenBrainzRepository @Inject constructor(
 
     /** Clears the account and drops any queued listens — disconnecting revokes consent. */
     suspend fun disconnect() {
+        context.deleteSharedPreferences("${PREFS_NAME}_plain")
         queueMutex.withLock {
-            prefs.edit {
+            prefs?.edit {
                 remove(KEY_TOKEN)
                 remove(KEY_USER_NAME)
                 remove(KEY_AUTH_INVALID)
@@ -277,7 +277,7 @@ class ListenBrainzRepository @Inject constructor(
     }
 
     private fun markAuthInvalid() {
-        prefs.edit { putBoolean(KEY_AUTH_INVALID, true) }
+        prefs?.edit { putBoolean(KEY_AUTH_INVALID, true) }
         _accountState.value = _accountState.value.copy(needsReauth = true)
     }
 

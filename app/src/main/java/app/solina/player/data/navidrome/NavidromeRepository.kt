@@ -88,7 +88,7 @@ class NavidromeRepository @Inject constructor(
         const val LIBRARY_PLAYLIST_ID = "__library__"
     }
 
-    private val prefs: SharedPreferences = createCredentialPrefs()
+    private val prefs: SharedPreferences? = createCredentialPrefs()
 
     private fun createEncryptedPrefs(): SharedPreferences {
         val masterKey = MasterKey.Builder(context)
@@ -103,17 +103,13 @@ class NavidromeRepository @Inject constructor(
         )
     }
 
-    private fun createCredentialPrefs(): SharedPreferences = try {
+    // A transient Keystore failure must neither delete existing credentials
+    // nor downgrade future sign-ins to an unencrypted file.
+    private fun createCredentialPrefs(): SharedPreferences? = try {
         createEncryptedPrefs()
     } catch (e: Exception) {
-        Timber.e(e, "$TAG: EncryptedSharedPreferences unreadable, deleting and recreating")
-        context.deleteSharedPreferences(PREFS_NAME)
-        try {
-            createEncryptedPrefs()
-        } catch (e2: Exception) {
-            Timber.e(e2, "$TAG: Encrypted prefs unavailable, falling back to plain")
-            context.getSharedPreferences("${PREFS_NAME}_plain", Context.MODE_PRIVATE)
-        }
+        Timber.e(e, "$TAG: Secure account storage unavailable")
+        null
     }
 
     private val _isLoggedInFlow = MutableStateFlow(false)
@@ -121,8 +117,8 @@ class NavidromeRepository @Inject constructor(
 
     init {
         api.onAuthMethodChanged = { method ->
-            if (api.getServerUrl() == prefs.getString(KEY_SERVER_URL, null)) {
-                prefs.edit { putString(KEY_AUTH_METHOD, method.name) }
+            if (api.getServerUrl() == prefs?.getString(KEY_SERVER_URL, null)) {
+                prefs?.edit { putString(KEY_AUTH_METHOD, method.name) }
             }
         }
         initFromSavedCredentials()
@@ -132,9 +128,9 @@ class NavidromeRepository @Inject constructor(
      * Initialize API from saved credentials.
      */
     private fun initFromSavedCredentials() {
-        val serverUrl = prefs.getString(KEY_SERVER_URL, null)
-        val username = prefs.getString(KEY_USERNAME, null)
-        val password = prefs.getString(KEY_PASSWORD, null)
+        val serverUrl = prefs?.getString(KEY_SERVER_URL, null)
+        val username = prefs?.getString(KEY_USERNAME, null)
+        val password = prefs?.getString(KEY_PASSWORD, null)
 
         if (!serverUrl.isNullOrBlank() && !username.isNullOrBlank() && !password.isNullOrBlank()) {
             val credentials = NavidromeCredentials(serverUrl, username, password)
@@ -147,7 +143,7 @@ class NavidromeRepository @Inject constructor(
             }
             api.setCredentials(
                 credentials,
-                NavidromeAuthMethod.fromStorageKey(prefs.getString(KEY_AUTH_METHOD, null))
+                NavidromeAuthMethod.fromStorageKey(prefs?.getString(KEY_AUTH_METHOD, null))
             )
             _isLoggedInFlow.value = true
             Timber.d("$TAG: Restored credentials for $username@${credentials.normalizedServerUrl}")
@@ -164,20 +160,20 @@ class NavidromeRepository @Inject constructor(
      * Get the current server URL.
      */
     val serverUrl: String?
-        get() = prefs.getString(KEY_SERVER_URL, null)
+        get() = prefs?.getString(KEY_SERVER_URL, null)
 
     /**
      * Get the current username.
      */
     val username: String?
-        get() = prefs.getString(KEY_USERNAME, null)
+        get() = prefs?.getString(KEY_USERNAME, null)
 
     val selectedMusicFolderIdsFlow: Flow<Set<String>> =
         userPreferencesRepository.navidromeSelectedMusicFolderIdsFlow
 
     var lastFullSyncTime: Long
-        get() = prefs.getLong(KEY_LAST_FULL_SYNC, 0L)
-        set(value) = prefs.edit { putLong(KEY_LAST_FULL_SYNC, value) }
+        get() = prefs?.getLong(KEY_LAST_FULL_SYNC, 0L) ?: 0L
+        set(value) { prefs?.edit { putLong(KEY_LAST_FULL_SYNC, value) } }
 
     /**
      * Login to Navidrome server with credentials.
@@ -188,9 +184,12 @@ class NavidromeRepository @Inject constructor(
      * @return Result with username on success, error on failure
      */
     suspend fun login(serverUrl: String, username: String, password: String): Result<String> {
+        if (prefs == null) return Result.failure(IllegalStateException(
+            context.getString(app.solina.player.R.string.account_storage_unavailable)
+        ))
         return withContext(Dispatchers.IO) {
             try {
-                Timber.d("$TAG: Attempting login to $serverUrl as $username")
+                Timber.d("$TAG: Attempting login")
 
                 val credentials = NavidromeCredentials(serverUrl, username, password)
                 val validationError = credentials.connectionValidationError()
@@ -208,7 +207,7 @@ class NavidromeRepository @Inject constructor(
                     )
                 }
 
-                prefs.edit {
+                prefs?.edit {
                     putString(KEY_SERVER_URL, credentials.normalizedServerUrl)
                         .putString(KEY_USERNAME, username)
                         .putString(KEY_PASSWORD, password)
@@ -216,7 +215,7 @@ class NavidromeRepository @Inject constructor(
                 }
 
                 _isLoggedInFlow.value = true
-                Timber.d("$TAG: Login successful for $username@$serverUrl")
+                Timber.d("$TAG: Login successful")
                 Result.success(username)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -232,9 +231,10 @@ class NavidromeRepository @Inject constructor(
      * Logout and clear all cached data.
      */
     suspend fun logout() {
+        context.deleteSharedPreferences("${PREFS_NAME}_plain")
         Timber.d("$TAG: Logging out")
         api.clearCredentials()
-        prefs.edit { clear() }
+        prefs?.edit { clear() }
 
         val playlistsToDelete = dao.getAllPlaylistsList()
         playlistsToDelete.forEach { playlist ->

@@ -75,7 +75,7 @@ class JellyfinRepository @Inject constructor(
         private const val LIBRARY_PLAYLIST_ID = "__library__"
     }
 
-    private val prefs: SharedPreferences = createCredentialPrefs()
+    private val prefs: SharedPreferences? = createCredentialPrefs()
 
     private fun createEncryptedPrefs(): SharedPreferences {
         val masterKey = MasterKey.Builder(context)
@@ -90,17 +90,13 @@ class JellyfinRepository @Inject constructor(
         )
     }
 
-    private fun createCredentialPrefs(): SharedPreferences = try {
+    // A transient Keystore failure must neither delete existing credentials
+    // nor downgrade future sign-ins to an unencrypted file.
+    private fun createCredentialPrefs(): SharedPreferences? = try {
         createEncryptedPrefs()
     } catch (e: Exception) {
-        Timber.e(e, "$TAG: EncryptedSharedPreferences unreadable, deleting and recreating")
-        context.deleteSharedPreferences(PREFS_NAME)
-        try {
-            createEncryptedPrefs()
-        } catch (e2: Exception) {
-            Timber.e(e2, "$TAG: Encrypted prefs unavailable, falling back to plain")
-            context.getSharedPreferences("${PREFS_NAME}_plain", Context.MODE_PRIVATE)
-        }
+        Timber.e(e, "$TAG: Secure account storage unavailable")
+        null
     }
 
     private val _isLoggedInFlow = MutableStateFlow(false)
@@ -111,10 +107,10 @@ class JellyfinRepository @Inject constructor(
     }
 
     private fun initFromSavedCredentials() {
-        val serverUrl = prefs.getString(KEY_SERVER_URL, null)
-        val username = prefs.getString(KEY_USERNAME, null)
-        val accessToken = prefs.getString(KEY_ACCESS_TOKEN, null)
-        val userId = prefs.getString(KEY_USER_ID, null)
+        val serverUrl = prefs?.getString(KEY_SERVER_URL, null)
+        val username = prefs?.getString(KEY_USERNAME, null)
+        val accessToken = prefs?.getString(KEY_ACCESS_TOKEN, null)
+        val userId = prefs?.getString(KEY_USER_ID, null)
 
         if (!serverUrl.isNullOrBlank() && !username.isNullOrBlank() &&
             !accessToken.isNullOrBlank() && !userId.isNullOrBlank()) {
@@ -136,19 +132,19 @@ class JellyfinRepository @Inject constructor(
         get() = _isLoggedInFlow.value
 
     val serverUrl: String?
-        get() = prefs.getString(KEY_SERVER_URL, null)
+        get() = prefs?.getString(KEY_SERVER_URL, null)
 
     /** When the last complete library and playlist sync finished, or 0 if none has. */
     var lastFullSyncTime: Long
-        get() = prefs.getLong(KEY_LAST_FULL_SYNC, 0L)
-        private set(value) = prefs.edit().putLong(KEY_LAST_FULL_SYNC, value).apply()
+        get() = prefs?.getLong(KEY_LAST_FULL_SYNC, 0L) ?: 0L
+        private set(value) { prefs?.edit()?.putLong(KEY_LAST_FULL_SYNC, value)?.apply() }
 
     val isFullSyncDue: Boolean
         get() = isJellyfinFullSyncDue(lastFullSyncTime, System.currentTimeMillis())
 
     /** Counts writes to the cached Jellyfin songs, so a unified-library rebuild can tell it is due. */
     private val songCacheRevision: Long
-        get() = prefs.getLong(KEY_SONG_CACHE_REVISION, 0L)
+        get() = prefs?.getLong(KEY_SONG_CACHE_REVISION, 0L) ?: 0L
 
     /**
      * Held by every write to the cached Jellyfin songs and every unified-library rebuild, so a
@@ -161,7 +157,7 @@ class JellyfinRepository @Inject constructor(
         withContext(Dispatchers.IO) {
             // Bumped first, and with commit rather than apply, so a write that outlives an
             // unsaved bump cannot leave the unified library looking current.
-            prefs.edit().putLong(KEY_SONG_CACHE_REVISION, songCacheRevision + 1).commit()
+            prefs?.edit()?.putLong(KEY_SONG_CACHE_REVISION, songCacheRevision + 1)?.commit()
         }
         write()
     }
@@ -169,12 +165,15 @@ class JellyfinRepository @Inject constructor(
     fun getAuthorizationHeader(): String? = api.getAuthorizationHeader()
 
     val username: String?
-        get() = prefs.getString(KEY_USERNAME, null)
+        get() = prefs?.getString(KEY_USERNAME, null)
 
     suspend fun login(serverUrl: String, username: String, password: String): Result<String> {
+        if (prefs == null) return Result.failure(IllegalStateException(
+            context.getString(app.solina.player.R.string.account_storage_unavailable)
+        ))
         return withContext(Dispatchers.IO) {
             try {
-                Timber.d("$TAG: Attempting login to $serverUrl as $username")
+                Timber.d("$TAG: Attempting login")
 
                 val credentials = JellyfinCredentials(serverUrl, username, password)
                 val validationError = credentials.connectionValidationError()
@@ -205,7 +204,7 @@ class JellyfinRepository @Inject constructor(
                     .apply()
 
                 _isLoggedInFlow.value = true
-                Timber.d("$TAG: Login successful for $username@$serverUrl")
+                Timber.d("$TAG: Login successful")
                 Result.success(username)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -218,9 +217,10 @@ class JellyfinRepository @Inject constructor(
     }
 
     suspend fun logout() {
+        context.deleteSharedPreferences("${PREFS_NAME}_plain")
         Timber.d("$TAG: Logging out")
         api.clearCredentials()
-        prefs.edit().clear().apply()
+        prefs?.edit()?.clear()?.apply()
         userPreferencesRepository.clearJellyfinSelectedLibraryIds()
 
         val playlistsToDelete = dao.getAllPlaylistsList()
@@ -603,7 +603,7 @@ class JellyfinRepository @Inject constructor(
             appBuild = APP_BUILD,
             unifiedSongCount = musicDao.getJellyfinSongCount()
         )
-        if (prefs.getString(KEY_UNIFIED_LIBRARY_STATE, null) == currentState) {
+        if (prefs?.getString(KEY_UNIFIED_LIBRARY_STATE, null) == currentState) {
             Timber.d("$TAG: Cached songs unchanged since the last unified library rebuild")
             return@withLock
         }
@@ -625,7 +625,7 @@ class JellyfinRepository @Inject constructor(
             appBuild = APP_BUILD,
             unifiedSongCount = musicDao.getJellyfinSongCount()
         )
-        prefs.edit().putString(KEY_UNIFIED_LIBRARY_STATE, state).apply()
+        prefs?.edit()?.putString(KEY_UNIFIED_LIBRARY_STATE, state)?.apply()
     }
 
     private suspend fun rebuildUnifiedLibrary(groupByAlbumArtist: Boolean) {
