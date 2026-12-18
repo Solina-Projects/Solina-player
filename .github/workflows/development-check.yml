@@ -1,0 +1,42 @@
+name: Solina development check
+on:
+  push:
+    branches: [solina-development]
+    paths:
+      - "app/**"
+      - "gradle/**"
+      - "gradle.properties"
+      - "*.gradle.kts"
+      - ".github/workflows/development-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: development-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debug:
+    if: github.ref == 'refs/heads/solina-development'
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: gradle/actions/setup-gradle@v6.2.0
+      - run: bash gradlew :app:assembleDebug :app:testDebugUnitTest -Psolina.enableAbiSplits=false --continue
+      - uses: actions/upload-artifact@v7.0.1
+        if: always()
+        with:
+          name: Solina-debug-${{ github.sha }}
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/reports/tests/testDebugUnitTest/
+          retention-days: 7
