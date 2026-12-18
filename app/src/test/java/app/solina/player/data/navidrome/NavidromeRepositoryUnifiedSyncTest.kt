@@ -36,7 +36,8 @@ class NavidromeRepositoryUnifiedSyncTest {
             musicDao = musicDao,
             playlistPreferencesRepository = mockk(relaxed = true),
             userPreferencesRepository = userPreferencesRepository,
-            context = mockk(relaxed = true)
+            context = mockk(relaxed = true),
+            accountStorage = mockk { every { open(any()) } returns null }
         )
     }
 

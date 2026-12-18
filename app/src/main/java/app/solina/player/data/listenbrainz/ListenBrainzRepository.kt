@@ -3,8 +3,7 @@ package app.solina.player.data.listenbrainz
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import app.solina.player.data.preferences.SecureAccountStorage
 import androidx.work.ExistingWorkPolicy
 import androidx.work.WorkManager
 import app.solina.player.data.database.ListenBrainzDao
@@ -36,7 +35,8 @@ class ListenBrainzRepository @Inject constructor(
     private val listenBrainzDao: ListenBrainzDao,
     private val workManager: WorkManager,
     private val endpoint: ListenBrainzEndpoint,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    accountStorage: SecureAccountStorage
 ) {
     companion object {
         private const val TAG = "ListenBrainzRepo"
@@ -50,7 +50,7 @@ class ListenBrainzRepository @Inject constructor(
         private const val MAX_QUEUE_SIZE = 3000
     }
 
-    private val prefs: SharedPreferences? = createCredentialPrefs()
+    private val prefs: SharedPreferences? = accountStorage.open(PREFS_NAME)
 
     /** Serializes queue mutation against disconnect so consent revocation is a clean boundary. */
     private val queueMutex = Mutex()
@@ -75,28 +75,6 @@ class ListenBrainzRepository @Inject constructor(
     }
 
     val pendingListenCount = listenBrainzDao.countFlow()
-
-    private fun createEncryptedPrefs(): SharedPreferences {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return EncryptedSharedPreferences.create(
-            context,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
-
-    // A transient Keystore failure must neither delete existing credentials
-    // nor downgrade future sign-ins to an unencrypted file.
-    private fun createCredentialPrefs(): SharedPreferences? = try {
-        createEncryptedPrefs()
-    } catch (e: Exception) {
-        Timber.e(e, "$TAG: Secure account storage unavailable")
-        null
-    }
 
     fun hasToken(): Boolean = cachedToken != null
 

@@ -39,8 +39,7 @@ class JellyfinRepositoryUnifiedSyncTest {
     @Volatile
     private var unifiedSongCount = 0
 
-    // The encrypted preferences are unavailable on the JVM, so the repository falls back to
-    // plain ones; an in-memory map stands in for them.
+    // The in-memory map models the secure store without requiring an Android Keystore.
     private val prefs = InMemorySharedPreferences()
 
     private fun repository(): JellyfinRepository {
@@ -58,8 +57,9 @@ class JellyfinRepositoryUnifiedSyncTest {
                 every { userPlaylistsFlow } returns flowOf(emptyList())
             },
             userPreferencesRepository = userPreferencesRepository,
-            context = mockk<Context>(relaxed = true) {
-                every { getSharedPreferences(any(), any()) } returns prefs
+            context = mockk<Context>(relaxed = true),
+            accountStorage = mockk {
+                every { open("jellyfin_prefs") } returns prefs
             }
         )
     }

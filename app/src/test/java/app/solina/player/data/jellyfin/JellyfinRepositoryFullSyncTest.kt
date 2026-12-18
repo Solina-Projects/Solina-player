@@ -56,7 +56,7 @@ class JellyfinRepositoryFullSyncTest {
         coEvery { getAllJellyfinSongIds() } returns emptyList()
     }
 
-    private fun repository() = JellyfinRepository(
+    private fun repository(storage: SharedPreferences? = prefs) = JellyfinRepository(
         api = api,
         dao = jellyfinDao,
         musicDao = musicDao,
@@ -65,11 +65,24 @@ class JellyfinRepositoryFullSyncTest {
             every { jellyfinSelectedLibraryIdsFlow } returns flowOf(emptySet())
             every { groupByAlbumArtistFlow } returns flowOf(true)
         },
-        // Encrypted prefs are unavailable on the JVM, so the repository falls back to these.
         context = mockk<Context>(relaxed = true) {
-            every { getSharedPreferences(any(), any()) } returns prefs
+            every { getString(app.solina.player.R.string.account_storage_unavailable) } returns "Unavailable"
+        },
+        accountStorage = mockk {
+            every { open("jellyfin_prefs") } returns storage
         }
     )
+
+    @Test
+    fun `unavailable encrypted storage refuses sign in and leaves existing credentials alone`() = runTest {
+        val original = storedPrefs.toMap()
+        val repository = repository(storage = null)
+        assertThat(repository.isLoggedIn).isFalse()
+        val result = repository.login("https://music.example.com", "listener", "test")
+        assertThat(result.exceptionOrNull()).isInstanceOf(IllegalStateException::class.java)
+        assertThat(storedPrefs).isEqualTo(original)
+        assertThat(repository.isLoggedIn).isFalse()
+    }
 
     @Test
     fun `a complete sync holds off the next automatic one`() = runTest {

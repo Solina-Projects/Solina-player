@@ -3,8 +3,7 @@ package app.solina.player.data.jellyfin
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import app.solina.player.data.preferences.SecureAccountStorage
 import app.solina.player.BuildConfig
 import app.solina.player.data.database.AlbumEntity
 import app.solina.player.data.database.ArtistEntity
@@ -53,7 +52,8 @@ class JellyfinRepository @Inject constructor(
     private val musicDao: MusicDao,
     private val playlistPreferencesRepository: PlaylistPreferencesRepository,
     private val userPreferencesRepository: UserPreferencesRepository,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    accountStorage: SecureAccountStorage
 ) {
     private companion object {
         private const val TAG = "JellyfinRepo"
@@ -75,29 +75,7 @@ class JellyfinRepository @Inject constructor(
         private const val LIBRARY_PLAYLIST_ID = "__library__"
     }
 
-    private val prefs: SharedPreferences? = createCredentialPrefs()
-
-    private fun createEncryptedPrefs(): SharedPreferences {
-        val masterKey = MasterKey.Builder(context)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        return EncryptedSharedPreferences.create(
-            context,
-            PREFS_NAME,
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    }
-
-    // A transient Keystore failure must neither delete existing credentials
-    // nor downgrade future sign-ins to an unencrypted file.
-    private fun createCredentialPrefs(): SharedPreferences? = try {
-        createEncryptedPrefs()
-    } catch (e: Exception) {
-        Timber.e(e, "$TAG: Secure account storage unavailable")
-        null
-    }
+    private val prefs: SharedPreferences? = accountStorage.open(PREFS_NAME)
 
     private val _isLoggedInFlow = MutableStateFlow(false)
     val isLoggedInFlow: StateFlow<Boolean> = _isLoggedInFlow.asStateFlow()
