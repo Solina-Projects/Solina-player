@@ -845,7 +845,7 @@ class VideoPlaybackHolder @Inject constructor(
     fun playBookmark(uri: String, position: Long) {
         play(uri)
         dismissResumePrompt()
-        exoPlayer?.seekTo(position.coerceAtLeast(0L))
+        seekTo(position)
     }
 
     fun play(contentUriString: String, startPositionMs: Long = 0L) {
@@ -1195,7 +1195,9 @@ class VideoPlaybackHolder @Inject constructor(
 
     fun seekTo(positionMs: Long) {
         val player = exoPlayer ?: return
-        val mediaStoreDuration = _currentVideo.value?.durationMs ?: 0L
+        val mediaStoreDuration = _currentVideo.value?.takeIf {
+            it.contentUriString == player.currentMediaItem?.localConfiguration?.uri?.toString()
+        }?.durationMs ?: 0L
         val duration = maxOf(player.duration.coerceAtLeast(0L), mediaStoreDuration)
         val clamped = if (duration > 0L) positionMs.coerceIn(0L, duration) else positionMs.coerceAtLeast(0L)
         player.seekTo(clamped)

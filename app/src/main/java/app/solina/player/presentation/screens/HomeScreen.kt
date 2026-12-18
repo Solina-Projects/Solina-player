@@ -130,6 +130,7 @@ import app.solina.player.presentation.model.withoutSong
 import app.solina.player.presentation.navigation.Screen
 import app.solina.player.presentation.recap.RecapHomeCard
 import app.solina.player.presentation.utils.HomeMediaFilter
+import app.solina.player.presentation.utils.videoQueueForPlayer
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
 import app.solina.player.presentation.viewmodel.HomeCustomizationViewModel
 import app.solina.player.presentation.viewmodel.HomeMediaViewModel
@@ -225,6 +226,7 @@ fun HomeScreen(
     }
     val statsViewModel: StatsViewModel = hiltViewModel()
     val recapEntryViewModel: RecapEntryViewModel = hiltViewModel()
+    val homeContext = androidx.compose.ui.platform.LocalContext.current
     val homeMediaViewModel: HomeMediaViewModel = hiltViewModel()
     val homeCustomizationViewModel: HomeCustomizationViewModel = hiltViewModel()
     val videoViewModel: VideoViewModel = hiltViewModel()
@@ -240,17 +242,18 @@ fun HomeScreen(
     val holder = videoViewModel.videoPlaybackHolder
     val pendingResume by holder.pendingResumePromptMs.collectAsStateWithLifecycle()
     pendingResume?.let { target ->
+        LaunchedEffect(target) { holder.pause() }
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { holder.dismissResumePrompt() },
             title = { Text(stringResource(R.string.video_resume_prompt_title,
                 android.text.format.DateUtils.formatElapsedTime(target / 1000))) },
             confirmButton = {
-                TextButton(onClick = { holder.acceptResumePrompt() }) {
+                TextButton(onClick = { holder.acceptResumePrompt(); holder.resume() }) {
                     Text(stringResource(R.string.video_resume_continue))
                 }
             },
             dismissButton = {
-                TextButton(onClick = { holder.restartFromBeginning() }) {
+                TextButton(onClick = { holder.restartFromBeginning(); holder.resume() }) {
                     Text(stringResource(R.string.video_resume_start_over))
                 }
             }
@@ -501,9 +504,7 @@ fun HomeScreen(
         val position = if (isLive) holder.positionMs.value else videoResumePositionMs
         val duration = if (isLive) holder.durationMs.value else video.durationMs
         val startPosition = if (duration > 0L && duration - position <= 1500L) 0L else position
-        val queueUris = holder.queueUris.value.takeIf {
-            video.contentUriString in it && it.size <= 40
-        } ?: queueFor(video)
+        val queueUris = videoQueueForPlayer(video.contentUriString, holder.queueUris.value, queueFor(video))
         navController.navigateSafely(
             Screen.VideoPlayer.createRoute(
                 startUri = video.contentUriString,
@@ -737,6 +738,20 @@ fun HomeScreen(
                         contentType = "home_monitor"
                     ) {
                         HomeMonitorPanel(
+                            onResize = { size -> homeCustomizationViewModel.updateLayout { it.copy(monitorSize = size) } },
+                            onSaveMoment = { mark, note ->
+                                scope.launch {
+                                    val message = try {
+                                        homeMediaViewModel.saveMoment(mark.song, mark.video?.contentUriString, mark.position, note)
+                                        R.string.home_moment_saved
+                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        R.string.home_moment_failed
+                                    }
+                                    android.widget.Toast.makeText(homeContext, message, android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            },
                             monitorSize = layoutPrefs.monitorSize,
                             scopeMode = mode,
                             playerViewModel = playerViewModel,
@@ -1283,14 +1298,14 @@ fun HomeScreen(
         ) {
             HomeVideoOptionsSheetContent(
                 video = selectedVideo,
-                savedPositionMs = savedPos,
+                savedPositionMs = if (privateMode) 0L else savedPos,
                 onResumeOrPlay = {
                     videoForOptions = null
                     navController.navigateSafely(
                         Screen.VideoPlayer.createRoute(
                             startUri = selectedVideo.contentUriString,
                             queueUris = recentQueue,
-                            startPositionMs = savedPos
+                            startPositionMs = if (privateMode) -1L else savedPos
                         )
                     )
                 },

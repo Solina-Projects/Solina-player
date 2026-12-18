@@ -19,4 +19,12 @@
     <string name="home_panel_standard">معمولی</string>
     <string name="home_panel_large">بزرگ</string>
     <string name="home_video_library">باز کردن پوشه‌های ویدیو</string>
+    <string name="home_panel_actions">اندازهٔ پنل و نشانک‌ها</string>
+    <string name="home_moment_note">یادداشت دلخواه</string>
+    <string name="home_save_moment">ثبت لحظه</string>
+    <string name="home_moment_saved">لحظه ذخیره شد</string>
+    <string name="home_moment_failed">ذخیرهٔ لحظه انجام نشد</string>
+    <string name="home_mix_replace">با پخش این میکس، صف فعلی جایگزین می‌شود.</string>
+    <string name="home_mix_refresh">میکس دیگر</string>
+    <string name="home_mix_preview">پیش‌نمایش %1$d قطعه · %2$s</string>
 </resources>

@@ -1,6 +1,8 @@
 package app.solina.player.presentation.components
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,9 +54,10 @@ fun HomeDiscovery(
 ) {
     val audioMarks by model.audioMarks.collectAsStateWithLifecycle()
     val videoMarks by model.videoMarks.collectAsStateWithLifecycle()
-    val candidates by produceState(emptyList<Song>(), songs, filter) {
+    var generation by rememberSaveable { mutableIntStateOf(0) }
+    val candidates by produceState(emptyList<Song>(), songs, filter, generation) {
         value = withContext(Dispatchers.Default) {
-            HomeMediaFilter.filterMusicForHome(songs, filter).shuffled()
+            HomeMediaFilter.filterMusicForHome(songs, filter).shuffled(kotlin.random.Random(generation + (System.currentTimeMillis() / 86_400_000L).toInt()))
         }
     }
     var minutes by rememberSaveable { mutableIntStateOf(0) }
@@ -98,7 +101,43 @@ fun HomeDiscovery(
             candidates.asSequence().filterNot { it.id in recentIds }.take(12).toList()
         }
     }
+    var preview by remember(songs, minutes, filter, mode, generation) { mutableStateOf<List<Song>?>(null) }
     val mixName = stringResource(R.string.home_time_mix)
+    preview?.let { tracks ->
+        AlertDialog(
+            onDismissRequest = { preview = null },
+            title = { Text(stringResource(R.string.home_play_mix, tracks.size,
+                HomeMediaFilter.formatCompactMixDuration(tracks.sumOf { it.duration }))) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.home_mix_replace), style = MaterialTheme.typography.bodySmall)
+                    LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                        itemsIndexed(tracks) { index, song ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text((index + 1).toString())
+                                Column(Modifier.weight(1f)) {
+                                    Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(song.artist, style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                                Text(android.text.format.DateUtils.formatElapsedTime(song.duration / 1000))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    preview = null
+                    play(tracks, 0L, mixName)
+                }) { Text(stringResource(R.string.cd_play)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { generation++ }) { Text(stringResource(R.string.home_mix_refresh)) }
+            }
+        )
+    }
     val rediscoverName = stringResource(R.string.home_rediscover)
     val markName = stringResource(R.string.home_moments)
     if (mode == HomeMode.VIDEO && (privateMode || shortcuts.isEmpty())) return
@@ -116,8 +155,8 @@ fun HomeDiscovery(
                 }
                 if (minutes > 0) {
                     if (selection.isEmpty()) Text(stringResource(R.string.home_no_fit))
-                    else FilledTonalButton(onClick = { play(selection, 0L, mixName) }) {
-                        Text(stringResource(R.string.home_play_mix, selection.size,
+                    else FilledTonalButton(onClick = { preview = selection }) {
+                        Text(stringResource(R.string.home_mix_preview, selection.size,
                             HomeMediaFilter.formatCompactMixDuration(selection.sumOf { it.duration })))
                     }
                 }
@@ -141,7 +180,7 @@ fun HomeDiscovery(
                             mark.video?.let { watch(it, mark.position) }
                         }, label = {
                             Text((if (mark.video != null) "▶ " else "♫ ") + mark.title +
-                                " · " + android.text.format.DateUtils.formatElapsedTime(mark.position / 1000),
+                                " · " + android.text.format.DateUtils.formatElapsedTime(mark.position.coerceAtLeast(0L) / 1000),
                                 Modifier.widthIn(max = 220.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                         })
                     }

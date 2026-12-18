@@ -115,6 +115,8 @@ fun HomeMonitorPanel(
     videoResumePositionMs: Long,
     onResumeLastPlayedSong: (Song, Long) -> Unit,
     onStepLastPlayedSong: (Song, Int) -> Unit,
+    onSaveMoment: (HomeMoment, String) -> Unit,
+    onResize: (Int) -> Unit,
     monitorSize: Int = 1,
     scopeMode: HomeMode = HomeMode.ALL,
     modifier: Modifier = Modifier
@@ -152,9 +154,9 @@ fun HomeMonitorPanel(
 
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
     val panelHeight = when (monitorSize) {
-        0 -> 136.dp
-        2 -> (screenHeight * 0.31f).coerceIn(220.dp, 340.dp)
-        else -> (screenHeight * MONITOR_HEIGHT_FRACTION).coerceIn(158.dp, 218.dp)
+        0 -> 144.dp
+        2 -> (screenHeight * 0.31f).coerceIn(250.dp, 340.dp)
+        else -> (screenHeight * MONITOR_HEIGHT_FRACTION).coerceIn(196.dp, 230.dp)
     }
     val panelShape = RoundedCornerShape(24.dp)
     Box(
@@ -179,6 +181,11 @@ fun HomeMonitorPanel(
 
             MonitorMode.MUSIC -> MonitorMusicContent(
                 song = monitorSong!!,
+                compact = monitorSize == 0,
+                actions = {
+                    HomePlaybackActions({ HomeMoment(monitorSong, null, monitorPositionMs) },
+                        monitorSize, onResize, onSaveMoment)
+                },
                 isPlaying = isMusicPlaying,
                 positionMs = monitorPositionMs,
                 durationMs = if (currentSong != null) musicDurationMs else monitorSong.duration,
@@ -215,17 +222,26 @@ fun HomeMonitorPanel(
 
             MonitorMode.VIDEO -> MonitorVideoContent(
                 video = activeVideo!!,
+                compact = monitorSize == 0,
+                actions = {
+                    HomePlaybackActions({ HomeMoment(null, activeVideo,
+                        if (inlinePlayer != null) inlinePositionMs else videoResumePositionMs) },
+                        monitorSize, onResize, onSaveMoment)
+                },
                 player = inlinePlayer,
                 isPlaying = inlineIsPlaying,
                 // No live player (resume state): show the saved position.
                 positionMs = if (inlinePlayer != null) inlinePositionMs else videoResumePositionMs,
-                durationMs = inlineDurationMs,
+                durationMs = inlineDurationMs.takeIf { it > 0 } ?: activeVideo.durationMs,
                 onPlayPause = {
                     if (inlinePlayer == null) onVideoPlay(activeVideo) else holder.togglePlayPause()
                 },
                 onPrevious = { onVideoStep(-1) },
                 onNext = { onVideoStep(1) },
-                onSeek = { holder.seekTo(it) },
+                onSeek = { position ->
+                    if (inlinePlayer == null) holder.playBookmark(activeVideo.contentUriString, position)
+                    else holder.seekTo(position)
+                },
                 onOpenFullPlayer = onOpenFullVideoPlayer
             )
         }
@@ -361,7 +377,9 @@ private fun MonitorMusicContent(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
-    onOpenFullPlayer: () -> Unit
+    onOpenFullPlayer: () -> Unit,
+    compact: Boolean,
+    actions: @Composable () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         SongArtworkTile(
@@ -396,8 +414,7 @@ private fun MonitorMusicContent(
                         text = song.title,
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontWeight = FontWeight.Bold,
-                            // Round 3 (2026-12-02): monitor title 35% smaller.
-                            fontSize = MaterialTheme.typography.titleMedium.fontSize * 0.65f
+                            fontSize = MaterialTheme.typography.titleSmall.fontSize
                         ),
                         color = Color.White,
                         maxLines = 1,
@@ -411,9 +428,10 @@ private fun MonitorMusicContent(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
+                actions()
                 IconButton(
                     onClick = onOpenFullPlayer,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.OpenInFull,
@@ -424,7 +442,7 @@ private fun MonitorMusicContent(
                 }
             }
             Column {
-                EqBars(
+                if (!compact && LocalConfiguration.current.screenHeightDp > 1100) EqBars(
                     isPlaying = isPlaying,
                     color = Color.White,
                     modifier = Modifier.size(width = 24.dp, height = 20.dp)
@@ -438,7 +456,7 @@ private fun MonitorMusicContent(
                     contentColor = Color.White,
                     modifier = Modifier.fillMaxWidth()
                 )
-                MonitorSeekBar(
+                if (!compact) MonitorSeekBar(
                     positionMs = positionMs,
                     durationMs = durationMs,
                     isPlaying = isPlaying,
@@ -463,7 +481,9 @@ private fun MonitorVideoContent(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onSeek: (Long) -> Unit,
-    onOpenFullPlayer: () -> Unit
+    onOpenFullPlayer: () -> Unit,
+    compact: Boolean,
+    actions: @Composable () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (player != null) {
@@ -508,17 +528,17 @@ private fun MonitorVideoContent(
                     text = video.displayTitle,
                     style = MaterialTheme.typography.titleMedium.copy(
                         fontWeight = FontWeight.Bold,
-                        // Round 3 (2026-12-02): monitor title 35% smaller.
-                        fontSize = MaterialTheme.typography.titleMedium.fontSize * 0.65f
+                        fontSize = MaterialTheme.typography.titleSmall.fontSize
                     ),
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                actions()
                 IconButton(
                     onClick = onOpenFullPlayer,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(48.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.OpenInFull,
@@ -537,7 +557,7 @@ private fun MonitorVideoContent(
                     contentColor = Color.White,
                     modifier = Modifier.fillMaxWidth()
                 )
-                MonitorSeekBar(
+                if (!compact) MonitorSeekBar(
                     positionMs = positionMs,
                     durationMs = durationMs,
                     isPlaying = isPlaying,

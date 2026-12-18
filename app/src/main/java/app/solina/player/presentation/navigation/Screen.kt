@@ -103,10 +103,9 @@ sealed class Screen(val route: String) {
 
         /** Play a queue of videos: the player starts at [startUri] and the
          *  PlayerView next/previous controls step through [queueUris]. The
-         *  queue is passed as one encoded route argument (URIs joined by
-         *  newline); empty queue = single-video playback as before. */
+         *  queue is staged in VideoQueueStore. Omit startMs to use the resume preference. */
         fun createRoute(startUri: String, queueUris: List<String>) =
-            createRoute(startUri, queueUris, startPositionMs = 0L)
+            createRoute(startUri, queueUris, startPositionMs = -1L)
 
         /** Same as [createRoute], but the first video starts at
          *  [startPositionMs] — used by the Folders screen's Resume button. */
@@ -121,7 +120,7 @@ sealed class Screen(val route: String) {
             } else {
                 "video_player/${Uri.encode(startUri)}?queueKey=${Uri.encode(queueKey)}"
             }
-            return if (startPositionMs > 0) {
+            return if (startPositionMs >= 0L) {
                 "$base${if (base.contains("?")) "&" else "?"}startMs=$startPositionMs"
             } else {
                 base

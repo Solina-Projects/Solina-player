@@ -9,6 +9,8 @@ import app.solina.player.data.repository.AudioBookmarkRepository
 import app.solina.player.data.repository.MusicRepository
 import app.solina.player.presentation.utils.HomeMediaFilter
 import dagger.hilt.android.lifecycle.HiltViewModel
+import app.solina.player.data.database.AudioBookmarkEntity
+import app.solina.player.data.model.VideoBookmark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import javax.inject.Inject
@@ -17,9 +19,21 @@ import javax.inject.Inject
 class HomeMediaViewModel @Inject constructor(
     musicRepository: MusicRepository,
     customization: HomeCustomizationRepository,
-    bookmarks: AudioBookmarkRepository,
-    preferences: UserPreferencesRepository
+    private val bookmarks: AudioBookmarkRepository,
+    private val preferences: UserPreferencesRepository
 ) : ViewModel() {
+    suspend fun saveMoment(song: Song?, videoUri: String?, position: Long, note: String) {
+        val time = position.coerceAtLeast(0L)
+        if (song != null) {
+            bookmarks.insertBookmark(AudioBookmarkEntity(
+                songId = song.id, songTitle = song.title, artistName = song.artist,
+                albumArtUri = song.albumArtUriString, title = note, timestampMs = time
+            ))
+        } else {
+            preferences.addVideoBookmark(VideoBookmark(requireNotNull(videoUri), time, note))
+        }
+    }
+
     private val sharing = SharingStarted.WhileSubscribed(5_000)
     val recentMusic = combine(
         musicRepository.getAudioFiles(),

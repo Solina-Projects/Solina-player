@@ -19,4 +19,12 @@
     <string name="home_panel_standard">Standard</string>
     <string name="home_panel_large">Large</string>
     <string name="home_video_library">Open video folders</string>
+    <string name="home_panel_actions">Panel size and bookmarks</string>
+    <string name="home_moment_note">Note (optional)</string>
+    <string name="home_save_moment">Save moment</string>
+    <string name="home_moment_saved">Moment saved</string>
+    <string name="home_moment_failed">Could not save this moment</string>
+    <string name="home_mix_replace">Playing this mix replaces the current queue.</string>
+    <string name="home_mix_refresh">Try another mix</string>
+    <string name="home_mix_preview">Preview %1$d tracks · %2$s</string>
 </resources>

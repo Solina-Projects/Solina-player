@@ -1,5 +1,7 @@
 package app.solina.player.presentation.screens
 
+import app.solina.player.presentation.utils.requestedVideoStart
+
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -191,7 +193,7 @@ fun VideoPlayerScreen(
     videoUri: String,
     navController: NavController,
     videoQueue: List<String> = emptyList(),
-    startPositionMs: Long = 0L,
+    startPositionMs: Long = -1L,
     videoPlayerViewModel: VideoPlayerViewModel = hiltViewModel(),
     appearanceViewModel: AppearanceViewModel = hiltViewModel()
 ) {
@@ -336,17 +338,26 @@ fun VideoPlayerScreen(
         runCatching { URLDecoder.decode(videoUri, "UTF-8") }.getOrElse { videoUri }
     }
 
+    // A user-selected position, including zero, takes precedence over auto-resume.
+    // Do not jump back to the original timestamp after configuration changes.
+    var appliedStart by rememberSaveable(decodedUri, startPositionMs) { mutableStateOf(false) }
     LaunchedEffect(decodedUri, videoQueue, startPositionMs) {
+        val requested = requestedVideoStart(startPositionMs, appliedStart)
         videoPlayerViewModel.loadVideo(decodedUri)
         if (videoQueue.size > 1) {
             videoPlayerViewModel.playQueue(
                 contentUriStrings = videoQueue,
                 startIndex = videoQueue.indexOf(decodedUri).coerceAtLeast(0),
-                startPositionMs = startPositionMs
+                startPositionMs = requested ?: 0L
             )
         } else {
-            videoPlayerViewModel.play(decodedUri, startPositionMs)
+            videoPlayerViewModel.play(decodedUri, requested ?: 0L)
         }
+        if (requested != null) {
+            videoPlayerViewModel.dismissResumePrompt()
+            videoPlayerViewModel.seekTo(requested)
+        }
+        appliedStart = true
     }
 
     val anyMenuOpen = showSpeedMenu || showGridMenu || showSubtitlePanel ||

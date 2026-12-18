@@ -776,7 +776,7 @@ fun AppNavigation(
                     },
                     navArgument("startMs") {
                         type = NavType.LongType
-                        defaultValue = 0L
+                        defaultValue = -1L
                     }
                 ),
                 enterTransition = { enterTransition() },
@@ -787,7 +787,7 @@ fun AppNavigation(
                 val videoUri = backStackEntry.arguments?.getString("videoUri").orEmpty()
                 val queueKey = backStackEntry.arguments?.getString("queueKey")
                 val videoQueue = VideoQueueStore.get(queueKey)
-                val startMs = backStackEntry.arguments?.getLong("startMs") ?: 0L
+                val startMs = backStackEntry.arguments?.getLong("startMs") ?: -1L
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
                     // Round 3 (2026-12-02): the fullscreen playback UI
                     // stays English (LTR) in every language.

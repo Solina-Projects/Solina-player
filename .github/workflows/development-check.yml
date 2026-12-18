@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: development-check-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   debug:
