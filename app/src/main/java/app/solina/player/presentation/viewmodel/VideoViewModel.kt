@@ -25,15 +25,15 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -52,7 +52,12 @@ class VideoViewModel @Inject constructor(
     @ApplicationContext private val appContext: Context
 ) : ViewModel() {
 
-    val videos: StateFlow<List<VideoItem>> = videoRepository.observeVideos()
+    private val refreshTick = MutableStateFlow(0)
+    fun refreshVideos() { refreshTick.value++ }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val videos: StateFlow<List<VideoItem>> = refreshTick
+        .flatMapLatest { videoRepository.observeVideos() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val videoCount: StateFlow<Int> = videos
@@ -67,29 +72,19 @@ class VideoViewModel @Inject constructor(
         userPreferencesRepository.videoProgressMapFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    /**
-     * Videos that were started but not finished (2%..95% watched, at least 10 s in), most
-     * recently watched first. Resolved by URI, so it never needs a full library scan.
-     */
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val unfinishedVideos: StateFlow<List<VideoItem>> =
+    // Resolve only accessible items and remove deleted files before applying the limit.
+    val unfinishedVideos: StateFlow<List<VideoItem>> = combine(
+        videos.map { items -> items.associateBy { it.contentUriString } },
         videoProgressMap
-            .map { map ->
-                map.values
-                    .filter { it.fraction in 0.02f..0.95f && it.positionMs >= 10_000L }
-                    .sortedByDescending { it.updatedAtMs }
-                    .take(UNFINISHED_VIDEOS_LIMIT)
-                    .map { it.uri }
-            }
-            .distinctUntilChanged()
-            .mapLatest { uris ->
-                if (uris.isEmpty()) emptyList()
-                else {
-                    val byUri = videoRepository.getVideosByContentUris(uris).associateBy { it.contentUriString }
-                    uris.mapNotNull { byUri[it] }
-                }
-            }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    ) { byUri, progress ->
+        progress.values.asSequence()
+            .filter { it.fraction in 0.02f..0.95f && it.positionMs >= 10_000L }
+            .sortedByDescending { it.updatedAtMs }
+            .mapNotNull { byUri[it.uri] }
+            .take(UNFINISHED_VIDEOS_LIMIT)
+            .toList()
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val favouriteVideoUris: StateFlow<Set<String>> =
         userPreferencesRepository.videoFavouriteUrisFlow

@@ -43,9 +43,29 @@ class HomeCustomizationAndFilterTest {
     }
 
     @Test
-    fun `smart music filter falls back safely when every audio file is filtered out`() {
+    fun `smart music filter does not expose clips when every audio file is filtered out`() {
         val onlyRingtone = song("1", "Ringtone iphone", durationMs = 18_000L)
-        assertEquals(listOf(onlyRingtone), HomeMediaFilter.filterMusicForHome(listOf(onlyRingtone), enabled = true))
+        assertEquals(emptyList<Song>(), HomeMediaFilter.filterMusicForHome(listOf(onlyRingtone), enabled = true))
+    }
+
+    @Test
+    fun `newest filters before limiting and preserves ties`() {
+        val clips = (1..40).map { song("clip$it", "call_$it").copy(dateAdded = 99L) }
+        val music = listOf(song("a", "A"), song("b", "B"), song("c", "C"))
+        assertEquals(music.take(2), HomeMediaFilter.newest(clips + music, true, 2))
+        assertEquals(clips.take(1), HomeMediaFilter.newest(clips + music, false, 1))
+        assertTrue(HomeMediaFilter.newest(music, true, 0).isEmpty())
+    }
+
+    @Test
+    fun `timed mix respects budget and artist diversity without duplicates`() {
+        val a = song("a", "A", 60_000L).copy(artist = "One")
+        val b = a.copy(id = "b")
+        val c = a.copy(id = "c", artist = "Two")
+        val input = listOf(a, a, b, c, song("invalid", "D", 0L))
+        assertEquals(listOf(a, c), HomeMediaFilter.timedMix(input, 2))
+        assertEquals(listOf(a, c, b), HomeMediaFilter.timedMix(input, 4))
+        assertTrue(HomeMediaFilter.timedMix(input, 0).isEmpty())
     }
 
     @Test
@@ -88,6 +108,7 @@ class HomeCustomizationAndFilterTest {
     @Test
     fun `default sections no longer include QUICK_SHORTCUTS and layout prefs clamp safely`() {
         assertTrue(HomeCustomizationRepository.DEFAULT_SECTIONS.none { it.id == HomeSectionId.QUICK_SHORTCUTS.name })
+        assertTrue(HomeCustomizationRepository.DEFAULT_SECTIONS.none { it.id == HomeSectionId.ENTRY_CARDS.name })
         val clamped = HomeLayoutPreferences(recentCardsLimit = 999, sectionSpacingDp = 2)
         assertEquals(20, clamped.effectiveRecentLimit)
         assertEquals(12, clamped.effectiveSectionSpacingDp)

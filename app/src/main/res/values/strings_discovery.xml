@@ -1,0 +1,22 @@
+<resources>
+    <string name="home_scope_all">All</string>
+    <string name="home_scope_music">Music</string>
+    <string name="home_scope_video">Video</string>
+    <string name="home_minutes">%1$d min</string>
+    <string name="home_time_mix">How much time do you have?</string>
+    <string name="home_play_mix">Play %1$d tracks · %2$s</string>
+    <string name="home_no_fit">No track fits. Try a longer mix.</string>
+    <string name="home_open_related">Video with the same title · %1$s</string>
+    <string name="home_moments">Saved moments</string>
+    <string name="home_rediscover">Beyond your recent plays</string>
+    <string name="home_continue_only">Continue watching</string>
+    <string name="home_tools_title">Discover on Home</string>
+    <string name="home_tools_hint">Timed mixes, saved moments and matching videos</string>
+    <string name="home_hide_history">Hide history on Home</string>
+    <string name="home_hide_hint">Hide past sessions, bookmarks and personal recommendations. Active playback stays visible.</string>
+    <string name="home_panel_size">Playback panel size</string>
+    <string name="home_panel_small">Compact</string>
+    <string name="home_panel_standard">Standard</string>
+    <string name="home_panel_large">Large</string>
+    <string name="home_video_library">Open video folders</string>
+</resources>

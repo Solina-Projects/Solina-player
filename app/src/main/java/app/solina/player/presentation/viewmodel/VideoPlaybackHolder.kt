@@ -154,6 +154,7 @@ class VideoPlaybackHolder @Inject constructor(
     private var sleepTickJob: Job? = null
 
     // Resume prompt for "ask" resume behaviour.
+    private var promptUri: String? = null
     private val _pendingResumePromptMs = MutableStateFlow<Long?>(null)
     val pendingResumePromptMs: StateFlow<Long?> = _pendingResumePromptMs.asStateFlow()
 
@@ -317,9 +318,10 @@ class VideoPlaybackHolder @Inject constructor(
             _positionMs.value = 0L
             _durationMs.value = 0L
             clearABRepeat()
-            _pendingResumePromptMs.value = null
+            if (uri != promptUri) _pendingResumePromptMs.value = null
             scope.launch {
                 val video = videoRepository.getVideoByContentUri(uri)
+                if (exoPlayer?.currentMediaItem?.localConfiguration?.uri?.toString() != uri) return@launch
                 _currentVideo.value = video
                 if (video != null) {
                     restoreSavedSettingsFor(video.contentUriString)
@@ -580,6 +582,7 @@ class VideoPlaybackHolder @Inject constructor(
             progressMap.value[contentUriString]?.positionMs ?: 0L
         }
         if (_resumeBehaviour.value == "ask" && savedPos > 10_000L) {
+            promptUri = contentUriString
             _pendingResumePromptMs.value = savedPos
             return 0L
         }
@@ -839,10 +842,16 @@ class VideoPlaybackHolder @Inject constructor(
         pollJob = null
     }
 
+    fun playBookmark(uri: String, position: Long) {
+        play(uri)
+        dismissResumePrompt()
+        exoPlayer?.seekTo(position.coerceAtLeast(0L))
+    }
+
     fun play(contentUriString: String, startPositionMs: Long = 0L) {
         val current = exoPlayer
         _playbackError.value = null
-        if (_currentVideo.value?.contentUriString == contentUriString && current != null) {
+        if (current != null && current.currentMediaItem?.localConfiguration?.uri?.toString() == contentUriString) {
             val effectiveStart = if (startPositionMs > 0L) {
                 computeStartPositionFor(contentUriString, startPositionMs)
             } else 0L
@@ -877,6 +886,7 @@ class VideoPlaybackHolder @Inject constructor(
         startPolling()
         scope.launch {
             val video = videoRepository.getVideoByContentUri(contentUriString)
+            if (exoPlayer?.currentMediaItem?.localConfiguration?.uri?.toString() != contentUriString) return@launch
             _currentVideo.value = video
             if (video != null) maybeAutoLoadSidecarSubtitle(video)
         }
@@ -942,6 +952,7 @@ class VideoPlaybackHolder @Inject constructor(
         startPolling()
         scope.launch {
             val video = videoRepository.getVideoByContentUri(wantedUri)
+            if (exoPlayer?.currentMediaItem?.localConfiguration?.uri?.toString() != wantedUri) return@launch
             _currentVideo.value = video
             if (video != null) maybeAutoLoadSidecarSubtitle(video)
         }
@@ -974,6 +985,7 @@ class VideoPlaybackHolder @Inject constructor(
     fun currentPositionMs(): Long = exoPlayer?.currentPosition ?: 0L
 
     fun saveResumePosition() {
+        if (_pendingResumePromptMs.value != null) return
         val video = _currentVideo.value ?: return
         val position = currentPositionMs()
         val duration = video.durationMs.takeIf { it > 0L } ?: (exoPlayer?.duration ?: 0L)
@@ -1293,6 +1305,7 @@ class VideoPlaybackHolder @Inject constructor(
     }
 
     private fun releasePlayer() {
+        _pendingResumePromptMs.value = null
         pollJob?.cancel()
         pollJob = null
         clearABRepeat()

@@ -70,6 +70,9 @@ data class HomeLayoutPreferences(
     val showChangelogInTopBar: Boolean = false,
     val showBuildBadgeInTopBar: Boolean = false,
     val recentCardsLimit: Int = 12,
+    val monitorSize: Int = 1,
+    val hideHomeHistory: Boolean = false,
+    val showHomeTools: Boolean = true,
     val sectionSpacingDp: Int = 20
 ) {
     val effectiveRecentLimit: Int
@@ -92,7 +95,6 @@ class HomeCustomizationRepository @Inject constructor(
     companion object {
         /** Default order, top to bottom, everything visible. */
         val DEFAULT_SECTIONS: List<HomeSectionConfig> = listOf(
-            HomeSectionConfig(HomeSectionId.ENTRY_CARDS.name, true, 0),
             // QUICK_SHORTCUTS was removed 2026-12-02 (round 2: the four
             // quick tiles are gone, the sections live in the global nav
             // bar). The value stays in the enum so a stored section id can

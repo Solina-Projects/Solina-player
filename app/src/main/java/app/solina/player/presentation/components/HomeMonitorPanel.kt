@@ -115,6 +115,8 @@ fun HomeMonitorPanel(
     videoResumePositionMs: Long,
     onResumeLastPlayedSong: (Song, Long) -> Unit,
     onStepLastPlayedSong: (Song, Int) -> Unit,
+    monitorSize: Int = 1,
+    scopeMode: HomeMode = HomeMode.ALL,
     modifier: Modifier = Modifier
 ) {
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
@@ -137,8 +139,10 @@ fun HomeMonitorPanel(
     val monitorSong = currentSong ?: lastPlayedSong
     val monitorPositionMs = if (currentSong != null) musicPositionMs else lastPlayedPositionMs
     val mode = when {
-        inlineIsPlaying -> MonitorMode.VIDEO
+        inlineIsPlaying && activeVideo != null -> MonitorMode.VIDEO
         isMusicPlaying -> MonitorMode.MUSIC
+        scopeMode == HomeMode.VIDEO && activeVideo != null -> MonitorMode.VIDEO
+        scopeMode == HomeMode.AUDIO && monitorSong != null -> MonitorMode.MUSIC
         monitorSong != null && activeVideo != null ->
             if (musicResumeAtMs >= videoResumeAtMs) MonitorMode.MUSIC else MonitorMode.VIDEO
         monitorSong != null -> MonitorMode.MUSIC
@@ -147,12 +151,18 @@ fun HomeMonitorPanel(
     }
 
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    val panelHeight = when (monitorSize) {
+        0 -> 136.dp
+        2 -> (screenHeight * 0.31f).coerceIn(220.dp, 340.dp)
+        else -> (screenHeight * MONITOR_HEIGHT_FRACTION).coerceIn(158.dp, 218.dp)
+    }
     val panelShape = RoundedCornerShape(24.dp)
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .height(screenHeight * MONITOR_HEIGHT_FRACTION)
+            .height(panelHeight *
+                LocalConfiguration.current.fontScale.coerceIn(1f, 1.5f))
             .clip(panelShape)
     ) {
         // Round 3 (2026-12-02): playback layout stays English (LTR) in

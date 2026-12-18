@@ -1078,6 +1078,7 @@ class MusicService : MediaSessionService() {
     }
 
     private var consecutivePlaybackErrors = 0
+    private var networkRetries = 0
     private val maxConsecutivePlaybackErrors = 5
 
     private val playerListener = object : Player.Listener {
@@ -1134,6 +1135,7 @@ class MusicService : MediaSessionService() {
             Timber.tag(TAG).d("Playback state changed: $playbackState")
             if (playbackState == Player.STATE_READY) {
                 consecutivePlaybackErrors = 0
+                networkRetries = 0
             }
             if (playbackState == Player.STATE_ENDED) {
                 listeningStatsTracker.finalizeCurrentSession()
@@ -1275,6 +1277,22 @@ class MusicService : MediaSessionService() {
                     "code" to error.errorCodeName,
                     "message" to (error.message ?: error.javaClass.simpleName)
                 )
+            }
+            if (error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+            ) {
+                // A disconnected server should never consume the rest of the queue.
+                if (networkRetries < 2 && player.playWhenReady) {
+                    val failedItem = player.currentMediaItem
+                    val waitMs = 1000L shl networkRetries++
+                    serviceScope.launch {
+                        delay(waitMs)
+                        if (player.playWhenReady && player.currentMediaItem == failedItem &&
+                            player.playerError === error && player.playbackState == Player.STATE_IDLE
+                        ) player.prepare()
+                    }
+                }
+                return
             }
             if (player.hasNextMediaItem() && consecutivePlaybackErrors < maxConsecutivePlaybackErrors) {
                 consecutivePlaybackErrors++

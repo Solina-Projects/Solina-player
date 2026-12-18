@@ -48,12 +48,43 @@ object HomeMediaFilter {
 
     /**
      * Filters out ringtones, call recordings and very short clips when [enabled] is true.
-     * Falls back to [songs] if filtering would leave the list completely empty.
+     * An empty result must never reintroduce a private recording.
      */
     fun filterMusicForHome(songs: List<Song>, enabled: Boolean): List<Song> {
         if (!enabled || songs.isEmpty()) return songs
-        val filtered = songs.filterNot(::isLikelyNonMusicClip)
-        return filtered.ifEmpty { songs }
+        return songs.filterNot(::isLikelyNonMusicClip)
+    }
+
+    /** Stable top-k selection, including when many files have the same timestamp. */
+    fun newest(songs: List<Song>, filter: Boolean, limit: Int): List<Song> {
+        if (limit <= 0) return emptyList()
+        val order = compareBy<IndexedValue<Song>> { it.value.dateAdded }.thenByDescending { it.index }
+        val heap = java.util.PriorityQueue(order)
+        for ((index, song) in songs.withIndex()) {
+            if (heap.size == limit && song.dateAdded <= heap.peek()!!.value.dateAdded) continue
+            if (filter && isLikelyNonMusicClip(song)) continue
+            if (heap.size == limit) heap.remove()
+            heap.add(IndexedValue(index, song))
+        }
+        return heap.sortedWith(order.reversed()).map { it.value }
+    }
+
+    fun timedMix(songs: List<Song>, minutes: Int): List<Song> {
+        var remaining = minutes * 60_000L
+        val ids = hashSetOf<String>()
+        val artists = hashSetOf<String>()
+        return buildList {
+            for (uniqueArtists in listOf(true, false)) {
+                for (song in songs) {
+                    if (song.duration !in 1L..remaining || song.id in ids) continue
+                    if (uniqueArtists && !artists.add(song.artist)) continue
+                    ids.add(song.id)
+                    add(song)
+                    remaining -= song.duration
+                    if (remaining <= 0L) return@buildList
+                }
+            }
+        }
     }
 
     /**

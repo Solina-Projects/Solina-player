@@ -1,0 +1,22 @@
+<resources>
+    <string name="home_scope_all">همه</string>
+    <string name="home_scope_music">موسیقی</string>
+    <string name="home_scope_video">ویدیو</string>
+    <string name="home_minutes">%1$d دقیقه</string>
+    <string name="home_time_mix">چقدر وقت داری؟</string>
+    <string name="home_play_mix">پخش %1$d قطعه · %2$s</string>
+    <string name="home_no_fit">قطعه‌ای با این زمان پیدا نشد. زمان بیشتری انتخاب کن.</string>
+    <string name="home_open_related">ویدیوی هم‌نام · %1$s</string>
+    <string name="home_moments">لحظه‌های من</string>
+    <string name="home_rediscover">دوباره گوش کن</string>
+    <string name="home_continue_only">ادامهٔ تماشا</string>
+    <string name="home_tools_title">کشف در خانه</string>
+    <string name="home_tools_hint">میکس زمان‌دار، نشانک‌ها و ویدیوهای هم‌نام</string>
+    <string name="home_hide_history">پنهان کردن سابقه در خانه</string>
+    <string name="home_hide_hint">جلسه‌های قبلی، نشانک‌ها و پیشنهادهای شخصی پنهان می‌شوند. پخش فعال همچنان دیده می‌شود.</string>
+    <string name="home_panel_size">اندازهٔ پنل پخش</string>
+    <string name="home_panel_small">فشرده</string>
+    <string name="home_panel_standard">معمولی</string>
+    <string name="home_panel_large">بزرگ</string>
+    <string name="home_video_library">باز کردن پوشه‌های ویدیو</string>
+</resources>

@@ -253,10 +253,18 @@ fun HomeCustomizationScreen(
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             CustomizationSwitchRow(
                                 icon = Icons.Rounded.Bolt,
-                                title = stringResource(R.string.home_pref_entry_quick_actions_title),
-                                subtitle = stringResource(R.string.home_pref_entry_quick_actions_subtitle),
-                                checked = layoutPrefs.showQuickActionsOnEntryCards,
-                                onCheckedChange = viewModel::setShowQuickActionsOnEntryCards
+                                title = stringResource(R.string.home_tools_title),
+                                subtitle = stringResource(R.string.home_tools_hint),
+                                checked = layoutPrefs.showHomeTools,
+                                onCheckedChange = { value -> viewModel.updateLayout { it.copy(showHomeTools = value) } }
+                            )
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            CustomizationSwitchRow(
+                                icon = Icons.Rounded.GridView,
+                                title = stringResource(R.string.home_hide_history),
+                                subtitle = stringResource(R.string.home_hide_hint),
+                                checked = layoutPrefs.hideHomeHistory,
+                                onCheckedChange = { value -> viewModel.updateLayout { it.copy(hideHomeHistory = value) } }
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             CustomizationSwitchRow(
@@ -276,6 +284,17 @@ fun HomeCustomizationScreen(
                             )
                             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
                             Spacer(Modifier.height(2.dp))
+                            Text(stringResource(R.string.home_panel_size), style = MaterialTheme.typography.labelLarge)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(R.string.home_panel_small, R.string.home_panel_standard, R.string.home_panel_large)
+                                    .forEachIndexed { index, label ->
+                                        FilterChip(
+                                            selected = layoutPrefs.monitorSize == index,
+                                            onClick = { viewModel.updateLayout { it.copy(monitorSize = index) } },
+                                            label = { Text(stringResource(label)) }
+                                        )
+                                    }
+                            }
                             Text(
                                 text = stringResource(R.string.home_pref_recent_limit_title),
                                 style = MaterialTheme.typography.labelLarge,
