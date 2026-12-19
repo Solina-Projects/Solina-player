@@ -141,6 +141,7 @@ import app.solina.player.presentation.components.DismissUndoBar
 import app.solina.player.presentation.components.DrawerDestination
 import app.solina.player.presentation.components.MiniPlayerBottomSpacer
 import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.PlayerBarJoinDp
 import app.solina.player.presentation.components.PlayerInternalNavigationBar
 import app.solina.player.presentation.components.PlayerNavigationRail
 import app.solina.player.presentation.components.SmartMixHost
@@ -959,6 +960,63 @@ class MainActivity : ComponentActivity() {
         val isInPictureInPicture by _isInPictureInPicture.collectAsStateWithLifecycle()
         val isVideoPlaying by videoPlaybackHolder.isPlaying.collectAsStateWithLifecycle()
         val currentVideoItem by videoPlaybackHolder.currentVideo.collectAsStateWithLifecycle()
+        val showPlayerContentInitially by remember {
+            playerViewModel.stablePlayerState
+                .map { it.currentSong?.id != null }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = false)
+        // Home monitor round 2 (2026-12-02): ONE now-playing
+        // bar in every section except Home — music takes the
+        // animated-EQ mini-player shape, video the small
+        // square video bar. Only one shows at a time:
+        // video playing > music playing > video paused
+        // (resume) > music paused. The full video player,
+        // the Recap story and the nav-bar radius screen
+        // hide both bars.
+        val routesWithHiddenMiniPlayer = remember {
+            setOf(
+                Screen.NavBarCrRad.route,
+                Screen.Recap.route,
+                Screen.Home.route
+            )
+        }
+        val shouldHideMiniPlayer by remember(currentRoute) {
+            derivedStateOf {
+                val route = currentRoute.orEmpty()
+                route in routesWithHiddenMiniPlayer ||
+                    route.startsWith("video_player")
+            }
+        }
+        val videoResumeUri by userPreferencesRepository.videoResumeUriFlow
+            .collectAsStateWithLifecycle(initialValue = null)
+        val isMusicPlaying by remember(playerViewModel) {
+            playerViewModel.stablePlayerState
+                .map { it.isPlaying }
+                .distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = false)
+        val videoHasContent = currentVideoItem != null || videoResumeUri != null
+        val showVideoNowPlaying = when {
+            !videoHasContent -> false
+            isVideoPlaying -> true
+            isMusicPlaying -> false
+            else -> true
+        }
+        val showMusicNowPlaying = when {
+            !showPlayerContentInitially -> false
+            isVideoPlaying -> false
+            isMusicPlaying -> true
+            videoHasContent -> false
+            else -> true
+        }
+        val hideMusicMiniPlayer = shouldHideMiniPlayer || !showMusicNowPlaying
+        val musicMiniPlayerVisible = showPlayerContentInitially && !hideMusicMiniPlayer
+
+        var videoBarRendered by remember { mutableStateOf(false) }
+        val hasDockedPlayer = !isNavBarEffectivelyHidden && (
+            (musicMiniPlayerVisible && !isMiniPlayerDismissing) ||
+                (showVideoNowPlaying && !shouldHideMiniPlayer && videoBarRendered)
+        )
+
         val videoDisplaySize by videoPlaybackHolder.displaySize.collectAsStateWithLifecycle()
         val inVideoPlayerRoute = currentRoute?.startsWith("video_player") == true
 
@@ -1087,12 +1145,7 @@ class MainActivity : ComponentActivity() {
                         ),
                 bottomBar = {
                     if (!useNavigationRail && shouldRenderNavigationBar) {
-                        val currentSongId by remember {
-                            playerViewModel.stablePlayerState
-                                .map { it.currentSong?.id }
-                                .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = null)
-                        val showPlayerContentArea = currentSongId != null
+                        val showPlayerContentArea = showPlayerContentInitially
                         val navBarElevation = 3.dp
 
                         val animatedNavBarCornerRadius = animateDpAsState(
@@ -1101,8 +1154,8 @@ class MainActivity : ComponentActivity() {
                             label = "NavBarCornerRadius"
                         )
 
-                        val animatedDefaultTopCornerRadius = animateDpAsState(
-                            targetValue = if (showPlayerContentArea && !isMiniPlayerDismissing) 10.dp else navBarCornerRadius.dp,
+                        val animatedTopCornerRadius = animateDpAsState(
+                            targetValue = if (hasDockedPlayer) PlayerBarJoinDp.dp else navBarCornerRadius.dp,
                             animationSpec = tween(400),
                             label = "NavBarDefaultTopCornerRadius"
                         )
@@ -1152,7 +1205,7 @@ class MainActivity : ComponentActivity() {
                                     .graphicsLayer {
                                         val fraction = playerViewModel.playerContentExpansionFraction.value
                                         val topDp = when {
-                                            navBarStyle == NavBarStyle.DEFAULT -> animatedDefaultTopCornerRadius.value
+                                            hasDockedPlayer || navBarStyle == NavBarStyle.DEFAULT -> animatedTopCornerRadius.value
                                             navBarStyle == NavBarStyle.FULL_WIDTH -> lerp(navBarCornerRadius.dp, 26.dp, fraction)
                                             showPlayerContentArea -> if (fraction < 0.2f) {
                                                 lerp(navBarCornerRadius.dp, 26.dp, (fraction / 0.2f).coerceIn(0f, 1f))
@@ -1193,57 +1246,6 @@ class MainActivity : ComponentActivity() {
                         val screenHeightPx = remember(containerHeight, density) {
                             with(density) { containerHeight.toPx() }
                         }
-
-                        val showPlayerContentInitially by remember {
-                            playerViewModel.stablePlayerState
-                                .map { it.currentSong?.id != null }
-                                .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = false)
-                        // Home monitor round 2 (2026-12-02): ONE now-playing
-                        // bar in every section except Home — music takes the
-                        // animated-EQ mini-player shape, video the small
-                        // square video bar. Only one shows at a time:
-                        // video playing > music playing > video paused
-                        // (resume) > music paused. The full video player,
-                        // the Recap story and the nav-bar radius screen
-                        // hide both bars.
-                        val routesWithHiddenMiniPlayer = remember {
-                            setOf(
-                                Screen.NavBarCrRad.route,
-                                Screen.Recap.route,
-                                Screen.Home.route
-                            )
-                        }
-                        val shouldHideMiniPlayer by remember(currentRoute) {
-                            derivedStateOf {
-                                val route = currentRoute.orEmpty()
-                                route in routesWithHiddenMiniPlayer ||
-                                    route.startsWith("video_player")
-                            }
-                        }
-                        val videoResumeUri by userPreferencesRepository.videoResumeUriFlow
-                            .collectAsStateWithLifecycle(initialValue = null)
-                        val isMusicPlaying by remember(playerViewModel) {
-                            playerViewModel.stablePlayerState
-                                .map { it.isPlaying }
-                                .distinctUntilChanged()
-                        }.collectAsStateWithLifecycle(initialValue = false)
-                        val videoHasContent = currentVideoItem != null || videoResumeUri != null
-                        val showVideoNowPlaying = when {
-                            !videoHasContent -> false
-                            isVideoPlaying -> true
-                            isMusicPlaying -> false
-                            else -> true
-                        }
-                        val showMusicNowPlaying = when {
-                            !showPlayerContentInitially -> false
-                            isVideoPlaying -> false
-                            isMusicPlaying -> true
-                            videoHasContent -> false
-                            else -> true
-                        }
-                        val hideMusicMiniPlayer = shouldHideMiniPlayer || !showMusicNowPlaying
-                        val musicMiniPlayerVisible = showPlayerContentInitially && !hideMusicMiniPlayer
 
                         val miniPlayerH = with(density) { MiniPlayerHeight.toPx() }
                         val totalSheetHeightWhenContentCollapsedPx = if (musicMiniPlayerVisible) miniPlayerH else 0f
@@ -1358,6 +1360,8 @@ class MainActivity : ComponentActivity() {
                         // played, so this only places it.
                         if (showVideoNowPlaying && !shouldHideMiniPlayer) {
                             VideoMiniPlayerBar(
+                                docked = !isNavBarEffectivelyHidden,
+                                onRenderedChange = { videoBarRendered = it },
                                 navController = navController,
                                 modifier = Modifier
                                     .align(Alignment.BottomCenter)
@@ -1569,7 +1573,7 @@ private class NavBarShapeCache {
     ): androidx.compose.ui.graphics.Shape {
         if (smooth == lastSmooth &&
             !lastTopPx.isNaN() &&
-            kotlin.math.abs(topPx - lastTopPx) < 0.5f &&
+            topPx == lastTopPx &&
             kotlin.math.abs(bottomPx - lastBottomPx) < 0.5f
         ) {
             return cached

@@ -16,3 +16,17 @@ fun CornerRadii.toShape(): RoundedCornerShape = RoundedCornerShape(
     bottomEnd = bottomEnd.dp,
     bottomStart = bottomStart.dp
 )
+
+// Only the two edges facing each other use this radius.
+internal const val PlayerBarJoinDp = 5
+
+internal fun CornerRadii.videoBarCorners(docked: Boolean): CornerRadii {
+    val bottom = if (docked) PlayerBarJoinDp else 8
+    return copy(bottomStartDp = bottom, bottomEndDp = bottom)
+}
+
+internal fun CornerRadii.musicBarCorners(docked: Boolean): CornerRadii {
+    val top = (topStart + topEnd) / 2
+    val bottom = if (docked) PlayerBarJoinDp else (bottomStart + bottomEnd) / 2
+    return CornerRadii(top, top, bottom, bottom, linked)
+}

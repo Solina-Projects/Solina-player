@@ -76,6 +76,8 @@ import app.solina.player.utils.formatDuration
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoMiniPlayerBar(
+    docked: Boolean,
+    onRenderedChange: (Boolean) -> Unit,
     navController: NavController,
     modifier: Modifier = Modifier,
     videoViewModel: VideoViewModel = hiltViewModel(),
@@ -99,13 +101,7 @@ fun VideoMiniPlayerBar(
     val sectionPaletteName = appearance.videoSectionPalette
     val barHeight = MiniPlayerHeight * (barAppearance.scalePercent / 100f)
     val fontScale = appearance.fontScalePercent / 100f
-    // Round 2: the floating video bar's bottom corners are 8dp by
-    // default (like the music bar's); the top corners keep the user's
-    // appearance setting.
-    val barCorners = barAppearance.effectiveCorners.copy(
-        bottomStartDp = 8,
-        bottomEndDp = 8
-    )
+    val barCorners = barAppearance.effectiveCorners.videoBarCorners(docked)
 
     val shownVideo = currentVideo
         ?: videos.firstOrNull { it.contentUriString == resumeUri }
@@ -113,6 +109,13 @@ fun VideoMiniPlayerBar(
     if (shownVideo == null && title == null) return
 
     val uri = shownVideo?.contentUriString ?: resumeUri ?: return
+
+    // A resume URI alone does not guarantee a renderable video bar.
+    val report = androidx.compose.runtime.rememberUpdatedState(onRenderedChange)
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        report.value(true)
+        onDispose { report.value(false) }
+    }
 
     fun openFullPlayer() {
         val startPos = if (currentVideo != null) holder.positionMs.value else resumePositionMs

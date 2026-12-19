@@ -212,22 +212,12 @@ fun UnifiedPlayerSheetV2(
     val navBarCornerRadius = sanitizeNavBarCornerRadius(playerConfig.navBarCornerRadius)
     val navBarStyle = playerConfig.navBarStyle
 
-    // Round 16, item 6: the floating music bar's corner settings.
-    // The sheet's shape carries ONE top radius (both top corners)
-    // and ONE bottom radius (both bottom corners), so the two top
-    // sliders average into one top radius and the two bottom sliders
-    // into one bottom radius — the Appearance screen's note says so.
-    // The radii only shape the COLLAPSED mini bar: the sheet lerps
-    // them to 0 dp as the player expands (see the provider scaling
-    // below), so the expanded player stays square.
-    val floatingBarAppearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
-    val floatingBarCorners = floatingBarAppearance.effectiveFloatingMusicBar.effectiveCorners
-    val floatingTopRadiusState = rememberUpdatedState(
-        ((floatingBarCorners.topStart + floatingBarCorners.topEnd) / 2).dp
-    )
-    val floatingBottomRadiusState = rememberUpdatedState(
-        ((floatingBarCorners.bottomStart + floatingBarCorners.bottomEnd) / 2).dp
-    )
+    // Keep the glass layer and sheet outline aligned throughout expansion.
+    val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
+    val floatingBarCorners = appearance.effectiveFloatingMusicBar.effectiveCorners
+        .musicBarCorners(docked = !isNavBarHidden && !hideMiniPlayer)
+    val floatingTopRadiusState = rememberUpdatedState(floatingBarCorners.topStart.dp)
+    val floatingBottomRadiusState = rememberUpdatedState(floatingBarCorners.bottomStart.dp)
     // The sheet's own collapsed targets (mirrors
     // rememberSheetVisualState — top follows the nav-bar radius in
     // the default style, 32 dp otherwise; bottom is 10 dp in the
@@ -242,7 +232,7 @@ fun UnifiedPlayerSheetV2(
     )
     val collapsedSheetBottomRadiusState = rememberUpdatedState(
         if (isNavBarHidden) 32.dp
-        else if (navBarStyle == NavBarStyle.DEFAULT) 8.dp
+        else if (navBarStyle == NavBarStyle.DEFAULT) 10.dp
         else if (navBarStyle == NavBarStyle.FULL_WIDTH) 32.dp
         else navBarCornerRadius.dp
     )
@@ -662,7 +652,6 @@ fun UnifiedPlayerSheetV2(
     // transparent while the sheet is collapsed. The colour animates
     // (no pop) and flips back to solid as the full player expands —
     // the mini bar has already faded out by then.
-    val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
     val floatingGlassOn = appearance.glass.enabled && appearance.glass.miniBars
     val animatedPlayerAreaBackground by animateColorAsState(
         targetValue = if (floatingGlassOn && playerContentExpansionFraction.value < 0.5f) {
@@ -853,6 +842,7 @@ fun UnifiedPlayerSheetV2(
                             }
                         ) {
                             UnifiedPlayerMiniAndFullLayers(
+                                pillCorners = floatingBarCorners,
                                 currentSong = infrequentPlayerState.currentSong,
                                 miniPlayerScheme = miniPlayerScheme,
                                 overallSheetTopCornerRadiusProvider = overallSheetTopCornerRadiusProvider,
