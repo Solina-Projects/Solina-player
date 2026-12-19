@@ -68,7 +68,7 @@ internal fun HomePlaybackActions(
                 }) { Text(stringResource(R.string.home_save_moment)) }
             },
             dismissButton = {
-                TextButton(onClick = { captured = null }) { Text(stringResource(android.R.string.closeButtonLabel)) }
+                TextButton(onClick = { captured = null }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
