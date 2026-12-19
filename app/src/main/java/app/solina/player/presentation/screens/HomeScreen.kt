@@ -109,6 +109,7 @@ import app.solina.player.presentation.components.HomeMonitorPanel
 import app.solina.player.presentation.components.HomeDiscovery
 import app.solina.player.presentation.components.HomeMode
 import app.solina.player.presentation.components.HomeModes
+import app.solina.player.presentation.components.HomeShelf
 import app.solina.player.presentation.components.HomeOptionsBottomSheet
 import app.solina.player.presentation.components.RecentlyAddedMusicRow
 import app.solina.player.presentation.components.RecentlyAddedVideosRow
@@ -723,6 +724,21 @@ fun HomeScreen(
                     }
 
                     item(key = "home_modes") { HomeModes(mode) { mode = it } }
+                    if (mode != HomeMode.VIDEO && allSongs.isEmpty() && (mode == HomeMode.AUDIO || allVideos.isEmpty())) {
+                        item(key = "empty_audio_library") {
+                            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                Column(Modifier.padding(16.dp)) {
+                                    Text(stringResource(R.string.hub_empty), style = MaterialTheme.typography.titleMedium)
+                                    TextButton(onClick = { navController.navigateSafely(Screen.Library.route) }) {
+                                        Text(stringResource(R.string.tab_library))
+                                    }
+                                    TextButton(onClick = { settingsViewModel.refreshLibrary(); videoViewModel.refreshVideos() }) {
+                                        Text(stringResource(R.string.hub_scan))
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if (mode == HomeMode.VIDEO && allVideos.isEmpty()) {
                         item(key = "empty_video_library") {
                             TextButton(onClick = { navController.navigateSafely(Screen.VideoFolders.route) },
@@ -732,7 +748,7 @@ fun HomeScreen(
                     if (isPlaying || inlineIsPlaying || (!privateMode && when (mode) {
                         HomeMode.VIDEO -> inlineVideo != null || resumeVideo != null
                         HomeMode.AUDIO -> currentSong != null || lastPlayedSong != null || displayRecentMusic.isNotEmpty()
-                        HomeMode.ALL -> true
+                        HomeMode.ALL -> allSongs.isNotEmpty() || inlineVideo != null || resumeVideo != null
                     })) item(
                         key = "home_monitor",
                         contentType = "home_monitor"
@@ -792,9 +808,21 @@ fun HomeScreen(
                     }
 
                     if (layoutPrefs.showHomeTools && (allSongs.isNotEmpty() || allVideos.isNotEmpty())) {
+                        if (!privateMode) item(key = "home_pins") {
+                            HomeShelf(homeMediaViewModel, mode, allSongs, allVideos, layoutPrefs,
+                                update = homeCustomizationViewModel::updateLayout,
+                                navigate = { route -> navController.navigateSafely(route) },
+                                play = { queue, position, name ->
+                                    queue.firstOrNull()?.let { playerViewModel.playSongs(queue, it, name, startPositionMs = position) }
+                                },
+                                watch = { video, position ->
+                                    if (position >= 0L) holder.playBookmark(video.contentUriString, position)
+                                    else playMonitorVideo(video)
+                                })
+                        }
                         item(key = "home_discovery") {
                             HomeDiscovery(homeMediaViewModel, mode, allSongs, allVideos,
-                                remember(recentSongIds) { recentSongIds.toSet() },
+                                remember(playbackHistory) { playbackHistory.sortedByDescending { it.timestamp }.map { it.songId } },
                                 layoutPrefs.filterShortAudioInMix, privateMode, currentSong,
                                 play = { queue, position, name ->
                                     queue.firstOrNull()?.let { playerViewModel.playSongs(queue, it, name, startPositionMs = position) }

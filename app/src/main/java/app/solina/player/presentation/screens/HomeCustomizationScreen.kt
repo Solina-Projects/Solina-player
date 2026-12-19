@@ -19,6 +19,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -94,6 +97,10 @@ fun HomeCustomizationScreen(
     appearanceViewModel: AppearanceViewModel = hiltViewModel()
 ) {
     val sections by viewModel.sections.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
+    val reorder = rememberReorderableLazyListState(lazyListState = listState, onMove = { from, to ->
+        viewModel.moveSection(from.key.toString(), to.key.toString())
+    })
     val layoutPrefs by viewModel.layoutPrefs.collectAsStateWithLifecycle()
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
 
@@ -138,6 +145,7 @@ fun HomeCustomizationScreen(
         }
     ) { padding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -354,83 +362,86 @@ fun HomeCustomizationScreen(
                     val sectionId = runCatching { HomeSectionId.valueOf(section.id) }.getOrNull()
                     if (sectionId != null && sectionId != HomeSectionId.COUNTS) {
                         val index = sections.indexOf(section)
-                        Card(
-                            shape = RoundedCornerShape(20.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-                            ),
-                            elevation = CardDefaults.cardElevation(0.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ReorderableItem(state = reorder, key = section.id) { dragging ->
+                            Card(
+                                shape = RoundedCornerShape(20.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+                                ),
+                                elevation = CardDefaults.cardElevation(if (dragging) 8.dp else 0.dp)
                             ) {
-                                Box(
+                                Row(
                                     modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .background(
-                                            if (section.visible) {
-                                                MaterialTheme.colorScheme.secondaryContainer
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .draggableHandle()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(
+                                                if (section.visible) {
+                                                    MaterialTheme.colorScheme.secondaryContainer
+                                                } else {
+                                                    MaterialTheme.colorScheme.surfaceVariant
+                                                }
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = sectionId.iconVector,
+                                            contentDescription = null,
+                                            tint = if (section.visible) {
+                                                MaterialTheme.colorScheme.onSecondaryContainer
                                             } else {
-                                                MaterialTheme.colorScheme.surfaceVariant
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = sectionId.iconVector,
-                                        contentDescription = null,
-                                        tint = if (section.visible) {
-                                            MaterialTheme.colorScheme.onSecondaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = stringResource(sectionId.titleRes),
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-                                    Text(
-                                        text = if (section.visible) {
-                                            stringResource(R.string.home_customize_show)
-                                        } else {
-                                            stringResource(R.string.home_customize_hidden)
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { viewModel.moveUp(sectionId) },
-                                    enabled = index > 0
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.KeyboardArrowUp,
-                                        contentDescription = stringResource(R.string.home_customize_move_up)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { viewModel.moveDown(sectionId) },
-                                    enabled = index < sections.lastIndex
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = stringResource(R.string.home_customize_move_down)
-                                    )
-                                }
-                                Switch(
-                                    checked = section.visible,
-                                    onCheckedChange = { checked ->
-                                        viewModel.setVisible(sectionId, checked)
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(18.dp)
+                                        )
                                     }
-                                )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = stringResource(sectionId.titleRes),
+                                            style = MaterialTheme.typography.titleMedium
+                                        )
+                                        Text(
+                                            text = if (section.visible) {
+                                                stringResource(R.string.home_customize_show)
+                                            } else {
+                                                stringResource(R.string.home_customize_hidden)
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.moveUp(sectionId) },
+                                        enabled = index > 0
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                                            contentDescription = stringResource(R.string.home_customize_move_up)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { viewModel.moveDown(sectionId) },
+                                        enabled = index < sections.lastIndex
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = stringResource(R.string.home_customize_move_down)
+                                        )
+                                    }
+                                    Switch(
+                                        checked = section.visible,
+                                        onCheckedChange = { checked ->
+                                            viewModel.setVisible(sectionId, checked)
+                                        }
+                                    )
+                                }
                             }
                         }
                     }

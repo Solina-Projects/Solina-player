@@ -1,6 +1,14 @@
 package app.solina.player.presentation.components
 
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.luminance
+import kotlin.math.abs
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -140,7 +148,9 @@ fun HomeMonitorPanel(
     // saved one, not the live playback position.
     val monitorSong = currentSong ?: lastPlayedSong
     val monitorPositionMs = if (currentSong != null) musicPositionMs else lastPlayedPositionMs
-    val mode = when {
+    var overrideMode by remember(scopeMode, inlineIsPlaying, isMusicPlaying,
+        activeVideo?.contentUriString, monitorSong?.id) { mutableStateOf<MonitorMode?>(null) }
+    val mode = overrideMode ?: when {
         inlineIsPlaying && activeVideo != null -> MonitorMode.VIDEO
         isMusicPlaying -> MonitorMode.MUSIC
         scopeMode == HomeMode.VIDEO && activeVideo != null -> MonitorMode.VIDEO
@@ -159,11 +169,18 @@ fun HomeMonitorPanel(
         else -> (screenHeight * MONITOR_HEIGHT_FRACTION).coerceIn(196.dp, 230.dp)
     }
     val panelShape = RoundedCornerShape(24.dp)
+    val animatedHeight by animateDpAsState(panelHeight, label = "Monitor height")
+    val palette by playerViewModel.currentAlbumArtColorSchemePair.collectAsStateWithLifecycle()
+    val coverColor = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
+        palette?.dark?.primary else palette?.light?.primary
+    val expand by rememberUpdatedState(if (mode == MonitorMode.VIDEO) onOpenFullVideoPlayer else onOpenFullMusicPlayer)
+    val resize by rememberUpdatedState(onResize)
+    val switchable = monitorSong != null && activeVideo != null
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .height(panelHeight *
+            .height(animatedHeight *
                 LocalConfiguration.current.fontScale.coerceIn(1f, 1.5f))
             .clip(panelShape)
     ) {
@@ -181,6 +198,7 @@ fun HomeMonitorPanel(
 
             MonitorMode.MUSIC -> MonitorMusicContent(
                 song = monitorSong!!,
+                tint = coverColor ?: MaterialTheme.colorScheme.primary,
                 compact = monitorSize == 0,
                 actions = {
                     HomePlaybackActions({ HomeMoment(monitorSong, null, monitorPositionMs) },
@@ -245,6 +263,43 @@ fun HomeMonitorPanel(
                 onOpenFullPlayer = onOpenFullVideoPlayer
             )
         }
+        }
+        // Keep gestures off transport controls and the seek bar. The title
+        // area handles swipes, while the menu remains a tap-accessible fallback.
+        if (mode != MonitorMode.HERO) {
+            Box(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .padding(horizontal = 106.dp).height(62.dp)
+                .pointerInput(mode, switchable) {
+                    var delta = Offset.Zero
+                    val threshold = 26.dp.toPx()
+                    detectDragGestures(
+                        onDragStart = { delta = Offset.Zero },
+                        onDragEnd = {
+                            if (abs(delta.y) > abs(delta.x) && delta.y < -threshold) expand()
+                            else if (switchable && abs(delta.x) > threshold && abs(delta.x) > abs(delta.y)) {
+                                overrideMode = if (mode == MonitorMode.MUSIC) MonitorMode.VIDEO else MonitorMode.MUSIC
+                            }
+                        },
+                        onDrag = { change, amount -> change.consume(); delta += amount }
+                    )
+                }
+                .pointerInput(monitorSize) {
+                    var distance = 0f
+                    val threshold = 22.dp.toPx()
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { distance = 0f },
+                        onDragEnd = {
+                            if (abs(distance) > threshold) {
+                                resize((monitorSize + if (distance > 0) 1 else -1).coerceIn(0, 2))
+                            }
+                        },
+                        onDrag = { change, amount -> change.consume(); distance += amount.y }
+                    )
+                }
+            ) {
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 5.dp).size(34.dp, 4.dp)
+                    .background(Color.White.copy(alpha = 0.65f), CircleShape))
+            }
         }
     }
 }
@@ -369,6 +424,7 @@ private fun MonitorHeroContent(
 /** Music monitor: full-bleed album art + animated equalizer + transport + wave seek bar. */
 @Composable
 private fun MonitorMusicContent(
+    tint: Color,
     song: Song,
     isPlaying: Boolean,
     positionMs: Long,
@@ -396,7 +452,7 @@ private fun MonitorMusicContent(
                     Brush.verticalGradient(
                         listOf(
                             Color.Black.copy(alpha = 0.55f),
-                            Color.Black.copy(alpha = 0.15f),
+                            tint.copy(alpha = 0.22f),
                             Color.Black.copy(alpha = 0.65f)
                         )
                     )

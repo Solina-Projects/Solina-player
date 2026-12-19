@@ -18,6 +18,7 @@ import javax.inject.Inject
 @HiltViewModel
 class HomeMediaViewModel @Inject constructor(
     musicRepository: MusicRepository,
+    private val playlistStore: app.solina.player.data.preferences.PlaylistPreferencesRepository,
     customization: HomeCustomizationRepository,
     private val bookmarks: AudioBookmarkRepository,
     private val preferences: UserPreferencesRepository
@@ -42,9 +43,13 @@ class HomeMediaViewModel @Inject constructor(
         HomeMediaFilter.newest(songs, filter, 40)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, sharing, emptyList())
 
-    val audioMarks = bookmarks.getAllBookmarksFlow().map { it.take(3) }
+    val playlists = playlistStore.userPlaylistsFlow.stateIn(viewModelScope, sharing, emptyList())
+    suspend fun saveMix(name: String, songs: List<Song>) =
+        playlistStore.createPlaylist(name, songs.map { it.id })
+
+    val audioMarks = bookmarks.getAllBookmarksFlow()
         .stateIn(viewModelScope, sharing, emptyList())
-    val videoMarks = preferences.videoBookmarksFlow.map { it.take(3) }
+    val videoMarks = preferences.videoBookmarksFlow
         .stateIn(viewModelScope, sharing, emptyList())
 
     // Only the order is needed here. Avoid rebuilding the queue on position updates.

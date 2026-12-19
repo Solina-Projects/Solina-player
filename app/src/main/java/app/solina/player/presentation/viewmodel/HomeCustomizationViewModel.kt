@@ -37,6 +37,8 @@ class HomeCustomizationViewModel @Inject constructor(
         viewModelScope.launch { repository.setVisible(id, visible) }
     }
 
+    suspend fun moveSection(from: String, to: String) = repository.moveSection(from, to)
+
     fun moveUp(id: HomeSectionId) {
         viewModelScope.launch { repository.move(id, -1) }
     }

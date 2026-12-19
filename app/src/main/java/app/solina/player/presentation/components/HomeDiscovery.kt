@@ -19,6 +19,8 @@ import app.solina.player.data.model.Song
 import app.solina.player.data.model.VideoItem
 import app.solina.player.presentation.utils.HomeMediaFilter
 import app.solina.player.presentation.viewmodel.HomeMediaViewModel
+import app.solina.player.presentation.utils.HomeLibrary
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -45,7 +47,7 @@ fun HomeDiscovery(
     mode: HomeMode,
     songs: List<Song>,
     videos: List<VideoItem>,
-    recentIds: Set<String>,
+    history: List<String>,
     filter: Boolean,
     privateMode: Boolean,
     current: Song?,
@@ -61,10 +63,10 @@ fun HomeDiscovery(
         }
     }
     var minutes by rememberSaveable { mutableIntStateOf(0) }
-    val selection by produceState(emptyList<Song>(), candidates, minutes) {
+    val selection by produceState(emptyList<Song>(), candidates, minutes, history, privateMode) {
         value = emptyList()
         value = if (minutes == 0) emptyList() else withContext(Dispatchers.Default) {
-            HomeMediaFilter.timedMix(candidates, minutes)
+            HomeMediaFilter.timedMix(if (privateMode) candidates else HomeLibrary.rank(candidates, history), minutes)
         }
     }
     val shortcuts by produceState(emptyList<Shortcut>(), candidates, videos, audioMarks,
@@ -72,14 +74,14 @@ fun HomeDiscovery(
         value = withContext(Dispatchers.Default) {
             buildList {
                 if (!privateMode && mode != HomeMode.VIDEO) {
-                    audioMarks.forEach { mark ->
+                    audioMarks.take(3).forEach { mark ->
                         candidates.firstOrNull { it.id == mark.songId }?.let {
                             add(Shortcut(mark.title.ifBlank { it.title }, it, null, mark.timestampMs))
                         }
                     }
                 }
                 if (!privateMode && mode != HomeMode.AUDIO) {
-                    videoMarks.forEach { mark ->
+                    videoMarks.take(3).forEach { mark ->
                         videos.firstOrNull { it.contentUriString == mark.uri }?.let {
                             add(Shortcut(mark.title.ifBlank { it.displayTitle }, null, it, mark.positionMs))
                         }
@@ -96,14 +98,23 @@ fun HomeDiscovery(
             }
         }
     }
-    val rediscover by produceState(emptyList<Song>(), candidates, recentIds, privateMode) {
-        value = if (privateMode || recentIds.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
-            candidates.asSequence().filterNot { it.id in recentIds }.take(12).toList()
+    val rediscover by produceState(emptyList<Song>(), candidates, history, privateMode) {
+        value = if (privateMode || history.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
+            HomeLibrary.rediscover(candidates, history)
         }
     }
+    val album by produceState(emptyList<Song>(), candidates, history, privateMode) {
+        value = if (privateMode || history.isEmpty()) emptyList() else withContext(Dispatchers.Default) {
+            HomeLibrary.remainingAlbum(candidates, history)
+        }
+    }
+    val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
     var preview by remember(songs, minutes, filter, mode, generation) { mutableStateOf<List<Song>?>(null) }
     val mixName = stringResource(R.string.home_time_mix)
     preview?.let { tracks ->
+        var playlistName by remember(tracks) { mutableStateOf("") }
+        var saving by remember(tracks) { mutableStateOf(false) }
         AlertDialog(
             onDismissRequest = { preview = null },
             title = { Text(stringResource(R.string.home_play_mix, tracks.size,
@@ -111,7 +122,22 @@ fun HomeDiscovery(
             text = {
                 Column {
                     Text(stringResource(R.string.home_mix_replace), style = MaterialTheme.typography.bodySmall)
-                    LazyColumn(Modifier.heightIn(max = 300.dp)) {
+                    OutlinedTextField(playlistName, { playlistName = it.take(80) },
+                        label = { Text(stringResource(R.string.hub_playlist_name)) }, singleLine = true)
+                    if (playlistName.isNotBlank()) TextButton(enabled = !saving, onClick = {
+                        saving = true
+                        scope.launch {
+                            try {
+                                model.saveMix(playlistName.trim(), tracks)
+                                android.widget.Toast.makeText(context, R.string.hub_saved, android.widget.Toast.LENGTH_SHORT).show()
+                                preview = null
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                            catch (_: Exception) {
+                                android.widget.Toast.makeText(context, R.string.hub_failure, android.widget.Toast.LENGTH_SHORT).show()
+                            } finally { saving = false }
+                        }
+                    }) { Text(stringResource(R.string.hub_save_mix)) }
+                    LazyColumn(Modifier.heightIn(max = 260.dp)) {
                         itemsIndexed(tracks) { index, song ->
                             Row(Modifier.fillMaxWidth().padding(vertical = 8.dp),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -144,7 +170,7 @@ fun HomeDiscovery(
     Surface(Modifier.fillMaxWidth().padding(horizontal = 16.dp), shape = RoundedCornerShape(24.dp),
         color = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (mode != HomeMode.VIDEO) {
+            if (mode != HomeMode.VIDEO && songs.isNotEmpty()) {
                 Text(mixName, style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf(10, 20, 45, 60).forEach { duration ->
@@ -158,6 +184,12 @@ fun HomeDiscovery(
                     else FilledTonalButton(onClick = { preview = selection }) {
                         Text(stringResource(R.string.home_mix_preview, selection.size,
                             HomeMediaFilter.formatCompactMixDuration(selection.sumOf { it.duration })))
+                    }
+                }
+                if (!privateMode && album.isNotEmpty()) {
+                    TextButton(onClick = { play(album, 0L, album.first().album) }) {
+                        Text(stringResource(R.string.hub_album_continue, album.first().album, album.size),
+                            maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
                 if (!privateMode && rediscover.isNotEmpty()) {

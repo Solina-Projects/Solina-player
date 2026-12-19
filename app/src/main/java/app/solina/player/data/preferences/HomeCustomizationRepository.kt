@@ -71,6 +71,8 @@ data class HomeLayoutPreferences(
     val showBuildBadgeInTopBar: Boolean = false,
     val recentCardsLimit: Int = 12,
     val monitorSize: Int = 1,
+    val homePins: List<String> = emptyList(),
+    val mediaPairs: Map<String, String> = emptyMap(),
     val hideHomeHistory: Boolean = false,
     val showHomeTools: Boolean = true,
     val sectionSpacingDp: Int = 20
@@ -143,6 +145,16 @@ class HomeCustomizationRepository @Inject constructor(
 
     fun isVisible(sections: List<HomeSectionConfig>, id: HomeSectionId): Boolean =
         sections.firstOrNull { it.id == id.name }?.visible ?: true
+
+    suspend fun moveSection(from: String, to: String) {
+        updateSections { sections ->
+            val start = sections.indexOfFirst { it.id == from }
+            val end = sections.indexOfFirst { it.id == to }
+            if (start < 0 || end < 0 || start == end) return@updateSections sections
+            sections.toMutableList().apply { add(end, removeAt(start)) }
+                .mapIndexed { index, section -> section.copy(order = index) }
+        }
+    }
 
     suspend fun setVisible(id: HomeSectionId, visible: Boolean) {
         updateSections { sections ->

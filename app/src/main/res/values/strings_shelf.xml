@@ -1,0 +1,21 @@
+<resources>
+    <string name="hub_pins">Manage pins</string>
+    <string name="hub_album">Albums</string>
+    <string name="hub_list">Playlists</string>
+    <string name="hub_music_folder">Music folders</string>
+    <string name="hub_video_folder">Video folders</string>
+    <string name="hub_audio_marks">Audio moments</string>
+    <string name="hub_video_marks">Video moments</string>
+    <string name="hub_link">Pair music and video</string>
+    <string name="hub_unlink">Unlink</string>
+    <string name="hub_pick_song">Choose a song</string>
+    <string name="hub_pick_video">Choose its video</string>
+    <string name="hub_pinned">Pinned</string>
+    <string name="hub_album_continue">Finish %1$s · %2$d tracks</string>
+    <string name="hub_playlist_name">Playlist name (optional)</string>
+    <string name="hub_save_mix">Save playlist</string>
+    <string name="hub_saved">Playlist saved</string>
+    <string name="hub_failure">Could not save playlist</string>
+    <string name="hub_empty">No music found yet</string>
+    <string name="hub_scan">Scan library again</string>
+</resources>

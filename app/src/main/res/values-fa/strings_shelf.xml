@@ -1,0 +1,21 @@
+<resources>
+    <string name="hub_pins">مدیریت سنجاق‌ها</string>
+    <string name="hub_album">آلبوم‌ها</string>
+    <string name="hub_list">فهرست‌های پخش</string>
+    <string name="hub_music_folder">پوشه‌های موسیقی</string>
+    <string name="hub_video_folder">پوشه‌های ویدیو</string>
+    <string name="hub_audio_marks">لحظه‌های صوتی</string>
+    <string name="hub_video_marks">لحظه‌های ویدیو</string>
+    <string name="hub_link">جفت کردن آهنگ و ویدیو</string>
+    <string name="hub_unlink">جداسازی</string>
+    <string name="hub_pick_song">آهنگ را انتخاب کن</string>
+    <string name="hub_pick_video">ویدیوی مرتبط را انتخاب کن</string>
+    <string name="hub_pinned">سنجاق شده</string>
+    <string name="hub_album_continue">ادامهٔ %1$s · %2$d قطعه</string>
+    <string name="hub_playlist_name">نام فهرست پخش (اختیاری)</string>
+    <string name="hub_save_mix">ذخیرهٔ فهرست پخش</string>
+    <string name="hub_saved">فهرست پخش ذخیره شد</string>
+    <string name="hub_failure">ذخیرهٔ فهرست پخش انجام نشد</string>
+    <string name="hub_empty">هنوز آهنگی پیدا نشده</string>
+    <string name="hub_scan">جست‌وجوی دوبارهٔ فایل‌ها</string>
+</resources>
