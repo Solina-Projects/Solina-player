@@ -61,7 +61,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -143,7 +145,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -289,6 +291,7 @@ fun VideoPlayerScreen(
         interactionTick++
     }
 
+    var quickRowTouchActive by remember { mutableStateOf(false) }
     var touchActive by remember { mutableStateOf(false) }
     var scrubbing by remember { mutableStateOf(false) }
     var zoomScale by remember { mutableStateOf(1f) }
@@ -367,10 +370,10 @@ fun VideoPlayerScreen(
 
     LaunchedEffect(
         barsVisible, interactionTick, isPlaying, anyMenuOpen,
-        speedMode, speedBarVisible, touchActive, scrubbing
+        speedMode, speedBarVisible, touchActive, quickRowTouchActive, scrubbing
     ) {
         if (barsVisible && isPlaying && !anyMenuOpen &&
-            !speedMode && !speedBarVisible && !touchActive && !scrubbing
+            !speedMode && !speedBarVisible && !touchActive && !quickRowTouchActive && !scrubbing
         ) {
             delay(4_000)
             barsVisible = false
@@ -942,6 +945,11 @@ fun VideoPlayerScreen(
                     enter = slideInHorizontally(animationSpec = tween(250)) { it } + fadeIn(),
                     exit = slideOutHorizontally(animationSpec = tween(200)) { it } + fadeOut()
                 ) {
+                    val quickRowState = rememberLazyListState()
+                    // Give the user the full reading interval after a fling settles.
+                    LaunchedEffect(quickRowState.isScrollInProgress) {
+                        if (!quickRowState.isScrollInProgress) poke()
+                    }
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                     Box(
                         modifier = Modifier
@@ -958,12 +966,18 @@ fun VideoPlayerScreen(
                                     Color.White.copy(alpha = 0.12f),
                                     RoundedCornerShape(24.dp)
                                 )
-                                .quickRowSwipeToClose(controlsExpanded) { controlsExpanded = false; poke() }
+                                .quickRowSwipeToClose(
+                                    enabled = controlsExpanded,
+                                    state = quickRowState,
+                                    onTouch = { quickRowTouchActive = it },
+                                    onClose = { controlsExpanded = false; poke() }
+                                )
                         ) {
                             // Keep the button order RTL as before — only the
                             // container positioning is forced LTR above.
                             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                             LazyRow(
+                                state = quickRowState,
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1985,37 +1999,47 @@ private fun VideoRoundControlButton(
     }
 }
 
-/**
- * Round 20: swipe-to-close for the quick-action row. This observes only — it
- * never consumes the drag, so the LazyRow underneath keeps scrolling normally
- * on slow drags (back/forward through its buttons). A fast fling toward the
- * physical right wall (screen +x) closes the row instead.
- */
+// The RTL row scrolls toward its last item on a physical right swipe.
+// Snapshot the edge before LazyRow sees DOWN. A fling reaching the edge
+// cannot turn into a close until the user lifts and starts a new gesture.
 private fun Modifier.quickRowSwipeToClose(
     enabled: Boolean,
+    state: LazyListState,
+    onTouch: (Boolean) -> Unit,
     onClose: () -> Unit
-): Modifier = if (!enabled) this else this.pointerInput(onClose) {
+): Modifier = if (!enabled) this else pointerInput(state) {
+    val threshold = maxOf(viewConfiguration.touchSlop, 24.dp.toPx())
     awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        val tracker = VelocityTracker()
-        tracker.addPosition(down.uptimeMillis, down.position)
-        var totalDx = 0f
-        var lastPosition = down.position
-        while (true) {
-            val event = awaitPointerEvent()
-            val pressed = event.changes.filter { it.pressed }
-            if (pressed.isEmpty()) break
-            val change = pressed.firstOrNull { it.id == down.id } ?: pressed.first()
-            totalDx += change.position.x - lastPosition.x
-            lastPosition = change.position
-            tracker.addPosition(change.uptimeMillis, change.position)
-        }
-        val velocityX = runCatching { tracker.calculateVelocity().x }.getOrDefault(0f)
-        if (velocityX > 900f && totalDx > 24f) {
-            onClose()
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val startedAtEnd = state.layoutInfo.totalItemsCount > 0 && !state.canScrollForward
+        onTouch(true)
+        try {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val change = event.changes.singleOrNull() ?: break
+                if (change.id != down.id) break
+                if (!change.pressed) {
+                    val delta = change.position - down.position
+                    if (shouldCollapseQuickRow(
+                            startedAtEnd, !state.canScrollForward, delta.x, delta.y, threshold
+                        )
+                    ) onClose()
+                    break
+                }
+            }
+        } finally {
+            onTouch(false)
         }
     }
 }
+
+internal fun shouldCollapseQuickRow(
+    startedAtEnd: Boolean,
+    endedAtEnd: Boolean,
+    dx: Float,
+    dy: Float,
+    threshold: Float
+): Boolean = startedAtEnd && endedAtEnd && dx >= threshold && dx > abs(dy)
 
 @Composable
 private fun VideoControlsArrowIcon(
