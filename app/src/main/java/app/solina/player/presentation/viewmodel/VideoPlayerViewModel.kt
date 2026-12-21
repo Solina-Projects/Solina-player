@@ -433,6 +433,39 @@ class VideoPlayerViewModel @Inject constructor(
 
     val aPointMs: StateFlow<Long> = videoPlaybackHolder.aPointMs
     val bPointMs: StateFlow<Long> = videoPlaybackHolder.bPointMs
+    val playbackChoices = userPreferencesRepository.videoPlaybackSettingsMapFlow
+    private var zoomWrite: kotlinx.coroutines.Job? = null
+    fun rememberZoom(uri: String, scale: Float) {
+        zoomWrite?.cancel()
+        zoomWrite = viewModelScope.launch {
+            kotlinx.coroutines.delay(300)
+            userPreferencesRepository.saveVideoZoom(uri, scale)
+        }
+    }
+    fun markIntro(uri: String, ms: Long) {
+        viewModelScope.launch { userPreferencesRepository.saveIntroEnd(uri, ms) }
+    }
+    private val exporting = MutableStateFlow(false)
+    val exportingClip = exporting.asStateFlow()
+
+    fun exportClip(context: android.content.Context, source: String, target: Uri, start: Long, end: Long) {
+        if (!exporting.compareAndSet(false, true)) return
+        val ctx = context.applicationContext
+        viewModelScope.launch {
+            try {
+                app.solina.player.data.media.ClipExporter.export(ctx, Uri.parse(source), target, start, end)
+                android.widget.Toast.makeText(ctx, app.solina.player.R.string.study_saved, android.widget.Toast.LENGTH_LONG).show()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                android.widget.Toast.makeText(ctx, app.solina.player.R.string.study_failed, android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                exporting.value = false
+            }
+        }
+    }
+
+    fun repeatRange(start: Long, end: Long) = videoPlaybackHolder.repeatRange(start, end)
     fun tapABRepeat() = videoPlaybackHolder.tapABRepeat()
     fun clearABRepeat() = videoPlaybackHolder.clearABRepeat()
 

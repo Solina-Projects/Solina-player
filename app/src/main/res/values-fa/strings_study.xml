@@ -1,0 +1,21 @@
+<resources>
+    <string name="study_invalid">فایل معتبر SRT یا WebVTT تا ۳ مگابایت انتخاب کنید</string>
+    <string name="study_choose">افزودن زیرنویس دوم (SRT / VTT)</string>
+    <string name="study_remove">حذف زیرنویس دوم</string>
+    <string name="study_repeat">تکرار جملهٔ فعلی زیرنویس دوم</string>
+    <string name="study_gap">این لحظه زیرنویس ندارد</string>
+    <string name="study_stop">توقف تکرار</string>
+    <string name="study_mark">ثبت زمان فعلی به‌عنوان پایان تیتراژ</string>
+    <string name="study_clear">حذف نشانهٔ پایان تیتراژ</string>
+    <string name="study_skip">رد کردن تیتراژ</string>
+    <string name="study_export">ذخیرهٔ بازهٔ A–B به‌صورت MP4</string>
+    <string name="study_exporting">در حال ذخیرهٔ کلیپ…</string>
+    <string name="study_saved">کلیپ ذخیره شد</string>
+    <string name="study_failed">ذخیرهٔ کلیپ انجام نشد</string>
+    <string name="study_dynamic">پویا از پس‌زمینه</string>
+    <string name="study_pure">ساده</string>
+    <string name="study_cinema">سینمایی</string>
+    <string name="study_classic">کلاسیک</string>
+    <string name="study_no_tempo">برچسب سرعت خوانا در این بازه پیدا نشد</string>
+    <string name="study_cancel_scan">خواندن سرعت ضرب · لغو</string>
+</resources>

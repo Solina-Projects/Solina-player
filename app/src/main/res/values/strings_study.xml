@@ -1,0 +1,21 @@
+<resources>
+    <string name="study_invalid">Choose a valid SRT or WebVTT file up to 3 MB</string>
+    <string name="study_choose">Add second subtitle (SRT / VTT)</string>
+    <string name="study_remove">Remove second subtitle</string>
+    <string name="study_repeat">Repeat current line of second subtitle</string>
+    <string name="study_gap">No subtitle at this time</string>
+    <string name="study_stop">Stop repeating</string>
+    <string name="study_mark">Set current time as end of intro</string>
+    <string name="study_clear">Clear intro marker</string>
+    <string name="study_skip">Skip intro</string>
+    <string name="study_export">Export A–B clip as MP4</string>
+    <string name="study_exporting">Exporting clip…</string>
+    <string name="study_saved">Clip saved</string>
+    <string name="study_failed">Clip export failed</string>
+    <string name="study_dynamic">Dynamic wallpaper</string>
+    <string name="study_pure">Pure</string>
+    <string name="study_cinema">Cinema</string>
+    <string name="study_classic">Classic</string>
+    <string name="study_no_tempo">No readable tempo tags in this range</string>
+    <string name="study_cancel_scan">Reading BPM · Cancel</string>
+</resources>

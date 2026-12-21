@@ -22,6 +22,6 @@ fun groupVideosByFolder(videos: List<VideoItem>): List<VideoFolder> =
             VideoFolder(
                 path = folderPath,
                 name = folderPath.substringAfterLast('/').ifBlank { "" },
-                videos = folderVideos
+                videos = EpisodeOrder.sorted(folderVideos)
             )
         }

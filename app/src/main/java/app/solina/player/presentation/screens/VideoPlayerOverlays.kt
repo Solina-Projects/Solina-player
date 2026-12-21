@@ -393,6 +393,7 @@ fun VideoSubtitlePanelSheet(
     selectedSubtitleTrack: Int,
     onSelectTrack: (Int) -> Unit,
     onOpenFile: () -> Unit,
+    studyControls: @Composable () -> Unit,
     subtitleStyle: VideoSubtitleStyle,
     onTextSize: (Float) -> Unit,
     onTextColor: (Int) -> Unit,
@@ -420,6 +421,7 @@ fun VideoSubtitlePanelSheet(
             selectedSubtitleTrack = selectedSubtitleTrack,
             onSelectTrack = onSelectTrack,
             onOpenFile = onOpenFile,
+            studyControls = studyControls,
             subtitleStyle = subtitleStyle,
             onTextSize = onTextSize,
             onTextColor = onTextColor,
@@ -444,6 +446,7 @@ fun VideoSubtitlePanelContent(
     selectedSubtitleTrack: Int,
     onSelectTrack: (Int) -> Unit,
     onOpenFile: () -> Unit,
+    studyControls: @Composable () -> Unit,
     subtitleStyle: VideoSubtitleStyle,
     onTextSize: (Float) -> Unit,
     onTextColor: (Int) -> Unit,
@@ -513,6 +516,7 @@ fun VideoSubtitlePanelContent(
             )
         }
         Spacer(Modifier.height(12.dp))
+        studyControls()
         if (onSubtitleDelay != null) {
             Text(
                 text = stringResource(R.string.video_subtitle_delay),
@@ -1008,6 +1012,7 @@ fun VideoQueueDialog(
 /** Bookmarks dialog with scrollable bookmark list. */
 @Composable
 fun VideoBookmarksDialog(
+    introActions: @Composable () -> Unit,
     bookmarks: List<VideoBookmark>,
     onAdd: () -> Unit,
     onJump: (Long) -> Unit,
@@ -1019,6 +1024,7 @@ fun VideoBookmarksDialog(
         title = stringResource(R.string.video_bookmarks_title)
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
+            introActions()
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier

@@ -13,6 +13,8 @@ import android.provider.OpenableColumns
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.widget.Toast
+import app.solina.player.data.media.StudyCue
+import app.solina.player.data.media.StudyCaptions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.OptIn
@@ -294,7 +296,12 @@ fun VideoPlayerScreen(
     var quickRowTouchActive by remember { mutableStateOf(false) }
     var touchActive by remember { mutableStateOf(false) }
     var scrubbing by remember { mutableStateOf(false) }
-    var zoomScale by remember { mutableStateOf(1f) }
+    val activeUri = currentVideo?.contentUriString
+    val choicesMap by videoPlayerViewModel.playbackChoices.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val choices = activeUri?.let { choicesMap[it] }
+    var liveZoom by remember(activeUri) { mutableStateOf<Float?>(null) }
+    val zoomScale = liveZoom ?: choices?.zoom ?: 1f
+    val introEnd = choices?.introEndMs ?: 0L
     var speedMode by remember { mutableStateOf(false) }
     var speedBarVisible by remember { mutableStateOf(false) }
     var holdSpeedPinned by remember { mutableStateOf(false) }
@@ -484,6 +491,53 @@ fun VideoPlayerScreen(
     }
 
     // Subtitle document picker
+    var studyCues by remember(activeUri) { mutableStateOf(emptyList<StudyCue>()) }
+    var pendingVideo by rememberSaveable { mutableStateOf<String?>(null) }
+    val studyPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { file ->
+        if (file != null && pendingVideo == activeUri) {
+            scope.launch {
+                val parsed = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openInputStream(file)?.use { StudyCaptions.read(it) }
+                    }.getOrNull().orEmpty()
+                }
+                if (parsed.isEmpty()) Toast.makeText(context, R.string.study_invalid, Toast.LENGTH_SHORT).show()
+                else studyCues = parsed
+            }
+        }
+    }
+    val studyControls: @Composable () -> Unit = {
+        TextButton(onClick = {
+            if (studyCues.isEmpty()) {
+                pendingVideo = activeUri
+                studyPicker.launch(arrayOf("*/*"))
+            } else studyCues = emptyList()
+        }) { Text(stringResource(if (studyCues.isEmpty()) R.string.study_choose else R.string.study_remove), color = Color.White) }
+        if (studyCues.isNotEmpty() || bPointMs >= 0L) {
+            TextButton(onClick = {
+                if (bPointMs >= 0L) videoPlayerViewModel.clearABRepeat()
+                else {
+                    val cue = StudyCaptions.at(studyCues, videoPlayerViewModel.currentPositionMs())
+                    if (cue == null) Toast.makeText(context, R.string.study_gap, Toast.LENGTH_SHORT).show()
+                    else {
+                        videoPlayerViewModel.repeatRange(cue.start, cue.end)
+                        showSubtitlePanel = false
+                    }
+                }
+            }) { Text(stringResource(if (bPointMs >= 0L) R.string.study_stop else R.string.study_repeat), color = Color.White) }
+        }
+    }
+    val exportingClip by videoPlayerViewModel.exportingClip.collectAsStateWithLifecycle()
+    var clipSource by rememberSaveable { mutableStateOf<String?>(null) }
+    var clipStart by rememberSaveable { mutableStateOf(-1L) }
+    var clipEnd by rememberSaveable { mutableStateOf(-1L) }
+    val clipPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { target ->
+        val source = clipSource
+        clipSource = null
+        if (target != null && source != null) {
+            videoPlayerViewModel.exportClip(context, source, target, clipStart, clipEnd)
+        }
+    }
     val subtitlePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -749,7 +803,10 @@ fun VideoPlayerScreen(
             onBrightnessChange = { videoPlayerViewModel.setGestureBrightness(it) },
             onGestureHint = { gestureHint = it },
             onFeedback = { showFeedback(it) },
-            onZoomScaleChange = { zoomScale = it },
+            onZoomScaleChange = { value ->
+                liveZoom = value
+                activeUri?.let { videoPlayerViewModel.rememberZoom(it, value) }
+            },
             onSpeedBarState = { sm, sbv ->
                 speedMode = sm
                 speedBarVisible = sbv
@@ -780,6 +837,10 @@ fun VideoPlayerScreen(
 
         // In Picture-in-Picture mode render ONLY the clean video surface.
         if (inPip) return@Box
+        if (studyCues.isNotEmpty() || introEnd > 0L) {
+            StudyOverlay(videoPlayerViewModel, studyCues, introEnd, controlsLocked,
+                Modifier.align(Alignment.TopCenter).padding(top = if (barsVisible) 84.dp else 24.dp))
+        }
 
         // 2. Smart transparent lock pill (zero dim scrim over the movie)
         if (controlsLocked) {
@@ -1456,6 +1517,7 @@ fun VideoPlayerScreen(
                             poke()
                         },
                         onOpenFile = { subtitlePicker.launch(arrayOf("*/*")) },
+            studyControls = studyControls,
                         subtitleStyle = subtitleStyle,
                         onTextSize = { videoPlayerViewModel.setSubtitleTextSize(it) },
                         onTextColor = { videoPlayerViewModel.setSubtitleTextColor(it) },
@@ -1521,6 +1583,7 @@ fun VideoPlayerScreen(
                 poke()
             },
             onOpenFile = { subtitlePicker.launch(arrayOf("*/*")) },
+            studyControls = studyControls,
             subtitleStyle = subtitleStyle,
             onTextSize = { videoPlayerViewModel.setSubtitleTextSize(it) },
             onTextColor = { videoPlayerViewModel.setSubtitleTextColor(it) },
@@ -1562,6 +1625,21 @@ fun VideoPlayerScreen(
 
     if (showBookmarksDialog) {
         VideoBookmarksDialog(
+            introActions = {
+                if (exportingClip || (aPointMs >= 0L && bPointMs > aPointMs)) {
+                    TextButton(enabled = !exportingClip && activeUri != null, onClick = {
+                        clipSource = activeUri
+                        clipStart = aPointMs
+                        clipEnd = bPointMs
+                        clipPicker.launch("Solina-" + System.currentTimeMillis() + ".mp4")
+                    }) { Text(stringResource(if (exportingClip) R.string.study_exporting else R.string.study_export), color = Color.White) }
+                }
+                TextButton(onClick = {
+                    activeUri?.let {
+                        videoPlayerViewModel.markIntro(it, if (introEnd > 0) 0L else videoPlayerViewModel.currentPositionMs())
+                    }
+                }) { Text(stringResource(if (introEnd > 0) R.string.study_clear else R.string.study_mark), color = Color.White) }
+            },
             bookmarks = bookmarks,
             onAdd = { videoPlayerViewModel.addBookmark() },
             onJump = { videoPlayerViewModel.seekTo(it) },
@@ -2179,4 +2257,27 @@ private fun formatVideoTime(positionMs: Long): String {
 private fun formatSpeedLabel(speed: Float): String {
     val text = if (speed == speed.toInt().toFloat()) speed.toInt().toString() else speed.toString()
     return "${text}×"
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun StudyOverlay(
+    player: VideoPlayerViewModel,
+    cues: List<StudyCue>,
+    introEnd: Long,
+    locked: Boolean,
+    modifier: Modifier
+) {
+    val position by player.positionMs.collectAsStateWithLifecycle()
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        StudyCaptions.at(cues, position)?.let {
+            Text(it.text, color = Color.White, maxLines = 4,
+                modifier = Modifier.background(Color.Black.copy(alpha = .7f)).padding(6.dp))
+        }
+        if (!locked && position in 0L until introEnd) {
+            TextButton(onClick = { player.seekTo(introEnd) }, modifier = Modifier.background(Color.Black.copy(alpha = .7f))) {
+                Text(stringResource(R.string.study_skip), color = Color.White)
+            }
+        }
+    }
 }

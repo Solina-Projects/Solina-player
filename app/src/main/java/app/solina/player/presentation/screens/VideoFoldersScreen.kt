@@ -1292,7 +1292,7 @@ fun VideoFolderDetailScreen(
     val allVideos by videoViewModel.videos.collectAsStateWithLifecycle()
     val progressMap by videoViewModel.videoProgressMap.collectAsStateWithLifecycle()
     val folderVideos = remember(allVideos, folderPath) {
-        allVideos.filter { it.parentFolderPath() == folderPath }
+        app.solina.player.data.model.EpisodeOrder.sorted(allVideos.filter { it.parentFolderPath() == folderPath })
     }
     val folderName = folderPath.substringAfterLast('/').ifBlank {
         stringResource(R.string.video_folder_unknown)

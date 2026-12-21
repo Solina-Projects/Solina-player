@@ -1354,6 +1354,14 @@ constructor(
     }
 
     /** Remember the gesture-set brightness for a video (0.05..1). */
+    suspend fun saveVideoZoom(uri: String, scale: Float) {
+        updateVideoPlaybackSettings(uri) { it.copy(zoom = scale.coerceIn(0.4f, 3f)) }
+    }
+
+    suspend fun saveIntroEnd(uri: String, ms: Long) {
+        updateVideoPlaybackSettings(uri) { it.copy(introEndMs = ms.coerceAtLeast(0L)) }
+    }
+
     suspend fun saveVideoBrightnessChoice(uri: String, brightness: Float) {
         updateVideoPlaybackSettings(uri) {
             it.copy(brightness = brightness.coerceIn(0.05f, 1f))

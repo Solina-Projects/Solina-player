@@ -55,6 +55,8 @@ data class VideoPlaybackSettings(
     val audioLabel: String? = null,
     val speed: Float? = null,
     val brightness: Float? = null,
+    val zoom: Float = 1f,
+    val introEndMs: Long = 0L,
     val updatedAtMs: Long = 0L
 )
 

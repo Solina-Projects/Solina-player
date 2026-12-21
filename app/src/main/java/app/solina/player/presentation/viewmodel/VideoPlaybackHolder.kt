@@ -1073,6 +1073,17 @@ class VideoPlaybackHolder @Inject constructor(
         exoPlayer?.repeatMode = next
     }
 
+    fun repeatRange(start: Long, end: Long) {
+        val player = exoPlayer ?: return
+        if (start < 0 || end <= start || (player.duration > 0 && end > player.duration)) return
+        clearABRepeat()
+        _aPointMs.value = start
+        _bPointMs.value = end
+        player.seekTo(start)
+        scheduleAbLoopMessage(end)
+        player.play()
+    }
+
     fun tapABRepeat() {
         val player = exoPlayer
         if (_aPointMs.value < 0) {
