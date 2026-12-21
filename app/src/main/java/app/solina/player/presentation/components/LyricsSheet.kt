@@ -1015,6 +1015,8 @@ fun LyricsSheet(
                     )
                 }
 
+                PracticeWaveform(currentSong?.contentUriString.orEmpty(), stablePlayerState.totalDuration,
+                    playbackPositionFlow, onBackgroundColor, onSeekTo)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

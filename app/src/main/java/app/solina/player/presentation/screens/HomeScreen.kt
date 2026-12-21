@@ -728,7 +728,7 @@ fun HomeScreen(
                         }
                     }
 
-                    item(key = "home_modes") { HomeModes(mode) { mode = it } }
+                    item(key = "home_modes") { HomeModes(mode, playerViewModel) { mode = it } }
                     if (mode != HomeMode.VIDEO && allSongs.isEmpty() && (mode == HomeMode.AUDIO || allVideos.isEmpty())) {
                         item(key = "empty_audio_library") {
                             Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {

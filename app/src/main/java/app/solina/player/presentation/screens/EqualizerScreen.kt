@@ -164,6 +164,13 @@ fun EqualizerScreen(
     equalizerViewModel: EqualizerViewModel = hiltViewModel()
 ) {
     val uiState by equalizerViewModel.uiState.collectAsStateWithLifecycle()
+    val routes: app.solina.player.presentation.viewmodel.AudioOutputViewModel = hiltViewModel()
+    val outputs by routes.outputs.collectAsStateWithLifecycle()
+    androidx.compose.runtime.DisposableEffect(routes) {
+        routes.setPickerActive(true)
+        onDispose { routes.setPickerActive(false) }
+    }
+    val endpoint = outputs.firstOrNull { it.isActive && it.kind != app.solina.player.presentation.viewmodel.AudioOutputKind.PhoneSpeaker }
 
     var showCustomPresetsSheet by remember { mutableStateOf(false) }
     var showReorderSheet by remember { mutableStateOf(false) }
@@ -316,6 +323,22 @@ fun EqualizerScreen(
                 )
             }
             
+            if (endpoint != null) item(key = "output_preset") {
+                val name = "EQ · " + endpoint.name
+                val saved = uiState.customPresets.firstOrNull { it.name == name }
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Text(name, maxLines = 1)
+                    Row(Modifier.horizontalScroll(rememberScrollState())) {
+                        TextButton(onClick = {
+                            if (saved == null) equalizerViewModel.saveCurrentAsCustomPreset(name)
+                            else equalizerViewModel.updateCustomPresetBands(name)
+                        }) { Text(stringResource(if (saved == null) R.string.study_eq_save else R.string.study_eq_update)) }
+                        if (saved != null) TextButton(onClick = { equalizerViewModel.selectPreset(saved) }) {
+                            Text(stringResource(R.string.study_eq_apply))
+                        }
+                    }
+                }
+            }
             item(key = "band_sliders") {
                 BandSlidersSection(
                     bandLevels = uiState.bandLevels,

@@ -634,19 +634,20 @@ private fun MonitorTransport(
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     contentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    large: Boolean = false
 ) {
     Row(
         modifier = modifier,
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
     ) {
-        IconButton(onClick = onPrevious, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onPrevious, modifier = Modifier.size(if (large) 64.dp else 36.dp)) {
             Icon(
                 imageVector = Icons.Rounded.SkipPrevious,
                 contentDescription = stringResource(R.string.previous_track),
                 tint = contentColor,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(if (large) 40.dp else 26.dp)
             )
         }
         Surface(
@@ -654,7 +655,7 @@ private fun MonitorTransport(
             shape = CircleShape,
             color = MaterialTheme.colorScheme.primary,
             contentColor = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.size(44.dp)
+            modifier = Modifier.size(if (large) 76.dp else 44.dp)
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
@@ -662,16 +663,16 @@ private fun MonitorTransport(
                     contentDescription = stringResource(
                         if (isPlaying) R.string.cd_pause else R.string.cd_play
                     ),
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(if (large) 44.dp else 24.dp)
                 )
             }
         }
-        IconButton(onClick = onNext, modifier = Modifier.size(36.dp)) {
+        IconButton(onClick = onNext, modifier = Modifier.size(if (large) 64.dp else 36.dp)) {
             Icon(
                 imageVector = Icons.Rounded.SkipNext,
                 contentDescription = stringResource(R.string.next_track),
                 tint = contentColor,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(if (large) 40.dp else 26.dp)
             )
         }
     }
@@ -770,6 +771,34 @@ private fun MonitorSeekBar(
                 style = MaterialTheme.typography.labelSmall,
                 color = contentColor.copy(alpha = 0.85f)
             )
+        }
+    }
+}
+
+@Composable
+internal fun CarControls(player: PlayerViewModel) {
+    val state by player.stablePlayerState.collectAsStateWithLifecycle()
+    val song = state.currentSong ?: return
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    androidx.compose.material3.AssistChip(onClick = { open = true },
+        label = { Text(stringResource(R.string.study_car)) })
+    if (!open) return
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { open = false },
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
+                modifier = Modifier.padding(12.dp)) {
+                Text(song.title, style = MaterialTheme.typography.headlineMedium, maxLines = 1)
+                Text(song.artist, style = MaterialTheme.typography.titleMedium, maxLines = 1)
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    MonitorTransport(state.isPlaying, { player.playPause() }, { player.previousSong() },
+                        { player.nextSong() }, MaterialTheme.colorScheme.onBackground, large = true)
+                }
+                Button(onClick = { open = false }) { Text(stringResource(R.string.cd_close)) }
+            }
         }
     }
 }

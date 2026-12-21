@@ -30,4 +30,10 @@
     <string name="study_ab_start">Set A</string>
     <string name="study_ab_end">Set B</string>
     <string name="study_ab_stop">Stop A–B</string>
+    <string name="study_wave">Waveform</string>
+    <string name="study_retry">Waveform unavailable · Retry</string>
+    <string name="study_eq_save">Save for this output</string>
+    <string name="study_eq_update">Update saved bands</string>
+    <string name="study_eq_apply">Apply saved bands</string>
+    <string name="study_car">Car mode</string>
 </resources>

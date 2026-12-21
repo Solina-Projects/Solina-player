@@ -30,4 +30,10 @@
     <string name="study_ab_start">ثبت A</string>
     <string name="study_ab_end">ثبت B</string>
     <string name="study_ab_stop">لغو A–B</string>
+    <string name="study_wave">شکل موج</string>
+    <string name="study_retry">شکل موج در دسترس نیست · تلاش دوباره</string>
+    <string name="study_eq_save">ذخیره برای این خروجی</string>
+    <string name="study_eq_update">به‌روزرسانی باندهای ذخیره‌شده</string>
+    <string name="study_eq_apply">اعمال باندهای ذخیره‌شده</string>
+    <string name="study_car">حالت خودرو</string>
 </resources>

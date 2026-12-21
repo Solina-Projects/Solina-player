@@ -29,13 +29,14 @@ enum class HomeMode(val label: Int) {
 }
 
 @Composable
-fun HomeModes(mode: HomeMode, onSelect: (HomeMode) -> Unit) {
+fun HomeModes(mode: HomeMode, player: app.solina.player.presentation.viewmodel.PlayerViewModel, onSelect: (HomeMode) -> Unit) {
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         HomeMode.entries.forEach { option ->
             FilterChip(selected = mode == option, onClick = { onSelect(option) },
                 label = { Text(stringResource(option.label)) }, shape = RoundedCornerShape(24.dp))
         }
+        if (mode != HomeMode.VIDEO) CarControls(player)
     }
 }
 
@@ -188,10 +189,17 @@ fun HomeDiscovery(
             if (mode != HomeMode.VIDEO && songs.isNotEmpty()) {
                 Text(mixName, style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                    val suggested = when (hour) {
+                        in 6..9 -> 20
+                        in 10..16 -> 45
+                        in 17..21 -> 60
+                        else -> 10
+                    }
                     listOf(10, 20, 45, 60).forEach { duration ->
                         FilterChip(selected = minutes == duration, onClick = {
                             minutes = if (minutes == duration) 0 else duration
-                        }, label = { Text(stringResource(R.string.home_minutes, duration)) })
+                        }, label = { Text((if (duration == suggested) "★ " else "") + stringResource(R.string.home_minutes, duration)) })
                     }
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
