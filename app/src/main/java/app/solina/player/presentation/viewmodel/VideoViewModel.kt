@@ -18,6 +18,7 @@ import app.solina.player.data.model.VideoItem
 import app.solina.player.data.model.VideoPlaylistEntry
 import app.solina.player.data.model.VideoProgressEntry
 import app.solina.player.data.preferences.UserPreferencesRepository
+import app.solina.player.data.model.parentFolderPath
 import app.solina.player.data.repository.VideoRepository
 import app.solina.player.utils.MediaStorePermissionHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -56,8 +57,23 @@ class VideoViewModel @Inject constructor(
     fun refreshVideos() { refreshTick.value++ }
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val videos: StateFlow<List<VideoItem>> = refreshTick
+    private val rawVideos = refreshTick
         .flatMapLatest { videoRepository.observeVideos() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val folderVisibility = combine(rawVideos, userPreferencesRepository.hiddenVideoPaths) { rows, hidden ->
+        (rows.map { it.parentFolderPath() }.filter { it.isNotBlank() }.toSet() + hidden)
+            .sorted().map { it to (it in hidden) }
+    }.flowOn(Dispatchers.Default)
+
+    fun toggleFolder(path: String) {
+        clearVideoSelection()
+        viewModelScope.launch { userPreferencesRepository.toggleHiddenVideoPath(path) }
+    }
+
+    val videos: StateFlow<List<VideoItem>> = combine(rawVideos, userPreferencesRepository.hiddenVideoPaths) { rows, hidden ->
+        if (hidden.isEmpty()) rows else rows.filterNot { it.parentFolderPath() in hidden }
+    }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val videoCount: StateFlow<Int> = videos
@@ -91,7 +107,12 @@ class VideoViewModel @Inject constructor(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
 
     val videoPlaylistEntries: StateFlow<List<VideoPlaylistEntry>> =
-        userPreferencesRepository.videoPlaylistFlow
+        combine(userPreferencesRepository.videoPlaylistFlow, rawVideos, userPreferencesRepository.hiddenVideoPaths) { entries, rows, hidden ->
+            if (hidden.isEmpty()) entries else {
+                val visible = rows.filterNot { it.parentFolderPath() in hidden }.mapTo(hashSetOf()) { it.contentUriString }
+                entries.filter { it.uri in visible }
+            }
+        }.flowOn(Dispatchers.Default)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     fun removeFromVideoPlaylist(uri: String) {

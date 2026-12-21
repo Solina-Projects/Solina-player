@@ -18,6 +18,7 @@ import javax.inject.Inject
 @HiltViewModel
 class HomeMediaViewModel @Inject constructor(
     musicRepository: MusicRepository,
+    private val tempo: app.solina.player.data.media.TrackBpmRepository,
     private val playlistStore: app.solina.player.data.preferences.PlaylistPreferencesRepository,
     customization: HomeCustomizationRepository,
     private val bookmarks: AudioBookmarkRepository,
@@ -44,6 +45,18 @@ class HomeMediaViewModel @Inject constructor(
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, sharing, emptyList())
 
     val playlists = playlistStore.userPlaylistsFlow.stateIn(viewModelScope, sharing, emptyList())
+    suspend fun tempoMix(candidates: List<Song>, range: IntRange): List<Song> =
+        kotlinx.coroutines.withContext(Dispatchers.IO) {
+            val result = mutableListOf<Song>()
+            for (song in candidates) {
+                kotlinx.coroutines.yield()
+                val bpm = tempo.bpmForPath(song.path) ?: continue
+                if (bpm.toInt() in range) result.add(song)
+                if (result.size == 50) break
+            }
+            result
+        }
+
     suspend fun saveMix(name: String, songs: List<Song>) =
         playlistStore.createPlaylist(name, songs.map { it.id })
 

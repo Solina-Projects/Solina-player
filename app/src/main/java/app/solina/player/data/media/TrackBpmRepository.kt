@@ -33,6 +33,11 @@ class TrackBpmRepository @Inject constructor() {
             ?.takeIf { it.isNotBlank() }
             ?: return null
 
+        return bpmForPath(filePath)
+    }
+
+    suspend fun bpmForPath(filePath: String): Float? {
+        if (filePath.isBlank()) return null
         cache.get(filePath)?.let { cached ->
             return cached as? Float
         }

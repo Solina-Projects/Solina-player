@@ -267,6 +267,7 @@ constructor(
         // controls are all persisted here in the shared settings DataStore.
         val IS_VIDEO_FOLDERS_GRID_VIEW = booleanPreferencesKey("is_video_folders_grid_view")
         val VIDEO_FOLDERS_VIEW_MODE = stringPreferencesKey("video_folders_view_mode")
+        val HIDDEN_VIDEO_PATHS = stringSetPreferencesKey("hidden_video_paths")
         val VIDEO_FOLDERS_SORT = stringPreferencesKey("video_folders_sort")
         val VIDEO_FOLDERS_SORT_ASCENDING = booleanPreferencesKey("video_folders_sort_ascending")
         val VIDEO_RESUME_URI = stringPreferencesKey("video_resume_uri")
@@ -932,6 +933,18 @@ constructor(
     }
 
     /** "TITLE" / "DATE" / "LENGTH" / "SIZE" / "RESOLUTION" / "PATH" / "TYPE". */
+    val hiddenVideoPaths = dataStore.data.map {
+        it[PreferencesKeys.HIDDEN_VIDEO_PATHS].orEmpty()
+    }.distinctUntilChanged()
+
+    suspend fun toggleHiddenVideoPath(path: String) {
+        if (path.isBlank()) return
+        dataStore.edit {
+            val paths = it[PreferencesKeys.HIDDEN_VIDEO_PATHS].orEmpty()
+            it[PreferencesKeys.HIDDEN_VIDEO_PATHS] = if (path in paths) paths - path else paths + path
+        }
+    }
+
     val videoFoldersSortFlow: Flow<String> =
         dataStore.data.map { preferences ->
             preferences[PreferencesKeys.VIDEO_FOLDERS_SORT] ?: "TITLE"

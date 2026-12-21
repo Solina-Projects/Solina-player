@@ -18,4 +18,16 @@
     <string name="study_classic">Classic</string>
     <string name="study_no_tempo">No readable tempo tags in this range</string>
     <string name="study_cancel_scan">Reading BPM · Cancel</string>
+    <string name="study_folders">Folder visibility</string>
+    <string name="study_disclaimer">Hides folders from library browsing only. Files and playback history remain accessible.</string>
+    <string name="study_show">Show</string>
+    <string name="study_hide">Hide</string>
+    <string name="study_queue_fail">Queue transfer failed. Check file and size (4 MB, 10000 tracks max).</string>
+    <string name="study_written">Queue saved</string>
+    <string name="study_missing">Tracks missing from library: %1$d</string>
+    <string name="study_save_queue">Export queue</string>
+    <string name="study_load_queue">Import queue</string>
+    <string name="study_ab_start">Set A</string>
+    <string name="study_ab_end">Set B</string>
+    <string name="study_ab_stop">Stop A–B</string>
 </resources>

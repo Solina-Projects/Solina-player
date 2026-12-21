@@ -720,6 +720,10 @@ fun SettingsCategoryScreen(
                                     description = stringResource(R.string.setcat_theme_preset_desc),
                                     options = mapOf(
                                         ThemePreset.DEFAULT to stringResource(R.string.setcat_theme_preset_default),
+                                        ThemePreset.DYNAMIC to stringResource(R.string.study_dynamic),
+                                        ThemePreset.PURE to stringResource(R.string.study_pure),
+                                        ThemePreset.CINEMA to stringResource(R.string.study_cinema),
+                                        ThemePreset.CLASSIC to stringResource(R.string.study_classic),
                                         ThemePreset.AMOLED to stringResource(R.string.setcat_theme_preset_amoled)
                                     ),
                                     selectedKey = uiState.themePreset,

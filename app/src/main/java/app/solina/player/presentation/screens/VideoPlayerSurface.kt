@@ -51,6 +51,7 @@ data class GestureHint(val label: String, val percent: Int)
 @OptIn(UnstableApi::class)
 @Composable
 fun VideoPlayerSurface(
+    videoKey: String?,
     player: ExoPlayer?,
     playerViewRef: PlayerView?,
     onPlayerViewCreated: (PlayerView) -> Unit,
@@ -113,8 +114,8 @@ fun VideoPlayerSurface(
     val latestSwapSides by rememberUpdatedState(swapSwipeSides)
 
     // Two-finger pan while zoomed in (so the edges of a zoomed picture can be reached).
-    var panX by remember { mutableStateOf(0f) }
-    var panY by remember { mutableStateOf(0f) }
+    var panX by remember(videoKey) { mutableStateOf(0f) }
+    var panY by remember(videoKey) { mutableStateOf(0f) }
     LaunchedEffect(zoomScale) {
         if (zoomScale <= 1f) {
             panX = 0f
@@ -190,7 +191,7 @@ fun VideoPlayerSurface(
             },
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(videoKey) {
                     val slopPx = viewConfiguration.touchSlop
                     var lastTapTimeMs = 0L
                     // Rapid repeat taps on the same side keep seeking (+10, +20, +30 ...).

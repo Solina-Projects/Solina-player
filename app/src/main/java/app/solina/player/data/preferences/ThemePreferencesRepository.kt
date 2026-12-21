@@ -100,5 +100,13 @@ object ThemePreset {
     const val DEFAULT = "default"
     const val AMOLED = "amoled"
 
-    fun sanitize(value: String?): String = if (value == AMOLED) AMOLED else DEFAULT
+    const val PURE = "pure"
+    const val CINEMA = "cinema"
+    const val CLASSIC = "classic"
+    const val DYNAMIC = "dynamic"
+
+    fun sanitize(value: String?): String = when (value) {
+        AMOLED, PURE, CINEMA, CLASSIC, DYNAMIC -> value
+        else -> DEFAULT
+    }
 }

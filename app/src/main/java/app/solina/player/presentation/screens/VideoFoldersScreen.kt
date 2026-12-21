@@ -131,6 +131,27 @@ fun VideoFoldersScreen(
     BackHandler(enabled = isSelectionMode) {
         videoViewModel.clearVideoSelection()
     }
+    var manageHidden by remember { mutableStateOf(false) }
+    if (manageHidden) {
+        val folders by videoViewModel.folderVisibility.collectAsStateWithLifecycle(initialValue = emptyList())
+        AlertDialog(
+            onDismissRequest = { manageHidden = false },
+            title = { Text(stringResource(R.string.study_folders)) },
+            text = {
+                Column {
+                    Text(stringResource(R.string.study_disclaimer))
+                    androidx.compose.foundation.lazy.LazyColumn {
+                        items(folders, key = { it.first }) { (path, hidden) ->
+                            TextButton(onClick = { videoViewModel.toggleFolder(path) }) {
+                                Text(stringResource(if (hidden) R.string.study_show else R.string.study_hide) + " · " + path)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { manageHidden = false }) { Text(stringResource(android.R.string.ok)) } }
+        )
+    }
     var showFavouritesDialog by remember { mutableStateOf(false) }
     var showPlaylistDialog by remember { mutableStateOf(false) }
     var sort by rememberSaveable { mutableStateOf(FolderSort.NAME) }
@@ -244,6 +265,7 @@ fun VideoFoldersScreen(
 
     if (showSettings) {
         VideoFoldersSettingsDialog(
+            onManageHidden = { showSettings = false; manageHidden = true },
             viewMode = viewMode,
             isGrid = isGrid,
             sort = folderSort,
@@ -1081,6 +1103,7 @@ private fun VideoFileGridCard(
 @Composable
 @OptIn(ExperimentalLayoutApi::class)
 private fun VideoFoldersSettingsDialog(
+    onManageHidden: () -> Unit,
     viewMode: FolderViewMode,
     isGrid: Boolean,
     sort: FolderSort,
@@ -1104,6 +1127,7 @@ private fun VideoFoldersSettingsDialog(
                     text = stringResource(R.string.video_folders_view_mode),
                     style = MaterialTheme.typography.titleMedium
                 )
+                TextButton(onClick = onManageHidden) { Text(stringResource(R.string.study_folders)) }
                 // Two rows on a phone: "All folders" + "Files" on the first,
                 // "Folders" on the second — FlowRow wraps instead of squeezing.
                 FlowRow(

@@ -497,6 +497,22 @@ fun LyricsSheet(
     var wasResetTriggered by remember { mutableStateOf(false) }
     var showSaveLyricsDialog by remember { mutableStateOf(false) }
     var showSyncControls by remember { mutableStateOf(false) }
+    var practiceA by remember(currentSong?.id) { mutableStateOf<Long?>(null) }
+    var practiceB by remember(currentSong?.id) { mutableStateOf<Long?>(null) }
+    val practiceSeek by rememberUpdatedState(onSeekTo)
+    LaunchedEffect(currentSong?.id, practiceA, practiceB, isPlaying, playbackPositionFlow) {
+        val a = practiceA ?: return@LaunchedEffect
+        val b = practiceB ?: return@LaunchedEffect
+        if (!isPlaying) return@LaunchedEffect
+        var waitingForSeek = false
+        playbackPositionFlow.collect { position ->
+            if (position < b) waitingForSeek = false
+            else if (!waitingForSeek && stablePlayerStateFlow.value.currentSong?.id == currentSong?.id) {
+                waitingForSeek = true
+                practiceSeek(a)
+            }
+        }
+    }
     var previewSeekPositionMs by remember(currentSong?.id) { mutableStateOf<Long?>(null) }
 
     var showSyncedLyrics by remember(lyrics) {
@@ -1058,8 +1074,24 @@ fun LyricsSheet(
                         onSeekPreviewChange = { previewSeekPositionMs = it },
                         isPlaying = isPlaying
                     )
+                    TextButton(onClick = {
+                        val now = playbackPositionFlow.value.coerceAtLeast(0L)
+                        val a = practiceA
+                        when {
+                            practiceB != null -> { practiceA = null; practiceB = null }
+                            a == null -> practiceA = now
+                            now >= a + 500L -> { practiceB = now; onSeekTo(a) }
+                            else -> practiceA = now
+                        }
+                    }) {
+                        Text(stringResource(when {
+                            practiceB != null -> R.string.study_ab_stop
+                            practiceA != null -> R.string.study_ab_end
+                            else -> R.string.study_ab_start
+                        }), color = onBackgroundColor)
+                    }
                 }
-                
+
                 Spacer(modifier = Modifier.height(16.dp))
 
                 LyricsFloatingToolbar(

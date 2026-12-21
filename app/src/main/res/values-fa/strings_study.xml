@@ -18,4 +18,16 @@
     <string name="study_classic">کلاسیک</string>
     <string name="study_no_tempo">برچسب سرعت خوانا در این بازه پیدا نشد</string>
     <string name="study_cancel_scan">خواندن سرعت ضرب · لغو</string>
+    <string name="study_folders">نمایش یا پنهان‌کردن پوشه‌ها</string>
+    <string name="study_disclaimer">فقط نمایش پوشه در کتابخانه تغییر می‌کند. فایل‌ها و سابقهٔ پخش همچنان در دسترس‌اند.</string>
+    <string name="study_show">نمایش</string>
+    <string name="study_hide">پنهان کردن</string>
+    <string name="study_queue_fail">انتقال صف انجام نشد. فایل را بررسی کنید (حداکثر ۴ مگابایت و ۱۰ هزار آهنگ).</string>
+    <string name="study_written">صف ذخیره شد</string>
+    <string name="study_missing">آهنگ‌های پیدا نشده در کتابخانه: %1$d</string>
+    <string name="study_save_queue">ذخیرهٔ صف</string>
+    <string name="study_load_queue">ورود صف</string>
+    <string name="study_ab_start">ثبت A</string>
+    <string name="study_ab_end">ثبت B</string>
+    <string name="study_ab_stop">لغو A–B</string>
 </resources>

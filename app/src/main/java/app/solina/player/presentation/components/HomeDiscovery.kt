@@ -51,6 +51,7 @@ fun HomeDiscovery(
     filter: Boolean,
     privateMode: Boolean,
     current: Song?,
+    queue: List<Song>,
     play: (List<Song>, Long, String) -> Unit,
     watch: (VideoItem, Long) -> Unit
 ) {
@@ -111,6 +112,20 @@ fun HomeDiscovery(
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     var preview by remember(songs, minutes, filter, mode, generation) { mutableStateOf<List<Song>?>(null) }
+    var tempoRange by remember(candidates, mode) { mutableStateOf<IntRange?>(null) }
+    LaunchedEffect(tempoRange, candidates, mode) {
+        val range = tempoRange ?: return@LaunchedEffect
+        try {
+            val tracks = model.tempoMix(candidates, range)
+            if (tracks.isEmpty()) android.widget.Toast.makeText(context, R.string.study_no_tempo, android.widget.Toast.LENGTH_SHORT).show()
+            else preview = tracks
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (_: Exception) {
+            android.widget.Toast.makeText(context, R.string.study_no_tempo, android.widget.Toast.LENGTH_SHORT).show()
+        } finally {
+            tempoRange = null
+        }
+    }
     val mixName = stringResource(R.string.home_time_mix)
     preview?.let { tracks ->
         var playlistName by remember(tracks) { mutableStateOf("") }
@@ -179,13 +194,24 @@ fun HomeDiscovery(
                         }, label = { Text(stringResource(R.string.home_minutes, duration)) })
                     }
                 }
-                if (minutes > 0) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (tempoRange != null) {
+                        TextButton(onClick = { tempoRange = null }) { Text(stringResource(R.string.study_cancel_scan)) }
+                    } else {
+                        listOf(40..89, 90..119, 120..149, 150..220).forEach { range ->
+                            AssistChip(onClick = { tempoRange = range },
+                                label = { Text("${range.first}–${range.last} BPM") })
+                        }
+                    }
+                }
+                if (minutes > 0 && tempoRange == null) {
                     if (selection.isEmpty()) Text(stringResource(R.string.home_no_fit))
                     else FilledTonalButton(onClick = { preview = selection }) {
                         Text(stringResource(R.string.home_mix_preview, selection.size,
                             HomeMediaFilter.formatCompactMixDuration(selection.sumOf { it.duration })))
                     }
                 }
+                if (!privateMode) QueueTransfer(queue, songs) { preview = it }
                 if (!privateMode && album.isNotEmpty()) {
                     TextButton(onClick = { play(album, 0L, album.first().album) }) {
                         Text(stringResource(R.string.hub_album_continue, album.first().album, album.size),

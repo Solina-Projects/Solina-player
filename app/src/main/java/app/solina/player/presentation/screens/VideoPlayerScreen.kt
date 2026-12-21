@@ -769,6 +769,7 @@ fun VideoPlayerScreen(
     ) {
         // 1. Hardware video surface + multi-touch gestures (isolated from 250ms ticks)
         VideoPlayerSurface(
+            videoKey = activeUri,
             player = player,
             playerViewRef = playerViewRef,
             onPlayerViewCreated = { playerViewRef = it },
@@ -1517,7 +1518,7 @@ fun VideoPlayerScreen(
                             poke()
                         },
                         onOpenFile = { subtitlePicker.launch(arrayOf("*/*")) },
-            studyControls = studyControls,
+                        studyControls = studyControls,
                         subtitleStyle = subtitleStyle,
                         onTextSize = { videoPlayerViewModel.setSubtitleTextSize(it) },
                         onTextColor = { videoPlayerViewModel.setSubtitleTextColor(it) },

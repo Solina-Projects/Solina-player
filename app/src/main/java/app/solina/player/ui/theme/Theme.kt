@@ -177,7 +177,28 @@ fun SolinaPlayerTheme(
 ) {
     val context = LocalContext.current
     val isAmoled = isAmoledThemePreset(themePreset)
+    val cinema = themePreset == ThemePreset.CINEMA
     val finalColorScheme = when {
+        cinema -> darkColorScheme(
+            primary = Color(0xFFFFC078), onPrimary = Color(0xFF442B00),
+            primaryContainer = Color(0xFF643E11), onPrimaryContainer = Color(0xFFFFDEB6),
+            secondary = Color(0xFFE7BDA5), background = Color(0xFF100E12),
+            surface = Color(0xFF171419), surfaceContainer = Color(0xFF241E23)
+        )
+        themePreset == ThemePreset.PURE -> if (darkTheme) darkColorScheme(
+            primary = Color.White, onPrimary = Color.Black, secondary = Color.LightGray,
+            surface = Color(0xFF191919), background = Color(0xFF121212)
+        ) else lightColorScheme(
+            primary = Color.Black, onPrimary = Color.White, secondary = Color.DarkGray,
+            surface = Color.White, background = Color(0xFFFAFAFA)
+        )
+        themePreset == ThemePreset.CLASSIC -> if (darkTheme) DarkColorScheme else LightColorScheme
+        themePreset == ThemePreset.DYNAMIC -> remember(context, darkTheme) {
+            val fallback = if (darkTheme) DarkColorScheme else LightColorScheme
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) runCatching {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }.getOrDefault(fallback) else fallback
+        }
         isAmoled -> remember(context, colorSchemePairOverride) {
             getAmoledColorScheme(context, colorSchemePairOverride)
         }
@@ -201,7 +222,7 @@ fun SolinaPlayerTheme(
     )
 
     CompositionLocalProvider(
-        LocalSolinaPlayerDarkTheme provides (darkTheme || isAmoled),
+        LocalSolinaPlayerDarkTheme provides (darkTheme || isAmoled || cinema),
         LocalSolinaPlayerAmoledTheme provides isAmoled
     ) {
         MaterialTheme(
