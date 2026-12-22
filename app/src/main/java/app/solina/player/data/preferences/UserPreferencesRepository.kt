@@ -34,6 +34,8 @@ import javax.inject.Singleton
 import kotlin.text.get
 import kotlin.text.set
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -547,11 +549,12 @@ constructor(
     }
 
     val playbackQueueSnapshotFlow: Flow<PlaybackQueueSnapshot?> =
-            dataStore.data.map { preferences ->
-                preferences[PreferencesKeys.PLAYBACK_QUEUE_SNAPSHOT]?.let { raw ->
+            dataStore.data.map { it[PreferencesKeys.PLAYBACK_QUEUE_SNAPSHOT] }
+                .distinctUntilChanged().map { snapshot ->
+                snapshot?.let { raw ->
                     runCatching { json.decodeFromString<PlaybackQueueSnapshot>(raw) }.getOrNull()
                 }
-            }.distinctUntilChanged()
+            }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     suspend fun getPlaybackQueueSnapshotOnce(): PlaybackQueueSnapshot? {
         return playbackQueueSnapshotFlow.first()
@@ -985,15 +988,6 @@ constructor(
             preferences[PreferencesKeys.VIDEO_RESUME_AT_MS] ?: 0L
         }.distinctUntilChanged()
 
-    suspend fun saveVideoResume(uri: String, positionMs: Long, title: String) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.VIDEO_RESUME_URI] = uri
-            preferences[PreferencesKeys.VIDEO_RESUME_POSITION_MS] = positionMs
-            preferences[PreferencesKeys.VIDEO_RESUME_TITLE] = title
-            preferences[PreferencesKeys.VIDEO_RESUME_AT_MS] = System.currentTimeMillis()
-        }
-    }
-
     suspend fun clearVideoResume() {
         dataStore.edit { preferences ->
             preferences.remove(PreferencesKeys.VIDEO_RESUME_URI)
@@ -1124,12 +1118,12 @@ constructor(
 
     /** All bookmarks, newest first. JSON array of [VideoBookmark]. */
     val videoBookmarksFlow: Flow<List<VideoBookmark>> =
-        dataStore.data.map { preferences ->
-            val raw = preferences[PreferencesKeys.VIDEO_BOOKMARKS_JSON] ?: return@map emptyList()
+        dataStore.data.map { it[PreferencesKeys.VIDEO_BOOKMARKS_JSON] }.distinctUntilChanged().map { raw ->
+            if (raw == null) return@map emptyList()
             runCatching {
                 json.decodeFromString<List<VideoBookmark>>(raw)
             }.getOrElse { emptyList() }
-        }.distinctUntilChanged()
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     suspend fun addVideoBookmark(bookmark: VideoBookmark) {
         dataStore.edit { preferences ->
@@ -1185,12 +1179,12 @@ constructor(
      * playlist store for video yet.
      */
     val videoPlaylistFlow: Flow<List<VideoPlaylistEntry>> =
-        dataStore.data.map { preferences ->
-            val raw = preferences[PreferencesKeys.VIDEO_PLAYLIST_JSON] ?: return@map emptyList()
+        dataStore.data.map { it[PreferencesKeys.VIDEO_PLAYLIST_JSON] }.distinctUntilChanged().map { raw ->
+            if (raw == null) return@map emptyList()
             runCatching {
                 json.decodeFromString<List<VideoPlaylistEntry>>(raw)
             }.getOrElse { emptyList() }
-        }.distinctUntilChanged()
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     /** Adds to the "Videos" playlist; returns false when already in it. */
     suspend fun addToVideoPlaylist(entry: VideoPlaylistEntry): Boolean {
@@ -1272,15 +1266,15 @@ constructor(
 
     /** Per-video watch progress map (last 200 videos) for card progress bars & resume prompts. */
     val videoProgressMapFlow: Flow<Map<String, VideoProgressEntry>> =
-        dataStore.data.map { preferences ->
-            val raw = preferences[PreferencesKeys.VIDEO_PROGRESS_MAP_JSON] ?: return@map emptyMap()
+        dataStore.data.map { it[PreferencesKeys.VIDEO_PROGRESS_MAP_JSON] }.distinctUntilChanged().map { raw ->
+            if (raw == null) return@map emptyMap()
             runCatching {
                 json.decodeFromString<List<VideoProgressEntry>>(raw)
                     .associateBy { it.uri }
             }.getOrElse { emptyMap() }
-        }.distinctUntilChanged()
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
-    suspend fun saveVideoProgress(uri: String, positionMs: Long, durationMs: Long) {
+    suspend fun saveVideoProgress(uri: String, positionMs: Long, durationMs: Long, resumeTitle: String? = null) {
         dataStore.edit { preferences ->
             val current = runCatching {
                 json.decodeFromString<List<VideoProgressEntry>>(
@@ -1301,7 +1295,20 @@ constructor(
                     )
                 ) + withoutCurrent).take(200)
             }
-            preferences[PreferencesKeys.VIDEO_PROGRESS_MAP_JSON] = json.encodeToString(updated)
+            if (finishedOrStart && preferences[PreferencesKeys.VIDEO_RESUME_URI] == uri) {
+                preferences.remove(PreferencesKeys.VIDEO_RESUME_URI)
+                preferences.remove(PreferencesKeys.VIDEO_RESUME_POSITION_MS)
+                preferences.remove(PreferencesKeys.VIDEO_RESUME_TITLE)
+                preferences.remove(PreferencesKeys.VIDEO_RESUME_AT_MS)
+            } else if (resumeTitle != null && positionMs > 10_000L && !finishedOrStart) {
+                preferences[PreferencesKeys.VIDEO_RESUME_URI] = uri
+                preferences[PreferencesKeys.VIDEO_RESUME_POSITION_MS] = positionMs
+                preferences[PreferencesKeys.VIDEO_RESUME_TITLE] = resumeTitle
+                preferences[PreferencesKeys.VIDEO_RESUME_AT_MS] = System.currentTimeMillis()
+            }
+            if (!finishedOrStart || withoutCurrent.size != current.size) {
+                preferences[PreferencesKeys.VIDEO_PROGRESS_MAP_JSON] = json.encodeToString(updated)
+            }
         }
     }
 
@@ -1319,13 +1326,13 @@ constructor(
 
     /** Per-video playback choices (subtitle / audio track, speed, brightness). */
     val videoPlaybackSettingsMapFlow: Flow<Map<String, VideoPlaybackSettings>> =
-        dataStore.data.map { preferences ->
-            val raw = preferences[PreferencesKeys.VIDEO_PLAYBACK_SETTINGS_JSON] ?: return@map emptyMap()
+        dataStore.data.map { it[PreferencesKeys.VIDEO_PLAYBACK_SETTINGS_JSON] }.distinctUntilChanged().map { raw ->
+            if (raw == null) return@map emptyMap()
             runCatching {
                 json.decodeFromString<List<VideoPlaybackSettings>>(raw)
                     .associateBy { it.uri }
             }.getOrElse { emptyMap() }
-        }.distinctUntilChanged()
+        }.distinctUntilChanged().flowOn(Dispatchers.Default)
 
     private suspend fun updateVideoPlaybackSettings(
         uri: String,

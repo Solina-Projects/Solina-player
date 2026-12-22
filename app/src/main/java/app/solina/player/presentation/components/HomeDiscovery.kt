@@ -77,13 +77,13 @@ fun HomeDiscovery(
         }
     }
     val day = now.toLocalDate().toEpochDay().toInt()
-    val candidates by produceState(emptyList<Song>(), songs, filter, generation, day) {
-        value = withContext(Dispatchers.Default) {
+    val candidates by produceState(emptyList<Song>(), songs, filter, generation, day, mode == HomeMode.VIDEO) {
+        value = if (mode == HomeMode.VIDEO) emptyList() else withContext(Dispatchers.Default) {
             HomeMediaFilter.filterMusicForHome(songs, filter).shuffled(kotlin.random.Random(generation + day))
         }
     }
-    val profile by produceState(ListeningProfile(), events, now, privateMode) {
-        value = if (privateMode) ListeningProfile() else withContext(Dispatchers.Default) {
+    val profile by produceState(ListeningProfile(), events, now, privateMode, mode == HomeMode.VIDEO) {
+        value = if (privateMode || mode == HomeMode.VIDEO) ListeningProfile() else withContext(Dispatchers.Default) {
             ListeningProfile.build(events, now.hour, now.zone)
         }
     }
@@ -118,10 +118,10 @@ fun HomeDiscovery(
             }
         }
     }
-    val related by produceState<VideoItem?>(null, current?.title, videos, privateMode) {
+    val related by produceState<VideoItem?>(null, current?.title, videos, privateMode, mode) {
         value = withContext(Dispatchers.Default) {
             val title = current?.title?.trim().orEmpty()
-            if (privateMode || title.length < 3) null else videos.singleOrNull {
+            if (mode != HomeMode.ALL || privateMode || title.length < 3) null else videos.singleOrNull {
                 it.displayTitle.substringBeforeLast('.').trim().equals(title, ignoreCase = true)
             }
         }

@@ -3,6 +3,19 @@ package app.solina.player.presentation.utils
 import app.solina.player.data.model.Song
 
 internal object HomeLibrary {
+    fun shelfIds(pins: List<String>, links: Map<String, String>): Map<String, Set<String>> {
+        val result = mutableMapOf<String, MutableSet<String>>()
+        fun include(kind: String, id: String) { result.getOrPut(kind) { mutableSetOf() }.add(id) }
+        for (pin in pins) {
+            if (':' in pin) include(pin.substringBefore(':'), pin.substringAfter(':'))
+        }
+        links.forEach { (id, uri) ->
+            include("SONG", id)
+            include("VIDEO", uri)
+        }
+        return result
+    }
+
     fun pair(links: Map<String, String>, id: String, uri: String): Map<String, String> =
         links.filterValues { it != uri } + (id to uri)
 

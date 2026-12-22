@@ -19,6 +19,18 @@ class HomeLibraryTest {
         assertEquals(listOf(local, local) to 1, PortableQueue.match(bytes.inputStream(), listOf(local)))
     }
 
+    @Test fun shelfFiltersKeepUrisAndBothPairMembers() {
+        val wanted = HomeLibrary.shelfIds(
+            listOf("VIDEO:content://video/1", "SONG:remote:2", "ALBUM:3", "invalid"),
+            mapOf("remote:2" to "content://video/4")
+        )
+        assertEquals(setOf("content://video/1", "content://video/4"), wanted["VIDEO"])
+        assertEquals(setOf("remote:2"), wanted["SONG"])
+        assertEquals(setOf("3"), wanted["ALBUM"])
+        assertEquals(3, wanted.size)
+        assertEquals(true, HomeLibrary.shelfIds(emptyList(), emptyMap()).isEmpty())
+    }
+
     @Test fun pinsAndLinks() {
         assertEquals(listOf("b"), HomeLibrary.toggle(listOf("a", "b"), "a"))
         assertEquals(listOf("a", "b"), HomeLibrary.toggle(listOf("b"), "a"))

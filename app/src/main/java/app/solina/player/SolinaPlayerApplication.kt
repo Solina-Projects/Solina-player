@@ -185,6 +185,12 @@ class SolinaPlayerApplication : Application(), ImageLoaderFactory, Configuration
         super.onTrimMemory(level)
 
         imageLoader.get().memoryCache?.trimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) {
+            app.solina.player.presentation.components.VideoThumbnailCache.trim(
+                critical = level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
+                    level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+            )
+        }
 
         if (
             level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE ||

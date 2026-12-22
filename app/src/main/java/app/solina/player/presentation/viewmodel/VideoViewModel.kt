@@ -16,7 +16,6 @@ import app.solina.player.R
 import app.solina.player.data.model.VideoFolder
 import app.solina.player.data.model.VideoItem
 import app.solina.player.data.model.VideoPlaylistEntry
-import app.solina.player.data.model.VideoProgressEntry
 import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.data.model.parentFolderPath
 import app.solina.player.data.repository.VideoRepository
@@ -84,9 +83,7 @@ class VideoViewModel @Inject constructor(
         .map { it.take(RECENT_VIDEOS_LIMIT) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val videoProgressMap: StateFlow<Map<String, VideoProgressEntry>> =
-        userPreferencesRepository.videoProgressMapFlow
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+    val videoProgressMap = videoPlaybackHolder.progress
 
     // Resolve only accessible items and remove deleted files before applying the limit.
     val unfinishedVideos: StateFlow<List<VideoItem>> = combine(

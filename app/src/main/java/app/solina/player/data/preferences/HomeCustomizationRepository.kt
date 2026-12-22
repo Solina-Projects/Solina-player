@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
@@ -137,10 +138,12 @@ class HomeCustomizationRepository @Inject constructor(
     }
 
     val sectionsFlow: Flow<List<HomeSectionConfig>> = dataStore.data
+        .distinctUntilChangedBy { it[Keys.HOME_SECTIONS] }
         .map { preferences -> decodeSections(preferences) }
         .distinctUntilChanged()
 
     val layoutPrefsFlow: Flow<HomeLayoutPreferences> = dataStore.data
+        .distinctUntilChangedBy { it[Keys.HOME_LAYOUT_PREFS] }
         .map { preferences -> decodeLayoutPrefs(preferences) }
         .distinctUntilChanged()
 

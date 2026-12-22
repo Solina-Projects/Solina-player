@@ -20,6 +20,26 @@ import java.nio.file.Files
 class UserPreferencesRepositoryTest {
 
     @Test
+    fun `progress and resume change together without losing another video`() = runTest {
+        withRepository { repository ->
+            repository.saveVideoProgress("one", 25000L, 60000L, "First")
+            assertEquals(25000L, repository.videoProgressMapFlow.first()["one"]?.positionMs)
+            assertEquals(25000L, repository.videoResumePositionMsFlow.first())
+            assertEquals("First", repository.videoResumeTitleFlow.first())
+            repository.saveVideoProgress("two", 8000L, 60000L, "Second")
+            assertEquals("one", repository.videoResumeUriFlow.first())
+            repository.saveVideoProgress("two", 0L, 60000L)
+            assertEquals("one", repository.videoResumeUriFlow.first())
+            repository.saveVideoProgress("one", 55000L, 60000L, "First")
+            assertTrue(repository.videoProgressMapFlow.first().isEmpty())
+            assertNull(repository.videoResumeUriFlow.first())
+            assertNull(repository.videoResumeTitleFlow.first())
+            assertEquals(0L, repository.videoResumePositionMsFlow.first())
+        }
+    }
+
+
+    @Test
     fun `keep screen awake while playing is opt-in and persists`() = runTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {

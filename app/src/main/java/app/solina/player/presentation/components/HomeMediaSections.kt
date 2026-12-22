@@ -66,6 +66,8 @@ import app.solina.player.presentation.viewmodel.AppearanceViewModel
 import app.solina.player.ui.theme.RoundedSans
 import app.solina.player.utils.formatDuration
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
@@ -79,12 +81,17 @@ import kotlin.math.abs
 
 /** Bounded in-memory LRU cache for video frame thumbnails so scrolling never flashes or re-decodes. */
 object VideoThumbnailCache {
-    private val cache = object : LruCache<String, Bitmap>(16 * 1024) {
+    private val budgetKb = (Runtime.getRuntime().maxMemory() / 1024 / 24).coerceIn(2048L, 16384L).toInt()
+    private val cache = object : LruCache<String, Bitmap>(budgetKb) {
         override fun sizeOf(key: String, value: Bitmap): Int =
             (value.allocationByteCount / 1024).coerceAtLeast(1)
     }
 
     fun get(key: String): Bitmap? = cache.get(key)
+
+    fun trim(critical: Boolean) {
+        cache.trimToSize(if (critical) 0 else budgetKb / 4)
+    }
 
     fun put(key: String, bitmap: Bitmap) {
         cache.put(key, bitmap)
@@ -140,6 +147,7 @@ fun SongArtworkTile(
 
 /** Caps simultaneous thumbnail decodes so fast scrolling a big library cannot starve the CPU. */
 private val thumbnailDecodeLimiter = Semaphore(3)
+private val thumbnailLocks = Array(32) { Mutex() }
 
 /** A video frame thumbnail loaded from MediaStore (cached via [VideoThumbnailCache]), with an optional watched-progress strip. */
 @Composable
@@ -149,45 +157,23 @@ fun VideoThumbnail(
     progressFraction: Float = 0f
 ) {
     val context = LocalContext.current
-    val key = video.contentUriString
-    val cached = VideoThumbnailCache.get(key)
-    val bitmap by produceState<Bitmap?>(initialValue = cached, key) {
-        if (value != null) return@produceState
-        val loaded = withContext(Dispatchers.IO) {
-          thumbnailDecodeLimiter.withPermit {
-            runCatching {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    context.contentResolver.loadThumbnail(
-                        Uri.parse(key),
-                        Size(320, 180),
-                        null
-                    )
-                } else {
-                    null
+    val uri = video.contentUriString
+    val cacheKey = remember(uri, video.dateModifiedSec, video.sizeBytes) {
+        "$uri#${video.dateModifiedSec}:${video.sizeBytes}"
+    }
+    val bitmap = androidx.compose.runtime.key(cacheKey) {
+        val cached = remember { VideoThumbnailCache.get(cacheKey) }
+        produceState<Bitmap?>(cached) {
+            if (cached != null) return@produceState
+            value = withContext(Dispatchers.IO) {
+                val lock = thumbnailLocks[cacheKey.hashCode() and 31]
+                lock.withLock {
+                    VideoThumbnailCache.get(cacheKey) ?: thumbnailDecodeLimiter.withPermit {
+                        decodeThumbnail(context, video)?.also { VideoThumbnailCache.put(cacheKey, it) }
+                    }
                 }
-            }.getOrNull() ?: runCatching {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(context, Uri.parse(key))
-                    // ~10% into the video (1..60 s) instead of a fixed 1 s, which is
-                    // very often a black intro frame.
-                    val frameTimeUs = (video.durationMs * 100L).coerceIn(1_000_000L, 60_000_000L)
-                    retriever.getScaledFrameAtTime(
-                        frameTimeUs,
-                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                        320,
-                        180
-                    )
-                } finally {
-                    runCatching { retriever.release() }
-                }
-            }.getOrNull()
-          }
-        }
-        if (loaded != null) {
-            VideoThumbnailCache.put(key, loaded)
-            value = loaded
-        }
+            }
+        }.value
     }
 
     Box(
@@ -197,7 +183,7 @@ fun VideoThumbnail(
     ) {
         if (bitmap != null) {
             Image(
-                bitmap = bitmap!!.asImageBitmap(),
+                bitmap = bitmap.asImageBitmap(),
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.matchParentSize()
@@ -601,4 +587,36 @@ fun RecentlyAddedVideosRow(
             }
         }
     }
+}
+
+
+private fun decodeThumbnail(context: android.content.Context, video: VideoItem): Bitmap? {
+    val key = video.contentUriString
+    return runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            context.contentResolver.loadThumbnail(
+                Uri.parse(key),
+                Size(320, 180),
+                null
+            )
+        } else {
+            null
+        }
+    }.getOrNull() ?: runCatching {
+        val retriever = MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(context, Uri.parse(key))
+            // ~10% into the video (1..60 s) instead of a fixed 1 s, which is
+            // very often a black intro frame.
+            val frameTimeUs = (video.durationMs * 100L).coerceIn(1_000_000L, 60_000_000L)
+            retriever.getScaledFrameAtTime(
+                frameTimeUs,
+                MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+                320,
+                180
+            )
+        } finally {
+            runCatching { retriever.release() }
+        }
+    }.getOrNull()
 }

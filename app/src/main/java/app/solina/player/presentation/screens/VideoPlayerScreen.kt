@@ -178,9 +178,7 @@ import app.solina.player.presentation.utils.VideoPipContract
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
 import app.solina.player.presentation.viewmodel.VideoPlayerViewModel
 import app.solina.player.utils.PhoneOrientationPolicy
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.net.URLDecoder
 import kotlin.math.abs
@@ -297,7 +295,7 @@ fun VideoPlayerScreen(
     var touchActive by remember { mutableStateOf(false) }
     var scrubbing by remember { mutableStateOf(false) }
     val activeUri = currentVideo?.contentUriString
-    val choicesMap by videoPlayerViewModel.playbackChoices.collectAsStateWithLifecycle(initialValue = emptyMap())
+    val choicesMap by videoPlayerViewModel.playbackChoices.collectAsStateWithLifecycle()
     val choices = activeUri?.let { choicesMap[it] }
     var liveZoom by remember(activeUri) { mutableStateOf<Float?>(null) }
     val zoomScale = liveZoom ?: choices?.zoom ?: 1f
@@ -408,15 +406,6 @@ fun VideoPlayerScreen(
         if (speedBarVisible && !speedMode) {
             delay(2_000)
             speedBarVisible = false
-        }
-    }
-
-    // Periodic progress persistence every 15s while playing
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
-        while (currentCoroutineContext().isActive) {
-            delay(15_000L)
-            videoPlayerViewModel.saveResumePosition()
         }
     }
 

@@ -159,12 +159,14 @@ class VideoPlaybackHolder @Inject constructor(
     val pendingResumePromptMs: StateFlow<Long?> = _pendingResumePromptMs.asStateFlow()
 
     private val progressMap = MutableStateFlow<Map<String, VideoProgressEntry>>(emptyMap())
+    val progress = progressMap.asStateFlow()
 
     // Per-video playback choices (subtitle / audio track, speed, gesture
     // brightness) remembered across sessions and restored when a video
     // (re)opens — from the mini player, Home, or the player itself.
     private val playbackSettingsMap =
         MutableStateFlow<Map<String, VideoPlaybackSettings>>(emptyMap())
+    val choices = playbackSettingsMap.asStateFlow()
 
     // Gesture-set screen brightness for the current video (0.05..1).
     private val _gestureBrightness = MutableStateFlow<Float?>(null)
@@ -815,24 +817,20 @@ class VideoPlaybackHolder @Inject constructor(
     private fun startPolling() {
         if (pollJob?.isActive == true) return
         pollJob = scope.launch {
-            // Round 3 (2026-12-02): persist the video resume every ~15s
-            // while playing (same cadence as the full player), so killing
-            // the app mid-playback cannot lose the last-played video —
-            // the pause-only save never runs when the process just dies.
-            var ticksSinceResumeSave = 0
+            // This holder is the single periodic writer for all video surfaces.
+            var lastSave = android.os.SystemClock.elapsedRealtime()
             while (isActive) {
-                val p = exoPlayer
-                if (p == null || !p.isPlaying) {
-                    break
-                }
+                val p = exoPlayer ?: break
+                if (!p.isPlaying) break
                 _positionMs.value = p.currentPosition
                 _durationMs.value = p.duration.coerceAtLeast(0L)
                 _isPlaying.value = true
-                if (++ticksSinceResumeSave >= 60) {
-                    ticksSinceResumeSave = 0
+                val now = android.os.SystemClock.elapsedRealtime()
+                if (now - lastSave >= 15_000L) {
+                    lastSave = now
                     saveResumePosition()
                 }
-                delay(250)
+                delay(if (_positionMs.subscriptionCount.value == 0) 1000L else 250L)
             }
         }
     }
@@ -993,15 +991,9 @@ class VideoPlaybackHolder @Inject constructor(
             userPreferencesRepository.saveVideoProgress(
                 uri = video.contentUriString,
                 positionMs = position,
-                durationMs = duration
+                durationMs = duration,
+                resumeTitle = video.displayTitle
             )
-            if (position > 10_000L && (duration <= 0L || position < duration - 5_000L)) {
-                userPreferencesRepository.saveVideoResume(
-                    uri = video.contentUriString,
-                    positionMs = position,
-                    title = video.displayTitle
-                )
-            }
         }
     }
 

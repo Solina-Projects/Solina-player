@@ -433,7 +433,7 @@ class VideoPlayerViewModel @Inject constructor(
 
     val aPointMs: StateFlow<Long> = videoPlaybackHolder.aPointMs
     val bPointMs: StateFlow<Long> = videoPlaybackHolder.bPointMs
-    val playbackChoices = userPreferencesRepository.videoPlaybackSettingsMapFlow
+    val playbackChoices = videoPlaybackHolder.choices
     private var zoomWrite: kotlinx.coroutines.Job? = null
     fun rememberZoom(uri: String, scale: Float) {
         zoomWrite?.cancel()
