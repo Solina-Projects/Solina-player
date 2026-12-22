@@ -20,6 +20,9 @@ import app.solina.player.data.model.VideoItem
 import app.solina.player.presentation.utils.HomeMediaFilter
 import app.solina.player.presentation.viewmodel.HomeMediaViewModel
 import app.solina.player.presentation.utils.HomeLibrary
+import app.solina.player.presentation.utils.ListeningProfile
+import app.solina.player.presentation.utils.MixStyle
+import app.solina.player.data.stats.PlaybackStatsRepository.PlaybackHistoryEntry
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,7 +51,9 @@ fun HomeDiscovery(
     mode: HomeMode,
     songs: List<Song>,
     videos: List<VideoItem>,
-    history: List<String>,
+    events: List<PlaybackHistoryEntry>,
+    savedStyle: String,
+    changeStyle: (String) -> Unit,
     filter: Boolean,
     privateMode: Boolean,
     current: Song?,
@@ -59,17 +64,34 @@ fun HomeDiscovery(
     val audioMarks by model.audioMarks.collectAsStateWithLifecycle()
     val videoMarks by model.videoMarks.collectAsStateWithLifecycle()
     var generation by rememberSaveable { mutableIntStateOf(0) }
-    val candidates by produceState(emptyList<Song>(), songs, filter, generation) {
-        value = withContext(Dispatchers.Default) {
-            HomeMediaFilter.filterMusicForHome(songs, filter).shuffled(kotlin.random.Random(generation + (System.currentTimeMillis() / 86_400_000L).toInt()))
+    var minutes by rememberSaveable { mutableIntStateOf(0) }
+    val now by produceState(java.time.ZonedDateTime.now().truncatedTo(java.time.temporal.ChronoUnit.HOURS)) {
+        while (true) {
+            val time = java.time.ZonedDateTime.now()
+            value = time.truncatedTo(java.time.temporal.ChronoUnit.HOURS)
+            kotlinx.coroutines.delay(java.time.Duration.between(time, value.plusHours(1)).toMillis().coerceAtLeast(1000L))
         }
     }
-    var minutes by rememberSaveable { mutableIntStateOf(0) }
-    val selection by produceState(emptyList<Song>(), candidates, minutes, history, privateMode) {
-        value = emptyList()
-        value = if (minutes == 0) emptyList() else withContext(Dispatchers.Default) {
-            HomeMediaFilter.timedMix(if (privateMode) candidates else HomeLibrary.rank(candidates, history), minutes)
+    val day = now.toLocalDate().toEpochDay().toInt()
+    val candidates by produceState(emptyList<Song>(), songs, filter, generation, day) {
+        value = withContext(Dispatchers.Default) {
+            HomeMediaFilter.filterMusicForHome(songs, filter).shuffled(kotlin.random.Random(generation + day))
         }
+    }
+    val profile by produceState(ListeningProfile(), events, now, privateMode) {
+        value = if (privateMode) ListeningProfile() else withContext(Dispatchers.Default) {
+            ListeningProfile.build(events, now.hour, now.zone)
+        }
+    }
+    val history = if (privateMode) emptyList() else profile.history
+    val style = MixStyle.resolve(savedStyle, privateMode)
+    val selection = key(style, minutes, privateMode) {
+        produceState<List<Song>?>(null, candidates, profile) {
+            value = null
+            if (minutes > 0) value = withContext(Dispatchers.Default) {
+                HomeMediaFilter.timedMix(profile.order(candidates, style), minutes)
+            }
+        }.value
     }
     val shortcuts by produceState(emptyList<Shortcut>(), candidates, videos, audioMarks,
         videoMarks, mode, privateMode) {
@@ -112,7 +134,7 @@ fun HomeDiscovery(
     }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    var preview by remember(songs, minutes, filter, mode, generation) { mutableStateOf<List<Song>?>(null) }
+    var preview by remember(songs, minutes, filter, mode, generation, privateMode, style) { mutableStateOf<List<Song>?>(null) }
     var tempoRange by remember(candidates, mode) { mutableStateOf<IntRange?>(null) }
     LaunchedEffect(tempoRange, candidates, mode) {
         val range = tempoRange ?: return@LaunchedEffect
@@ -189,7 +211,7 @@ fun HomeDiscovery(
             if (mode != HomeMode.VIDEO && songs.isNotEmpty()) {
                 Text(mixName, style = MaterialTheme.typography.titleMedium)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+                    val hour = now.hour
                     val suggested = when (hour) {
                         in 6..9 -> 20
                         in 10..16 -> 45
@@ -213,7 +235,13 @@ fun HomeDiscovery(
                     }
                 }
                 if (minutes > 0 && tempoRange == null) {
-                    if (selection.isEmpty()) Text(stringResource(R.string.home_no_fit))
+                    if (!privateMode) MixStyleControls(style, profile, changeStyle)
+                    if (selection == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                    else if (selection.isEmpty()) Text(stringResource(when (style) {
+                        MixStyle.FAVORITES -> R.string.mix_no_favorites
+                        MixStyle.DISCOVER -> R.string.mix_no_new
+                        else -> R.string.home_no_fit
+                    }))
                     else FilledTonalButton(onClick = { preview = selection }) {
                         Text(stringResource(R.string.home_mix_preview, selection.size,
                             HomeMediaFilter.formatCompactMixDuration(selection.sumOf { it.duration })))
@@ -254,4 +282,32 @@ fun HomeDiscovery(
             }
         }
     }
+}
+
+@Composable
+private fun MixStyleControls(style: MixStyle, profile: ListeningProfile, change: (String) -> Unit) {
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MixStyle.entries.forEach { option ->
+            FilterChip(selected = style == option, onClick = { change(option.name) }, label = {
+                Text(stringResource(when (option) {
+                    MixStyle.PERSONAL -> R.string.mix_personal
+                    MixStyle.DISCOVER -> R.string.mix_discover
+                    MixStyle.FAVORITES -> R.string.mix_favorites
+                    MixStyle.SHUFFLE -> R.string.mix_random
+                }))
+            })
+        }
+    }
+    val reason = when (style) {
+        MixStyle.PERSONAL -> when {
+            profile.aroundNow.isNotEmpty() -> R.string.mix_hourly_hint
+            profile.history.isNotEmpty() -> R.string.mix_history_hint
+            else -> R.string.mix_start_hint
+        }
+        MixStyle.DISCOVER -> R.string.mix_discover_hint
+        MixStyle.FAVORITES -> R.string.mix_favorites_hint
+        MixStyle.SHUFFLE -> R.string.mix_random_hint
+    }
+    Text(stringResource(reason), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

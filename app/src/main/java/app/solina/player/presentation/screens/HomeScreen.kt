@@ -282,11 +282,6 @@ fun HomeScreen(
     val curatedYourMixSongs by playerViewModel.yourMixSongs.collectAsStateWithLifecycle()
     val homeMixPreviewSongs by playerViewModel.homeMixPreviewSongs.collectAsStateWithLifecycle()
     val playbackHistory by playerViewModel.playbackHistory.collectAsStateWithLifecycle()
-    val discoveryHistory by androidx.compose.runtime.produceState(emptyList<String>(), playbackHistory) {
-        value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            playbackHistory.sortedByDescending { it.timestamp }.map { it.songId }
-        }
-    }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     val usesFallbackHomeMix = remember(curatedYourMixSongs, dailyMixSongs) {
@@ -827,7 +822,9 @@ fun HomeScreen(
                         }
                         item(key = "home_discovery") {
                             HomeDiscovery(homeMediaViewModel, mode, allSongs, allVideos,
-                                discoveryHistory,
+                                if (privateMode) emptyList() else playbackHistory,
+                                layoutPrefs.mixStyle,
+                                { style -> homeCustomizationViewModel.updateLayout { it.copy(mixStyle = style) } },
                                 layoutPrefs.filterShortAudioInMix, privateMode, currentSong, activeQueue.ifEmpty { resumeQueue },
                                 play = { queue, position, name ->
                                     queue.firstOrNull()?.let { playerViewModel.playSongs(queue, it, name, startPositionMs = position) }

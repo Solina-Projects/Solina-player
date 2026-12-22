@@ -72,6 +72,7 @@ data class HomeLayoutPreferences(
     val recentCardsLimit: Int = 12,
     val monitorSize: Int = 1,
     val homePins: List<String> = emptyList(),
+    val mixStyle: String = "PERSONAL",
     val mediaPairs: Map<String, String> = emptyMap(),
     val hideHomeHistory: Boolean = false,
     val showHomeTools: Boolean = true,

@@ -1,0 +1,14 @@
+<resources>
+    <string name="mix_personal">برای تو</string>
+    <string name="mix_discover">کشف تازه‌ها</string>
+    <string name="mix_favorites">علاقه‌مندی‌ها</string>
+    <string name="mix_random">تصادفی</string>
+    <string name="mix_hourly_hint">هنرمندانی که معمولاً در این ساعت می‌شنوی اولویت دارند و آهنگ‌های اخیر به انتهای صف می‌روند.</string>
+    <string name="mix_history_hint">بر اساس علاقه‌مندی‌ها و هنرمندان آشنا، با تکرار کمتر آهنگ‌های اخیر.</string>
+    <string name="mix_start_hint">از علاقه‌مندی‌ها شروع می‌کند و با شنیدن آهنگ‌ها تغییر می‌کند.</string>
+    <string name="mix_discover_hint">فقط آهنگ‌هایی که در سابقهٔ شنیدن ثبت نشده‌اند.</string>
+    <string name="mix_favorites_hint">فقط آهنگ‌هایی که به علاقه‌مندی‌ها اضافه کرده‌ای.</string>
+    <string name="mix_random_hint">ترکیب تصادفی روزانه، مستقل از سابقهٔ شنیدن.</string>
+    <string name="mix_no_new">آهنگ تازه‌ای در این زمان جا نمی‌شود. زمان بیشتر یا میکس دیگری انتخاب کن.</string>
+    <string name="mix_no_favorites">آهنگ دلخواهی در این زمان جا نمی‌شود. آهنگی به علاقه‌مندی‌ها اضافه کن یا زمان را بیشتر کن.</string>
+</resources>

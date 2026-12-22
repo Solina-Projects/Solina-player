@@ -1,0 +1,14 @@
+<resources>
+    <string name="mix_personal">For you</string>
+    <string name="mix_discover">Discover</string>
+    <string name="mix_favorites">Favorites</string>
+    <string name="mix_random">Shuffle</string>
+    <string name="mix_hourly_hint">Favors artists you play around this hour and puts recent tracks last.</string>
+    <string name="mix_history_hint">Uses favorite tracks and familiar artists, with fewer recent repeats.</string>
+    <string name="mix_start_hint">Starts with favorites and adapts as you listen.</string>
+    <string name="mix_discover_hint">Only tracks absent from your saved listening history.</string>
+    <string name="mix_favorites_hint">Only tracks you marked as favorites.</string>
+    <string name="mix_random_hint">A daily shuffle independent of listening history.</string>
+    <string name="mix_no_new">No unheard tracks fit. Try more time or another mix.</string>
+    <string name="mix_no_favorites">No favorites fit. Add favorites or increase the time.</string>
+</resources>

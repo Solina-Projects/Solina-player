@@ -32,14 +32,26 @@ internal object HomeLibrary {
         return emptyList()
     }
 
-    fun rank(songs: List<Song>, history: List<String>): List<Song> {
-        if (history.isEmpty()) return songs
+    fun rank(songs: List<Song>, history: List<String>, atHour: Map<String, Int> = emptyMap()): List<Song> {
         val recent = history.take(10).toHashSet()
         val played = history.take(150).toHashSet()
-        val artists = songs.asSequence().filter { it.id in played }.groupingBy { it.artist }.eachCount()
-        return songs.sortedByDescending {
-            (artists[it.artist] ?: 0).coerceAtMost(4) + (if (it.isFavorite) 2 else 0) -
-                (if (it.id in recent) 8 else 0)
+        val artists = mutableMapOf<String, Int>()
+        val hourly = mutableMapOf<String, Int>()
+        for (song in songs) {
+            val artist = song.artist.trim().lowercase()
+            if (artist.isBlank() || artist == "<unknown>") continue
+            if (song.id in played) artists[artist] = ((artists[artist] ?: 0) + 1).coerceAtMost(4)
+            val hits = atHour[song.id] ?: continue
+            hourly[artist] = ((hourly[artist] ?: 0) + hits).coerceAtMost(3)
         }
+        // Fixed buckets avoid sorting the entire library and repeatedly computing scores.
+        val buckets = Array(14) { mutableListOf<Song>() }
+        for (song in songs) {
+            val artist = song.artist.trim().lowercase()
+            val score = if (song.id in recent) 0 else 1 + (artists[artist] ?: 0) +
+                2 * (hourly[artist] ?: 0) + (if (song.isFavorite) 2 else 0)
+            buckets[score].add(song)
+        }
+        return buildList(songs.size) { for (index in buckets.indices.reversed()) addAll(buckets[index]) }
     }
 }
