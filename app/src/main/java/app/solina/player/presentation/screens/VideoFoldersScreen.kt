@@ -1127,6 +1127,11 @@ private fun VideoFoldersSettingsDialog(
                     text = stringResource(R.string.video_folders_view_mode),
                     style = MaterialTheme.typography.titleMedium
                 )
+                val vaultContext = androidx.compose.ui.platform.LocalContext.current
+                TextButton(onClick = {
+                    onDismiss()
+                    vaultContext.startActivity(android.content.Intent(vaultContext, app.solina.player.vault.VaultActivity::class.java))
+                }) { Text(stringResource(R.string.vault_title)) }
                 TextButton(onClick = onManageHidden) { Text(stringResource(R.string.study_folders)) }
                 // Two rows on a phone: "All folders" + "Files" on the first,
                 // "Folders" on the second — FlowRow wraps instead of squeezing.

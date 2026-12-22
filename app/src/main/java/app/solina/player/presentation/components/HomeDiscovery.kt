@@ -39,6 +39,10 @@ fun HomeModes(mode: HomeMode, player: app.solina.player.presentation.viewmodel.P
             FilterChip(selected = mode == option, onClick = { onSelect(option) },
                 label = { Text(stringResource(option.label)) }, shape = RoundedCornerShape(24.dp))
         }
+        val context = androidx.compose.ui.platform.LocalContext.current
+        AssistChip(onClick = {
+            context.startActivity(android.content.Intent(context, app.solina.player.vault.VaultActivity::class.java))
+        }, label = { Text(stringResource(R.string.vault_title)) })
         if (mode != HomeMode.VIDEO) CarControls(player)
     }
 }

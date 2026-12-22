@@ -268,6 +268,7 @@ dependencies {
 
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.security.crypto)
+    implementation("com.google.crypto.tink:tink-android:1.15.0")
 
     implementation(libs.timber)
     implementation(libs.smooth.corner.rect.android.compose)

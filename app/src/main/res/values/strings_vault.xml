@@ -1,0 +1,15 @@
+<resources>
+    <string name="vault_title">Private folder</string>
+    <string name="vault_unlock">Unlock with screen lock</string>
+    <string name="vault_info">Use your device PIN, pattern or password. Leaving this screen locks the folder and stops playback.</string>
+    <string name="vault_setup">Set a device PIN, pattern or password first.</string>
+    <string name="vault_warning">Import creates an encrypted copy. The original remains accessible. Export important files before uninstalling, clearing app data or removing your screen lock. Private copies are not backed up.</string>
+    <string name="vault_import">Import an audio or video copy</string>
+    <string name="vault_export">Save unlocked copy</string>
+    <string name="vault_remove">Delete private copy</string>
+    <string name="vault_confirm">Permanently delete this private copy?</string>
+    <string name="vault_media">Media</string>
+    <string name="vault_back">Back to folder</string>
+    <string name="vault_error">Operation failed. Check screen lock, available space and file access.</string>
+    <string name="vault_done">Done</string>
+</resources>

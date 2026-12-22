@@ -1,0 +1,15 @@
+<resources>
+    <string name="vault_title">پوشهٔ خصوصی</string>
+    <string name="vault_unlock">باز کردن با قفل گوشی</string>
+    <string name="vault_info">با پین، الگو یا رمز گوشی وارد شوید. با خروج از این صفحه، پوشه قفل و پخش متوقف می‌شود.</string>
+    <string name="vault_setup">ابتدا برای گوشی پین، الگو یا رمز تعیین کنید.</string>
+    <string name="vault_warning">ورود فایل یک کپی رمزگذاری‌شده می‌سازد. نسخهٔ اصلی همچنان در دسترس است. از کپی‌های خصوصی پشتیبان تهیه نمی‌شود. پیش از حذف برنامه، پاک‌کردن داده‌ها یا برداشتن قفل گوشی، فایل‌های مهم را خارج کنید.</string>
+    <string name="vault_import">ورود کپی آهنگ یا ویدیو</string>
+    <string name="vault_export">ذخیرهٔ کپی بدون قفل</string>
+    <string name="vault_remove">حذف کپی خصوصی</string>
+    <string name="vault_confirm">این کپی خصوصی برای همیشه حذف شود؟</string>
+    <string name="vault_media">رسانه</string>
+    <string name="vault_back">بازگشت به پوشه</string>
+    <string name="vault_error">عملیات انجام نشد. قفل گوشی، فضای خالی و دسترسی فایل را بررسی کنید.</string>
+    <string name="vault_done">انجام شد</string>
+</resources>
