@@ -2,7 +2,7 @@ package app.solina.player.presentation.screens
 
 import app.solina.player.presentation.utils.requestedVideoStart
 
-import android.app.Activity
+import androidx.activity.compose.LocalActivity
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -241,7 +241,7 @@ fun VideoPlayerScreen(
 
     val context = LocalContext.current
     val view = LocalView.current
-    val activity = context as? Activity
+    val activity = LocalActivity.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
@@ -275,12 +275,15 @@ fun VideoPlayerScreen(
     var isMirrored by rememberSaveable { mutableStateOf(false) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
 
-    // Smart initial orientation: portrait videos open portrait; landscape/unknown open landscape.
+    // Leave tablet, unfolded and multi-window geometry under system control until manual rotation.
+    val configuration = LocalConfiguration.current
+    val inMultiWindow = activity?.isInMultiWindowMode == true
+    val followWindow = configuration.smallestScreenWidthDp >= 600 || inMultiWindow
     var forcedLandscape by rememberSaveable { mutableStateOf<Boolean?>(null) }
     var userOverrodeOrientation by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(currentVideo?.contentUriString, currentVideo?.width, currentVideo?.height) {
+    LaunchedEffect(currentVideo?.contentUriString, currentVideo?.width, currentVideo?.height, followWindow) {
         if (!userOverrodeOrientation && currentVideo != null) {
-            forcedLandscape = !currentVideo!!.isPortrait
+            forcedLandscape = if (followWindow) null else !currentVideo!!.isPortrait
         }
     }
 
@@ -445,8 +448,9 @@ fun VideoPlayerScreen(
     LaunchedEffect(Unit) {
         PhoneOrientationPolicy.videoPlayerActive = true
     }
-    LaunchedEffect(isFullscreen, forcedLandscape) {
+    LaunchedEffect(isFullscreen, forcedLandscape, followWindow, userOverrodeOrientation, inMultiWindow) {
         activity?.requestedOrientation = when {
+            inMultiWindow || (followWindow && !userOverrodeOrientation) -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             isFullscreen || forcedLandscape == true -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             forcedLandscape == false -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
             else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -659,17 +663,22 @@ fun VideoPlayerScreen(
     val brightnessLabel = stringResource(R.string.video_brightness)
     val volumeLabel = stringResource(R.string.video_volume)
     val speedOptions = videoPlayerViewModel.availableSpeeds
-    val configuration = LocalConfiguration.current
-    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val widthDp = configuration.screenWidthDp
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && widthDp >= 500
+    val sideSubtitles = widthDp >= 600
+    val expandedTransport = isLandscape && widthDp >= 720
     val bottomBarScale = when {
-        isLandscape -> 1.24f
-        configuration.screenWidthDp < 470 -> 0.85f
+        expandedTransport -> 1.24f
+        widthDp < 360 -> .78f
+        widthDp < 470 -> .85f
         else -> 1f
     }
-    // Round 20: centre transport buttons (prev/next + +/-15s) are 20% larger and
-    // twice as far apart ONLY in landscape; play/pause is intentionally untouched.
-    val bottomBarCentreScale = if (isLandscape) 1.2f else 1f
-    val bottomBarCentreGap = if (isLandscape) 24.dp else 10.dp
+    val bottomBarCentreScale = if (expandedTransport) 1.2f else 1f
+    val bottomBarCentreGap = when {
+        expandedTransport -> 24.dp
+        widthDp < 420 -> 4.dp
+        else -> 10.dp
+    }
     // Physical right edge, whatever the layout direction is. Round 21:
     // the Round 20 direction-aware Alignment anchor (expandFrom =
     // Alignment.Start in RTL) still grew the quick row from the LEFT wall
@@ -1483,7 +1492,7 @@ fun VideoPlayerScreen(
         }
 
         // 7. Landscape Subtitle Side Panel
-        if (showSubtitlePanel && isLandscape) {
+        if (showSubtitlePanel && sideSubtitles) {
             Box(modifier = Modifier.fillMaxSize()) {
                 Box(
                     modifier = Modifier
@@ -1494,7 +1503,7 @@ fun VideoPlayerScreen(
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
-                        .fillMaxWidth(0.45f)
+                        .width((widthDp * .45f).coerceIn(320f, 480f).dp)
                         .fillMaxHeight()
                         .background(Color.Black.copy(alpha = 0.88f))
                         .statusBarsPadding()
@@ -1564,7 +1573,7 @@ fun VideoPlayerScreen(
         )
     }
 
-    if (showSubtitlePanel && !isLandscape) {
+    if (showSubtitlePanel && !sideSubtitles) {
         VideoSubtitlePanelSheet(
             subtitleTrackLabels = subtitleTrackLabels,
             selectedSubtitleTrack = selectedSubtitleTrack,

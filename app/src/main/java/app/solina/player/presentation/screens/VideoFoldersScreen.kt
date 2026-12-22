@@ -533,7 +533,7 @@ private fun VideoFolderList(
     val revealedKeys = rememberRevealedKeys()
     if (isGrid) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Adaptive(minSize = 144.dp),
             modifier = Modifier.fillMaxSize(),
             contentPadding = bottomPadding,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -648,7 +648,7 @@ private fun VideoFilesList(
     val revealedKeys = rememberRevealedKeys()
     if (isGrid) {
         LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
+            columns = GridCells.Adaptive(minSize = 144.dp),
             modifier = Modifier.fillMaxSize(),
             contentPadding = bottomPadding,
             horizontalArrangement = Arrangement.spacedBy(12.dp),

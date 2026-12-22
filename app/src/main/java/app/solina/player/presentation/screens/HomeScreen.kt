@@ -28,7 +28,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
+import app.solina.player.presentation.components.AdaptiveHome
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,7 +53,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -93,7 +92,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.currentStateAsState
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
-import androidx.window.core.layout.WindowSizeClass
 import app.solina.player.R
 import app.solina.player.data.cloud.CloudFeatures
 import app.solina.player.data.model.Song
@@ -412,8 +410,6 @@ fun HomeScreen(
             .distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = false)
 
-    val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
-    val useNavigationRail = windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val bottomGradientHeight = navBarBottom + 18.dp
 
@@ -700,141 +696,150 @@ fun HomeScreen(
                     )
                 }
             ) {
-                LazyColumn(
+                val hasVideoRows = mode != HomeMode.AUDIO && isSectionVisible(HomeSectionId.RECENT_VIDEOS) &&
+                    (continuing.isNotEmpty() || displayRecentVideos.isNotEmpty())
+                val hasMusicRows = mode != HomeMode.VIDEO && (
+                    (isSectionVisible(HomeSectionId.RECENT_MUSIC) && displayRecentMusic.isNotEmpty()) ||
+                    (!privateMode && (isSectionVisible(HomeSectionId.YOUR_MIX) || isSectionVisible(HomeSectionId.STATS) ||
+                        (isSectionVisible(HomeSectionId.DAILY_MIX) && dailyMixSongs.isNotEmpty()) ||
+                        (isSectionVisible(HomeSectionId.RECAP) && recapHomeCard != null) ||
+                        (isSectionVisible(HomeSectionId.RECENTLY_PLAYED) &&
+                            recentlyPlayedSongs.size >= RecentlyPlayedSectionMinSongsToShow)))
+                )
+                AdaptiveHome(
                     state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(MaterialTheme.colorScheme.background),
-                    contentPadding = PaddingValues(
-                        top = innerPadding.calculateTopPadding() + 6.dp,
-                        bottom = paddingValuesParent.calculateBottomPadding() + navBarBottom + 36.dp
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(layoutPrefs.effectiveSectionSpacingDp.dp)
-                ) {
-                    // Collapsible inline search bar (default): scrolls naturally and yields to TopBar search icon.
-                    if (layoutPrefs.showSearchBar && !layoutPrefs.pinSearchBar) {
-                        item(
-                            key = "home_inline_search_bar",
-                            contentType = "home_inline_search_bar"
+                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
+                    top = innerPadding.calculateTopPadding() + 6.dp,
+                    bottom = paddingValuesParent.calculateBottomPadding() + navBarBottom + 36.dp,
+                    spacing = layoutPrefs.effectiveSectionSpacingDp.dp,
+                    canSplit = (hasVideoRows || hasMusicRows) && (!privateMode || isPlaying || inlineIsPlaying || layoutPrefs.showHomeTools),
+                    controls = {
+                        // Collapsible inline search bar (default): scrolls naturally and yields to TopBar search icon.
+                        if (layoutPrefs.showSearchBar && !layoutPrefs.pinSearchBar) {
+                            item(
+                                key = "home_inline_search_bar",
+                                contentType = "home_inline_search_bar"
+                            ) {
+                                HomeSearchBar(
+                                    onClick = { navController.navigateSafely(Screen.Search.route) }
+                                )
+                            }
+                        }
+
+                        item(key = "home_modes") { HomeModes(mode, playerViewModel) { mode = it } }
+                        if (mode != HomeMode.VIDEO && allSongs.isEmpty() && (mode == HomeMode.AUDIO || allVideos.isEmpty())) {
+                            item(key = "empty_audio_library") {
+                                Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                    Column(Modifier.padding(16.dp)) {
+                                        Text(stringResource(R.string.hub_empty), style = MaterialTheme.typography.titleMedium)
+                                        TextButton(onClick = { navController.navigateSafely(Screen.Library.route) }) {
+                                            Text(stringResource(R.string.tab_library))
+                                        }
+                                        TextButton(onClick = { settingsViewModel.refreshLibrary(); videoViewModel.refreshVideos() }) {
+                                            Text(stringResource(R.string.hub_scan))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (mode == HomeMode.VIDEO && allVideos.isEmpty()) {
+                            item(key = "empty_video_library") {
+                                TextButton(onClick = { navController.navigateSafely(Screen.VideoFolders.route) },
+                                    modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.home_video_library)) }
+                            }
+                        }
+                        if (isPlaying || inlineIsPlaying || (!privateMode && when (mode) {
+                            HomeMode.VIDEO -> inlineVideo != null || resumeVideo != null
+                            HomeMode.AUDIO -> currentSong != null || lastPlayedSong != null || displayRecentMusic.isNotEmpty()
+                            HomeMode.ALL -> allSongs.isNotEmpty() || inlineVideo != null || resumeVideo != null
+                        })) item(
+                            key = "home_monitor",
+                            contentType = "home_monitor"
                         ) {
-                            HomeSearchBar(
-                                onClick = { navController.navigateSafely(Screen.Search.route) }
+                            HomeMonitorPanel(
+                                onResize = { size -> homeCustomizationViewModel.updateLayout { it.copy(monitorSize = size) } },
+                                onSaveMoment = { mark, note ->
+                                    scope.launch {
+                                        val message = try {
+                                            homeMediaViewModel.saveMoment(mark.song, mark.video?.contentUriString, mark.position, note)
+                                            R.string.home_moment_saved
+                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                            throw cancelled
+                                        } catch (_: Exception) {
+                                            R.string.home_moment_failed
+                                        }
+                                        android.widget.Toast.makeText(homeContext, message, android.widget.Toast.LENGTH_SHORT).show()
+                                    }
+                                },
+                                monitorSize = layoutPrefs.monitorSize,
+                                scopeMode = mode,
+                                playerViewModel = playerViewModel,
+                                videoViewModel = videoViewModel,
+                                inlineVideo = inlineVideo,
+                                resumeVideo = resumeVideo,
+                                featuredSong = featuredSong,
+                                hasAnyMusic = displayRecentMusic.isNotEmpty(),
+                                onPlayNow = {
+                                    if (displayRecentMusic.isNotEmpty()) {
+                                        val shuffled = displayRecentMusic.shuffled()
+                                        playerViewModel.playSongs(shuffled, shuffled.first(), recentMusicQueueName)
+                                    }
+                                },
+                                onPlayFeaturedSong = { song ->
+                                    playerViewModel.playSongs(
+                                        songsToPlay = displayRecentMusic,
+                                        startSong = song,
+                                        queueName = recentMusicQueueName
+                                    )
+                                },
+                                onOpenFullMusicPlayer = { openFullMusicPlayerFromMonitor() },
+                                onOpenFullVideoPlayer = { openFullVideoPlayerFromMonitor() },
+                                onVideoPlay = { video -> playMonitorVideo(video) },
+                                onVideoStep = { step -> stepMonitorVideo(step) },
+                                lastPlayedSong = lastPlayedSong,
+                                lastPlayedPositionMs = musicResumePositionMs,
+                                musicResumeAtMs = musicResumeAtMs,
+                                videoResumeAtMs = videoResumeAtMs,
+                                videoResumePositionMs = videoResumePositionMs,
+                                onResumeLastPlayedSong = { song, position ->
+                                    resumeLastPlayedSong(song, position)
+                                },
+                                onStepLastPlayedSong = { song, step ->
+                                    stepLastPlayedSong(song, step)
+                                }
                             )
                         }
-                    }
 
-                    item(key = "home_modes") { HomeModes(mode, playerViewModel) { mode = it } }
-                    if (mode != HomeMode.VIDEO && allSongs.isEmpty() && (mode == HomeMode.AUDIO || allVideos.isEmpty())) {
-                        item(key = "empty_audio_library") {
-                            Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                                Column(Modifier.padding(16.dp)) {
-                                    Text(stringResource(R.string.hub_empty), style = MaterialTheme.typography.titleMedium)
-                                    TextButton(onClick = { navController.navigateSafely(Screen.Library.route) }) {
-                                        Text(stringResource(R.string.tab_library))
-                                    }
-                                    TextButton(onClick = { settingsViewModel.refreshLibrary(); videoViewModel.refreshVideos() }) {
-                                        Text(stringResource(R.string.hub_scan))
-                                    }
-                                }
+                        if (layoutPrefs.showHomeTools && (allSongs.isNotEmpty() || allVideos.isNotEmpty())) {
+                            if (!privateMode) item(key = "home_pins") {
+                                HomeShelf(homeMediaViewModel, mode, allSongs, allVideos, layoutPrefs,
+                                    update = homeCustomizationViewModel::updateLayout,
+                                    navigate = { route -> navController.navigateSafely(route) },
+                                    play = { queue, position, name ->
+                                        queue.firstOrNull()?.let { playerViewModel.playSongs(queue, it, name, startPositionMs = position) }
+                                    },
+                                    watch = { video, position ->
+                                        if (position >= 0L) holder.playBookmark(video.contentUriString, position)
+                                        else playMonitorVideo(video)
+                                    })
+                            }
+                            item(key = "home_discovery") {
+                                HomeDiscovery(homeMediaViewModel, mode, allSongs, allVideos,
+                                    if (privateMode) emptyList() else playbackHistory,
+                                    layoutPrefs.mixStyle,
+                                    { style -> homeCustomizationViewModel.updateLayout { it.copy(mixStyle = style) } },
+                                    layoutPrefs.filterShortAudioInMix, privateMode, currentSong, activeQueue.ifEmpty { resumeQueue },
+                                    play = { queue, position, name ->
+                                        queue.firstOrNull()?.let { playerViewModel.playSongs(queue, it, name, startPositionMs = position) }
+                                    },
+                                    watch = { video, position ->
+                                        if (position > 0L) holder.playBookmark(video.contentUriString, position)
+                                        else playMonitorVideo(video)
+                                    })
                             }
                         }
                     }
-                    if (mode == HomeMode.VIDEO && allVideos.isEmpty()) {
-                        item(key = "empty_video_library") {
-                            TextButton(onClick = { navController.navigateSafely(Screen.VideoFolders.route) },
-                                modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.home_video_library)) }
-                        }
-                    }
-                    if (isPlaying || inlineIsPlaying || (!privateMode && when (mode) {
-                        HomeMode.VIDEO -> inlineVideo != null || resumeVideo != null
-                        HomeMode.AUDIO -> currentSong != null || lastPlayedSong != null || displayRecentMusic.isNotEmpty()
-                        HomeMode.ALL -> allSongs.isNotEmpty() || inlineVideo != null || resumeVideo != null
-                    })) item(
-                        key = "home_monitor",
-                        contentType = "home_monitor"
-                    ) {
-                        HomeMonitorPanel(
-                            onResize = { size -> homeCustomizationViewModel.updateLayout { it.copy(monitorSize = size) } },
-                            onSaveMoment = { mark, note ->
-                                scope.launch {
-                                    val message = try {
-                                        homeMediaViewModel.saveMoment(mark.song, mark.video?.contentUriString, mark.position, note)
-                                        R.string.home_moment_saved
-                                    } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                        throw cancelled
-                                    } catch (_: Exception) {
-                                        R.string.home_moment_failed
-                                    }
-                                    android.widget.Toast.makeText(homeContext, message, android.widget.Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                            monitorSize = layoutPrefs.monitorSize,
-                            scopeMode = mode,
-                            playerViewModel = playerViewModel,
-                            videoViewModel = videoViewModel,
-                            inlineVideo = inlineVideo,
-                            resumeVideo = resumeVideo,
-                            featuredSong = featuredSong,
-                            hasAnyMusic = displayRecentMusic.isNotEmpty(),
-                            onPlayNow = {
-                                if (displayRecentMusic.isNotEmpty()) {
-                                    val shuffled = displayRecentMusic.shuffled()
-                                    playerViewModel.playSongs(shuffled, shuffled.first(), recentMusicQueueName)
-                                }
-                            },
-                            onPlayFeaturedSong = { song ->
-                                playerViewModel.playSongs(
-                                    songsToPlay = displayRecentMusic,
-                                    startSong = song,
-                                    queueName = recentMusicQueueName
-                                )
-                            },
-                            onOpenFullMusicPlayer = { openFullMusicPlayerFromMonitor() },
-                            onOpenFullVideoPlayer = { openFullVideoPlayerFromMonitor() },
-                            onVideoPlay = { video -> playMonitorVideo(video) },
-                            onVideoStep = { step -> stepMonitorVideo(step) },
-                            lastPlayedSong = lastPlayedSong,
-                            lastPlayedPositionMs = musicResumePositionMs,
-                            musicResumeAtMs = musicResumeAtMs,
-                            videoResumeAtMs = videoResumeAtMs,
-                            videoResumePositionMs = videoResumePositionMs,
-                            onResumeLastPlayedSong = { song, position ->
-                                resumeLastPlayedSong(song, position)
-                            },
-                            onStepLastPlayedSong = { song, step ->
-                                stepLastPlayedSong(song, step)
-                            }
-                        )
-                    }
-
-                    if (layoutPrefs.showHomeTools && (allSongs.isNotEmpty() || allVideos.isNotEmpty())) {
-                        if (!privateMode) item(key = "home_pins") {
-                            HomeShelf(homeMediaViewModel, mode, allSongs, allVideos, layoutPrefs,
-                                update = homeCustomizationViewModel::updateLayout,
-                                navigate = { route -> navController.navigateSafely(route) },
-                                play = { queue, position, name ->
-                                    queue.firstOrNull()?.let { playerViewModel.playSongs(queue, it, name, startPositionMs = position) }
-                                },
-                                watch = { video, position ->
-                                    if (position >= 0L) holder.playBookmark(video.contentUriString, position)
-                                    else playMonitorVideo(video)
-                                })
-                        }
-                        item(key = "home_discovery") {
-                            HomeDiscovery(homeMediaViewModel, mode, allSongs, allVideos,
-                                if (privateMode) emptyList() else playbackHistory,
-                                layoutPrefs.mixStyle,
-                                { style -> homeCustomizationViewModel.updateLayout { it.copy(mixStyle = style) } },
-                                layoutPrefs.filterShortAudioInMix, privateMode, currentSong, activeQueue.ifEmpty { resumeQueue },
-                                play = { queue, position, name ->
-                                    queue.firstOrNull()?.let { playerViewModel.playSongs(queue, it, name, startPositionMs = position) }
-                                },
-                                watch = { video, position ->
-                                    if (position > 0L) holder.playBookmark(video.contentUriString, position)
-                                    else playMonitorVideo(video)
-                                })
-                        }
-                    }
+                ) { wideLibrary ->
                     var dashboardRowEmitted = false
                     for (section in homeSections) {
                         if (!section.visible) continue
@@ -957,7 +962,7 @@ fun HomeScreen(
                                             YourMixHeroCard(
                                                 songs = yourMixSongs,
                                                 subtitle = yourMixSubtitle,
-                                                wide = useNavigationRail,
+                                                wide = wideLibrary,
                                                 isShuffleEnabled = isShuffleEnabled,
                                                 currentSongId = currentSong?.id,
                                                 isPlaying = isPlaying,
@@ -1012,7 +1017,7 @@ fun HomeScreen(
                             }
                             HomeSectionId.DAILY_MIX.name -> {
                                 if (isSectionVisible(HomeSectionId.DAILY_MIX) && dailyMixSongs.isNotEmpty()) {
-                                    if (useNavigationRail && isSectionVisible(HomeSectionId.STATS)) {
+                                    if (wideLibrary && isSectionVisible(HomeSectionId.STATS)) {
                                         if (!dashboardRowEmitted) {
                                             dashboardRowEmitted = true
                                             item(
@@ -1137,7 +1142,7 @@ fun HomeScreen(
                             }
                             HomeSectionId.STATS.name -> {
                                 if (isSectionVisible(HomeSectionId.STATS)) {
-                                    if (useNavigationRail) {
+                                    if (wideLibrary) {
                                         if (!dashboardRowEmitted && isSectionVisible(HomeSectionId.DAILY_MIX) && dailyMixSongs.isNotEmpty()) {
                                             dashboardRowEmitted = true
                                             item(
