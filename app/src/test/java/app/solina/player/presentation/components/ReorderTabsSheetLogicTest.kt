@@ -14,10 +14,10 @@ class ReorderTabsSheetLogicTest {
 
         assertEquals(
             listOf(
+                LibraryTabId.Folders,
                 LibraryTabId.Albums,
                 LibraryTabId.Artists,
                 LibraryTabId.Playlists,
-                LibraryTabId.Folders,
                 LibraryTabId.Genres
             ),
             hidden

@@ -137,7 +137,7 @@ class MusicRepositoryImplTest {
 
     @Test
     fun `artist search keeps manually chosen photos ahead of folder art`() = runTest(testDispatcher) {
-        every { mockMusicDao.searchArtists("Artist", any(), any()) } returns flowOf(
+        every { mockMusicDao.searchArtists("artist", any(), any()) } returns flowOf(
             listOf(ArtistEntity(101L, "Artist", 1, imageUrl = "https://example.com/remote.jpg", customImageUri = "/custom.jpg"))
         )
         assertEquals("/custom.jpg", musicRepository.searchArtists("Artist").first().single().effectiveImageUrl)
