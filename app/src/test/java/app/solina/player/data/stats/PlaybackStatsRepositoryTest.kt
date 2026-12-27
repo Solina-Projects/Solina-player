@@ -351,7 +351,12 @@ class PlaybackStatsRepositoryTest {
 
             assertThat(week.timeline.map { it.label })
                 .containsExactlyElementsIn(
-                    DayOfWeek.values().map { it.getDisplayName(TextStyle.SHORT_STANDALONE, turkish) }
+                    // Persian week starts on Saturday.
+                    listOf(
+                        DayOfWeek.SATURDAY, DayOfWeek.SUNDAY, DayOfWeek.MONDAY,
+                        DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY,
+                        DayOfWeek.FRIDAY
+                    ).map { it.getDisplayName(TextStyle.SHORT_STANDALONE, turkish) }
                 )
                 .inOrder()
             assertThat(year.timeline.map { it.label })
