@@ -311,7 +311,7 @@ fun PlaylistItems(
                 .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
             state = listState,
             verticalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
+            contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + 30.dp)
         ) {
             itemsIndexed(filteredPlaylists, key = { _, playlist -> playlist.id }) { index, playlist ->
                 val rememberedOnClick = remember(playlist.id) {
@@ -350,7 +350,7 @@ fun PlaylistItems(
         }
         
         val bottomPadding = if (hasCurrentSong) {
-            bottomBarHeight + MiniPlayerHeight + 16.dp
+            bottomBarHeight + LocalFloatingMusicBarHeight.current + 16.dp
         } else {
             bottomBarHeight + 16.dp
         }
@@ -405,7 +405,7 @@ private fun PlaylistGridItems(
                 .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
+            contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + 30.dp)
         ) {
             items(filteredPlaylists.size, key = { filteredPlaylists[it].id }) { index ->
                 val playlist = filteredPlaylists[index]
@@ -435,7 +435,7 @@ private fun PlaylistGridItems(
         }
 
         val bottomPadding = if (hasCurrentSong) {
-            bottomBarHeight + MiniPlayerHeight + 16.dp
+            bottomBarHeight + LocalFloatingMusicBarHeight.current + 16.dp
         } else {
             bottomBarHeight + 16.dp
         }

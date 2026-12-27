@@ -139,14 +139,23 @@ class TransitionController @Inject constructor(
                     engine.masterPlayer.currentMediaItem?.let { scheduleTransitionFor(it) }
                 }
         }
+        // Same for the repeat-count hold (PS Music ideas).
+        scope.launch {
+            engine.repeatCountSuppressCrossfade
+                .drop(1)
+                .collect {
+                    if (engine.isTransitionRunning()) return@collect
+                    engine.masterPlayer.currentMediaItem?.let { scheduleTransitionFor(it) }
+                }
+        }
     }
 
     private fun scheduleTransitionFor(currentMediaItem: MediaItem) {
         transitionSchedulerJob?.cancel()
         engine.setPauseAtEndOfMediaItems(shouldPause = false)
 
-        if (engine.sleepTimerHold.value.suppressCrossfade) {
-            Timber.tag("TransitionDebug").d("Sleep timer holds playback at track end. No transition.")
+        if (engine.isCrossfadeSuppressed) {
+            Timber.tag("TransitionDebug").d("Sleep timer / repeat count holds playback at track end. No transition.")
             if (!engine.isTransitionRunning()) engine.cancelNext()
             return
         }

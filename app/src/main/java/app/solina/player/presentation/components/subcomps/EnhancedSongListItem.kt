@@ -24,6 +24,8 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
@@ -69,6 +71,7 @@ import app.solina.player.R
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.components.SwipeToQueueBox
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
+import app.solina.player.presentation.viewmodel.SongFavoriteViewModel
 
 @Immutable
 private data class EnhancedSongAnimationTarget(
@@ -148,8 +151,13 @@ fun EnhancedSongListItem(
     // queue caller gets them without touching its call site. The
     // highlight morph still animates from the resting radius to the
     // 50 dp pill — only the resting radius is tunable.
-    appearanceViewModel: AppearanceViewModel = hiltViewModel()
+    appearanceViewModel: AppearanceViewModel = hiltViewModel(),
+    // PS Music ideas: favorite heart in each song row.
+    showFavoriteButton: Boolean = true,
+    favoriteViewModel: SongFavoriteViewModel = hiltViewModel()
 ) {
+    val favoriteSongIds by favoriteViewModel.favoriteSongIds.collectAsStateWithLifecycle()
+    val isFavorite = song.id in favoriteSongIds
     val listRowSlice by appearanceViewModel.listRowSlice.collectAsStateWithLifecycle()
     val listFontScale = listRowSlice.listFontScale
     val albumArtTargetSizePx = with(LocalDensity.current) { albumArtSize.roundToPx() }
@@ -450,6 +458,40 @@ fun EnhancedSongListItem(
 
                 if (showPlayingIndicator || showTrailingAction) {
                     Spacer(modifier = Modifier.width(12.dp))
+                }
+
+                if (showFavoriteButton && !isSelectionMode) {
+                    FilledIconButton(
+                        onClick = { favoriteViewModel.toggleFavorite(song) },
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = mvContentColor,
+                            contentColor = if (isFavorite) {
+                                colors.error
+                            } else {
+                                contentColor.copy(alpha = 0.55f)
+                            }
+                        ),
+                        modifier = Modifier
+                            .size(36.dp)
+                            .padding(end = 4.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isFavorite) {
+                                Icons.Rounded.Favorite
+                            } else {
+                                Icons.Rounded.FavoriteBorder
+                            },
+                            contentDescription = stringResource(
+                                if (isFavorite) {
+                                    R.string.ps_favorite_remove
+                                } else {
+                                    R.string.ps_favorite_add
+                                }
+                            ),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
                 }
 
                 if (showTrailingAction) {

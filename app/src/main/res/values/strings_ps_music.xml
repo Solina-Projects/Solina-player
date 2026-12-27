@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- PS Music design-idea borrowing (2026-12-27): floating white-card
+         player bar, keep playing during camera, appearance/language cards,
+         repeat count, song-row favorite heart. Ideas only, native code. -->
+    <string name="ps_bar_style_title">Floating player bar style</string>
+    <string name="ps_bar_style_note">The white card shows the cover, controls and a wavy progress bar inside the bar itself.</string>
+    <string name="ps_bar_style_current">Current</string>
+    <string name="ps_bar_style_ps">White card</string>
+
+    <string name="ps_camera_title">Keep playing during camera</string>
+    <string name="ps_camera_desc">Do not stop music when you open the camera or record video. Calls and alarms still pause playback.</string>
+    <string name="ps_camera_warning">Music may be recorded in the video, and some phones or camera apps may still lower or mute it.</string>
+
+    <string name="ps_appearance_title">Appearance</string>
+    <string name="ps_appearance_desc">Auto follows your phone setting.</string>
+    <string name="ps_theme_auto">Auto</string>
+    <string name="ps_theme_dark">Dark</string>
+    <string name="ps_theme_light">Light</string>
+    <string name="ps_language_title">App language</string>
+    <string name="ps_language_desc">Persian for a Persian system, English for every other language.</string>
+    <string name="ps_language_auto">Auto</string>
+    <string name="ps_language_more">More languages</string>
+
+    <string name="ps_repeat_count_title">Repeat this track</string>
+    <string name="ps_repeat_count_desc">Play this track the chosen number of times in total, then continue with the queue. Long-press the repeat button to choose.</string>
+    <string name="ps_repeat_count_off">Off</string>
+    <string name="ps_repeat_count_times">%1$d times</string>
+    <string name="ps_repeat_count_active">Playing %1$d of %2$d</string>
+
+    <string name="ps_favorite_add">Add to favorites</string>
+    <string name="ps_favorite_remove">Remove from favorites</string>
+</resources>

@@ -140,8 +140,10 @@ import app.solina.player.presentation.components.CrashReportDialog
 import app.solina.player.presentation.components.DismissUndoBar
 import app.solina.player.presentation.components.DrawerDestination
 import app.solina.player.presentation.components.MiniPlayerBottomSpacer
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.MiniPlayerHeight
 import app.solina.player.presentation.components.PlayerBarJoinDp
+import app.solina.player.presentation.components.floatingMusicBarHeight
 import app.solina.player.presentation.components.PlayerInternalNavigationBar
 import app.solina.player.presentation.components.PlayerNavigationRail
 import app.solina.player.presentation.components.SmartMixHost
@@ -1053,6 +1055,9 @@ class MainActivity : ComponentActivity() {
         }
 
         CompositionLocalProvider(
+            // PS Music ideas: list bottom padding follows the bar style.
+            LocalFloatingMusicBarHeight provides
+                floatingMusicBarHeight(appearanceSettings.floatingBarStyle),
             LocalAppHapticsConfig provides appHapticsConfig,
             LocalHapticFeedback provides scopedHapticFeedback,
             LocalShowScrollbar provides showScrollbar,
@@ -1247,7 +1252,14 @@ class MainActivity : ComponentActivity() {
                             with(density) { containerHeight.toPx() }
                         }
 
-                        val miniPlayerH = with(density) { MiniPlayerHeight.toPx() }
+                        // PS Music ideas: the white-card bar is taller
+                        // than the compact EQ bar; the collapsed sheet
+                        // height follows the chosen bar style. The
+                        // visibility logic lives above (development
+                        // moved it out of this box for hasDockedPlayer).
+                        val musicBarHeight =
+                            floatingMusicBarHeight(appearanceSettings.floatingBarStyle)
+                        val miniPlayerH = with(density) { musicBarHeight.toPx() }
                         val totalSheetHeightWhenContentCollapsedPx = if (musicMiniPlayerVisible) miniPlayerH else 0f
 
                         val bottomMargin = miniPlayerBottomMargin
@@ -1368,7 +1380,7 @@ class MainActivity : ComponentActivity() {
                                     .padding(
                                         bottom = miniPlayerBottomMargin + 8.dp +
                                             if (musicMiniPlayerVisible) {
-                                                MiniPlayerHeight + 8.dp
+                                                musicBarHeight + 8.dp
                                             } else {
                                                 0.dp
                                             }
@@ -1418,7 +1430,7 @@ class MainActivity : ComponentActivity() {
                             playerViewModel = playerViewModel,
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
-                                .padding(bottom = innerPadding.calculateBottomPadding() + MiniPlayerHeight)
+                                .padding(bottom = innerPadding.calculateBottomPadding() + musicBarHeight)
                                 .padding(horizontal = horizontalPadding)
                         )
                     }

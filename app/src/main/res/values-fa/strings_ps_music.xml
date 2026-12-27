@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ایده‌های طراحی PS Music (۱۴۰۵/۱۰/۰۶): نوار شناور کارت سفید،
+         پخش حین ضبط فیلم، کارت‌های ظاهر و زبان، تکرار چندباره و
+         قلب علاقه‌مندی در ردیف آهنگ. فقط ایده، کد بومی خودمان. -->
+    <string name="ps_bar_style_title">سبک نوار شناور پخش</string>
+    <string name="ps_bar_style_note">کارت سفید، جلد و دکمه‌ها و نوار پیشرفت موجی را داخل خود نوار نشان می‌دهد.</string>
+    <string name="ps_bar_style_current">فعلی</string>
+    <string name="ps_bar_style_ps">کارت سفید</string>
+
+    <string name="ps_camera_title">پخش حین ضبط فیلم</string>
+    <string name="ps_camera_desc">با باز کردن دوربین یا ضبط فیلم، موسیقی قطع نمی‌شود. تماس و زنگ هشدار همچنان پخش را متوقف می‌کنند.</string>
+    <string name="ps_camera_warning">ممکن است موسیقی داخل فیلم ضبط شود و بعضی گوشی‌ها یا برنامه‌های دوربین همچنان صدا را کم یا بی‌صدا کنند.</string>
+
+    <string name="ps_appearance_title">ظاهر برنامه</string>
+    <string name="ps_appearance_desc">حالت خودکار از تنظیم گوشی پیروی می‌کند.</string>
+    <string name="ps_theme_auto">خودکار</string>
+    <string name="ps_theme_dark">تیره</string>
+    <string name="ps_theme_light">روشن</string>
+    <string name="ps_language_title">زبان برنامه</string>
+    <string name="ps_language_desc">برای سیستم فارسی، فارسی و برای بقیهٔ زبان‌ها، انگلیسی.</string>
+    <string name="ps_language_auto">خودکار</string>
+    <string name="ps_language_more">زبان‌های بیشتر</string>
+
+    <string name="ps_repeat_count_title">تکرار همین آهنگ</string>
+    <string name="ps_repeat_count_desc">این آهنگ به تعداد انتخاب‌شده پخش می‌شود و بعد صف ادامه پیدا می‌کند. برای انتخاب، دکمهٔ تکرار را نگه دارید.</string>
+    <string name="ps_repeat_count_off">خاموش</string>
+    <string name="ps_repeat_count_times">%1$d بار</string>
+    <string name="ps_repeat_count_active">پخش %1$d از %2$d</string>
+
+    <string name="ps_favorite_add">افزودن به علاقه‌مندی‌ها</string>
+    <string name="ps_favorite_remove">حذف از علاقه‌مندی‌ها</string>
+</resources>

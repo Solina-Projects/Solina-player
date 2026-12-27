@@ -72,7 +72,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.data.model.Song
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.PlaylistBottomSheet
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.components.SongInfoBottomSheet
@@ -238,7 +238,7 @@ fun DailyMixScreen(
             LazyColumn(
                 state = lazyListState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp),
+                contentPadding = PaddingValues(bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 item(key = "daily_mix_header") {

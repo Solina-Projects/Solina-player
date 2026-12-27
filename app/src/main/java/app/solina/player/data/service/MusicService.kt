@@ -210,6 +210,8 @@ class MusicService : MediaSessionService() {
     @Inject
     lateinit var sleepTimerSession: SleepTimerSession
     @Inject
+    lateinit var repeatCountSession: RepeatCountSession
+    @Inject
     @AppScope
     lateinit var appScope: CoroutineScope
 
@@ -240,6 +242,13 @@ class MusicService : MediaSessionService() {
             session = sleepTimerSession,
             scope = serviceScope,
             alarmScheduler = AlarmManagerSleepTimerScheduler(this),
+            sessionPlayer = { mediaSession?.player ?: engine.masterPlayer },
+        )
+    }
+    private val repeatCountController by lazy {
+        RepeatCountController(
+            engine = engine,
+            session = repeatCountSession,
             sessionPlayer = { mediaSession?.player ?: engine.masterPlayer },
         )
     }
@@ -493,6 +502,13 @@ class MusicService : MediaSessionService() {
             }
         }
 
+        // PS Music ideas: keep playing during camera (default ON).
+        serviceScope.launch {
+            userPreferencesRepository.keepPlayingDuringCameraFlow.collect { enabled ->
+                engine.keepPlayingDuringCamera = enabled
+            }
+        }
+
         serviceScope.launch {
             userPreferencesRepository.audioOutputModeFlow.collect { mode ->
                 engine.setAudioOutputMode(mode)
@@ -581,6 +597,8 @@ class MusicService : MediaSessionService() {
                         MusicNotificationProvider.CUSTOM_COMMAND_SET_SLEEP_TIMER_DURATION,
                         MusicNotificationProvider.CUSTOM_COMMAND_SET_SLEEP_TIMER_END_OF_TRACK,
                         MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_SLEEP_TIMER,
+                        MusicNotificationProvider.CUSTOM_COMMAND_SET_REPEAT_COUNT,
+                        MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_REPEAT_COUNT,
                     ).map { SessionCommand(it, Bundle.EMPTY) }
                     customCommands.forEach { sessionCommandsBuilder.add(it) }
                 }
@@ -619,7 +637,24 @@ class MusicService : MediaSessionService() {
                     }
                     MusicNotificationProvider.CUSTOM_COMMAND_COUNTED_PLAY -> {
                         val count = args.getInt("count", 1)
+                        repeatCountController.stop()
                         sleepTimerController.startCountedPlay(count)
+                    }
+                    MusicNotificationProvider.CUSTOM_COMMAND_SET_REPEAT_COUNT -> {
+                        val count = args.getInt(
+                            MusicNotificationProvider.EXTRA_REPEAT_COUNT, 0
+                        )
+                        // Counted play (sleep) and repeat count both own
+                        // repeat-one; only one runs at a time.
+                        sleepTimerController.stopCountedPlay()
+                        if (count >= 2) {
+                            repeatCountController.start(count)
+                        } else {
+                            repeatCountController.stop()
+                        }
+                    }
+                    MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_REPEAT_COUNT -> {
+                        repeatCountController.stop()
                     }
                     MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_COUNTED_PLAY -> {
                         sleepTimerController.stopCountedPlay()
@@ -1002,6 +1037,7 @@ class MusicService : MediaSessionService() {
         replayGainProcessor.cancel()
 
         sleepTimerController.release()
+        repeatCountController.release()
         engine.removePlayerSwapListener(playerSwapListener)
         engine.removeTransitionDisplayPlayerListener(transitionDisplayPlayerListener)
         engine.removeTransitionFinishedListener(transitionFinishedListener)
@@ -1229,6 +1265,7 @@ class MusicService : MediaSessionService() {
             }
 
             sleepTimerController.onMediaItemTransition(mediaItem, reason)
+            repeatCountController.onMediaItemTransition(mediaItem, reason)
             replayGainProcessor.apply(mediaSession?.player?.currentMediaItem)
             val player = engine.masterPlayer
             val nextIndex = player.nextMediaItemIndex
@@ -1261,6 +1298,7 @@ class MusicService : MediaSessionService() {
 
         override fun onRepeatModeChanged(repeatMode: Int) {
             sleepTimerController.onRepeatModeChanged(repeatMode)
+            repeatCountController.onRepeatModeChanged(repeatMode)
             requestWidgetFullUpdate(force = true)
             mediaSession?.let { refreshMediaSessionUi(it) }
             schedulePlaybackSnapshotPersist()
@@ -2296,6 +2334,7 @@ class MusicService : MediaSessionService() {
         clearHeadsetReconnectResume()
         sleepTimerController.cancelTimer()
         sleepTimerController.stopCountedPlay(restoreRepeatMode = false)
+        repeatCountController.stop(restoreRepeatMode = false)
 
         if (preservePlaybackSnapshot) {
             persistPlaybackSnapshotOnUnload()

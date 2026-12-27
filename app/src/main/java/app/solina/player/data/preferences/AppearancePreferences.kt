@@ -205,6 +205,19 @@ object SeekBarStyleNames {
     val ALL = listOf(WAVY, CLASSIC, MOUNTAIN)
 }
 
+/**
+ * Floating music bar look (PS Music ideas, 2026-12-27): "current" is the
+ * compact EQ bar; "ps" is the white rounded card with cover, big black
+ * play button and a wavy progress bar inside the bar itself. The video
+ * state of the single now-playing bar is unchanged either way.
+ */
+object FloatingBarStyleNames {
+    const val CURRENT = "current"
+    const val PS = "ps"
+
+    val ALL = listOf(CURRENT, PS)
+}
+
 /** One user-saved look (round 15, wave 2, C7): a name + a whole [AppearanceSettings]. */
 @Serializable
 data class SavedAppearancePreset(
@@ -400,6 +413,11 @@ data class AppearanceSettings(
     val yourMixCard: CardAppearance = CardAppearance(cornerDp = 30),
     /** Seek-bar look (round 15, wave 2, C4): wavy or classic. */
     val seekBarStyle: String = SeekBarStyleNames.WAVY,
+    /**
+     * Floating music bar look (PS Music ideas, 2026-12-27): the white
+     * card by default, as ordered; "current" keeps the compact EQ bar.
+     */
+    val floatingBarStyle: String = FloatingBarStyleNames.PS,
     /** Glass & blur (blur-engine test build): default OFF. */
     val glass: GlassAppearance = GlassAppearance()
 ) {
@@ -580,7 +598,8 @@ class AppearancePreferences @Inject constructor(
                     corners = FLOATING_MUSIC_BAR_DEFAULT_CORNERS,
                     palette = AppearancePaletteNames.DEFAULT
                 ),
-                floatingMusicBarPalette = AppearancePaletteNames.DEFAULT
+                floatingMusicBarPalette = AppearancePaletteNames.DEFAULT,
+                floatingBarStyle = FloatingBarStyleNames.PS
             )
         }
 
@@ -659,6 +678,7 @@ class AppearancePreferences @Inject constructor(
                 palette = AppearancePaletteNames.DEFAULT
             ),
             seekBarStyle = SeekBarStyleNames.WAVY,
+            floatingBarStyle = FloatingBarStyleNames.PS,
             listRows = ListRowsAppearance(),
             listFontScalePercent = 100
         )

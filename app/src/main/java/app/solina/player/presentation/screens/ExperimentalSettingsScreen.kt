@@ -72,7 +72,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.rememberSyncedSliderState
 import app.solina.player.presentation.viewmodel.PlayerViewModel
 import app.solina.player.presentation.viewmodel.SettingsViewModel
@@ -182,11 +182,11 @@ fun ExperimentalSettingsScreen(
             // mini-player bar cover the last rows. Bottom = bar height +
             // system nav bar + 16 dp, the same formula as the other
             // settings lists. This replaces the trailing
-            // "experimental_bottom_spacer" item (MiniPlayerHeight + 36 dp),
+            // "experimental_bottom_spacer" item (LocalFloatingMusicBarHeight.current + 36 dp),
             // which did the same job as a one-off instead of padding.
             contentPadding = PaddingValues(
                 top = currentTopBarHeightDp + 8.dp,
-                bottom = MiniPlayerHeight +
+                bottom = LocalFloatingMusicBarHeight.current +
                     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
                     16.dp
             ),

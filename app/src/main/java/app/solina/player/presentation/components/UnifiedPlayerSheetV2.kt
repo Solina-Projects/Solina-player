@@ -216,6 +216,18 @@ fun UnifiedPlayerSheetV2(
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
     val floatingBarCorners = appearance.effectiveFloatingMusicBar.effectiveCorners
         .musicBarCorners(docked = !isNavBarHidden && !hideMiniPlayer)
+        .let { corners ->
+            // PS Music white card keeps 8 dp bottom corners (round-3
+            // rule), whatever the corner sliders / docked join say;
+            // the compact bar follows them.
+            if (appearance.floatingBarStyle !=
+                app.solina.player.data.preferences.FloatingBarStyleNames.CURRENT
+            ) {
+                corners.copy(bottomStartDp = 8, bottomEndDp = 8)
+            } else {
+                corners
+            }
+        }
     val floatingTopRadiusState = rememberUpdatedState(floatingBarCorners.topStart.dp)
     val floatingBottomRadiusState = rememberUpdatedState(floatingBarCorners.bottomStart.dp)
     // The sheet's own collapsed targets (mirrors
@@ -265,10 +277,14 @@ fun UnifiedPlayerSheetV2(
     // Downward dismiss replaces the horizontal one while swipe-to-skip is on. Travel is the
     // distance from the collapsed card's top edge to just past the bottom of the container.
     val collapsedDismissOffsetY = remember { Animatable(0f) }
-    val collapsedDismissTravelPx = remember(containerHeight, sheetCollapsedTargetY, density) {
+    // PS Music ideas: collapsed height follows the bar style.
+    val miniBarHeight = floatingMusicBarHeight(appearance.floatingBarStyle)
+    val collapsedDismissTravelPx = remember(
+        containerHeight, sheetCollapsedTargetY, density, miniBarHeight
+    ) {
         with(density) {
             (containerHeight.toPx() - sheetCollapsedTargetY + 24.dp.toPx())
-                .coerceAtLeast(MiniPlayerHeight.toPx())
+                .coerceAtLeast(miniBarHeight.toPx())
         }
     }
 
@@ -295,7 +311,9 @@ fun UnifiedPlayerSheetV2(
     val screenHeightPx = remember(configuration, density) {
         with(density) { configuration.screenHeightDp.dp.toPx() }
     }
-    val miniPlayerContentHeightPx = remember { with(density) { MiniPlayerHeight.toPx() } }
+    val miniPlayerContentHeightPx = remember(density, miniBarHeight) {
+        with(density) { miniBarHeight.toPx() }
+    }
 
     val isOutputConnecting = false
     val showPlayerContentArea by remember(infrequentPlayerState.currentSong) {
@@ -435,7 +453,8 @@ fun UnifiedPlayerSheetV2(
         isNavBarHidden = isNavBarHidden,
         isPlaying = infrequentPlayerState.isPlaying,
         hasCurrentSong = infrequentPlayerState.currentSong != null,
-        swipeDismissProgress = swipeDismissProgress
+        swipeDismissProgress = swipeDismissProgress,
+        miniPlayerHeight = miniBarHeight
     )
     val currentBottomPadding = sheetVisualState.currentBottomPadding
     val baseBottomPadding = sheetVisualState.baseBottomPadding
@@ -653,11 +672,22 @@ fun UnifiedPlayerSheetV2(
     // (no pop) and flips back to solid as the full player expands —
     // the mini bar has already faded out by then.
     val floatingGlassOn = appearance.glass.enabled && appearance.glass.miniBars
+    // PS Music ideas: the white card is white (dark card in dark theme)
+    // while collapsed, then animates back to the player-area background
+    // as the full player expands. Glass still wins when enabled.
+    val psCardBackground = if (isDarkTheme) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        Color.White
+    }
     val animatedPlayerAreaBackground by animateColorAsState(
-        targetValue = if (floatingGlassOn && playerContentExpansionFraction.value < 0.5f) {
-            Color.Transparent
-        } else {
-            playerAreaBackground
+        targetValue = when {
+            floatingGlassOn && playerContentExpansionFraction.value < 0.5f ->
+                Color.Transparent
+            appearance.floatingBarStyle !=
+                app.solina.player.data.preferences.FloatingBarStyleNames.CURRENT &&
+                playerContentExpansionFraction.value < 0.5f -> psCardBackground
+            else -> playerAreaBackground
         },
         label = "playerAreaBackground"
     )

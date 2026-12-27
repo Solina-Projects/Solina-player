@@ -33,6 +33,7 @@ import androidx.compose.ui.util.lerp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.solina.player.data.preferences.AppearanceSettings
+import app.solina.player.data.preferences.FloatingBarStyleNames
 import app.solina.player.data.preferences.CornerRadii
 import androidx.media3.common.util.UnstableApi
 import app.solina.player.data.model.Song
@@ -97,11 +98,16 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                         if (playerContentExpansionFraction.value < 0.5f) 1f else 0f
                     }
                 }
+                // PS Music ideas: the white-card bar is taller than the
+                // compact EQ bar; the sheet's collapsed height follows
+                // the same style (MainActivity + SheetVisualState). The
+                // glass pill corners arrive as pillCorners from V2.
+                val miniBarHeight = floatingMusicBarHeight(appearance.floatingBarStyle)
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .height(MiniPlayerHeight)
+                        .height(miniBarHeight)
                         // Glass & blur (blur-engine test build,
                         // 2026-11-17): the floating mini bar is a glass
                         // pill when the master switch and the mini-bars
@@ -152,7 +158,25 @@ internal fun BoxScope.UnifiedPlayerMiniAndFullLayers(
                     // Round 3 (2026-12-02): the now-playing bar stays
                     // English (LTR) in every language.
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        MiniPlayerContentInternal(
+                        if (appearance.floatingBarStyle != FloatingBarStyleNames.CURRENT) {
+                            // Isolated position ticker: only the white
+                            // card recomposes on playback ticks.
+                            val positionMs by playerViewModel.currentPlaybackPosition
+                                .collectAsStateWithLifecycle()
+                            PsMusicMiniPlayerContent(
+                                song = currentSongNonNull,
+                                isPlaying = infrequentPlayerState.isPlaying,
+                                isOutputConnecting = isOutputConnecting,
+                                isPreparingPlayback = isPreparingPlayback,
+                                positionMs = positionMs,
+                                durationMs = infrequentPlayerState.totalDuration,
+                                onPlayPause = { playerViewModel.playPause() },
+                                onPrevious = { playerViewModel.previousSong() },
+                                onNext = { playerViewModel.nextSong() },
+                                onSeek = { playerViewModel.seekTo(it) },
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else MiniPlayerContentInternal(
                             song = currentSongNonNull,
                             isPlaying = infrequentPlayerState.isPlaying,
                             isOutputConnecting = isOutputConnecting,

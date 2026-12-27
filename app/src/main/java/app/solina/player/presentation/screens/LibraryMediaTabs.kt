@@ -60,7 +60,7 @@ import app.solina.player.data.model.StorageFilter
 import app.solina.player.presentation.components.ExpressiveScrollBar
 import app.solina.player.presentation.components.animatedScrollbarInset
 import app.solina.player.ui.theme.LocalShowScrollbar
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.PlaylistContainer
 import app.solina.player.presentation.components.albumFastScrollLabel
 import app.solina.player.presentation.components.artistFastScrollLabel
@@ -238,7 +238,7 @@ fun LibraryAlbumsTab(
                         .padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
                         .clip(SegmentedItemShapeDefaults.LibraryContainerShape)
                         .fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap + 4.dp),
+                    contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap + 4.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     items(8, key = { "skeleton_album_list_$it" }) { index ->
@@ -258,7 +258,7 @@ fun LibraryAlbumsTab(
                         .clip(SegmentedItemShapeDefaults.LibraryContainerShape)
                         .fillMaxSize(),
                     columns = GridCells.Fixed(albumGridColumns),
-                    contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap + 4.dp),
+                    contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap + 4.dp),
                     verticalArrangement = Arrangement.spacedBy(AlbumGridSpacing),
                     horizontalArrangement = Arrangement.spacedBy(AlbumGridSpacing)
                 ) {
@@ -315,7 +315,7 @@ fun LibraryAlbumsTab(
                                     .padding(start = 14.dp, end = animatedScrollbarInset(LocalShowScrollbar.current && (activeListState.canScrollForward || activeListState.canScrollBackward), 24.dp, 14.dp), bottom = 6.dp)
                                     .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
                                 state = activeListState,
-                                contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap + 4.dp),
+                                contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap + 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 items(
@@ -366,7 +366,7 @@ fun LibraryAlbumsTab(
                                     .distinctUntilChanged()
                             }.collectAsStateWithLifecycle(initialValue = false)
                             val bottomPadding = if (hasActiveSong)
-                                bottomBarHeight + MiniPlayerHeight + 16.dp
+                                bottomBarHeight + LocalFloatingMusicBarHeight.current + 16.dp
                             else
                                 bottomBarHeight + 16.dp
 
@@ -385,7 +385,7 @@ fun LibraryAlbumsTab(
                                     .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
                                 state = activeGridState,
                                 columns = GridCells.Fixed(albumGridColumns),
-                                contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap + 4.dp),
+                                contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap + 4.dp),
                                 verticalArrangement = Arrangement.spacedBy(AlbumGridSpacing),
                                 horizontalArrangement = Arrangement.spacedBy(AlbumGridSpacing)
                             ) {
@@ -446,7 +446,7 @@ fun LibraryAlbumsTab(
                                     .distinctUntilChanged()
                             }.collectAsStateWithLifecycle(initialValue = false)
                             val bottomPadding = if (hasActiveSong)
-                                bottomBarHeight + MiniPlayerHeight + 16.dp
+                                bottomBarHeight + LocalFloatingMusicBarHeight.current + 16.dp
                             else
                                 bottomBarHeight + 16.dp
 
@@ -534,7 +534,7 @@ fun LibraryArtistsTab(
                     .clip(SegmentedItemShapeDefaults.LibraryContainerShape)
                     .fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap)
+                contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap)
             ) {
                 items(10, key = { "skeleton_artist_$it" }) { index ->
                     ArtistListItem(
@@ -581,7 +581,7 @@ fun LibraryArtistsTab(
                                 .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
                             state = activeListState,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
-                            contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap)
+                            contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap)
                         ) {
                             items(
                                 count = artists.itemCount,
@@ -627,7 +627,7 @@ fun LibraryArtistsTab(
                                 .distinctUntilChanged()
                         }.collectAsStateWithLifecycle(initialValue = false)
                         val bottomPadding = if (hasActiveSong)
-                            bottomBarHeight + MiniPlayerHeight + 16.dp
+                            bottomBarHeight + LocalFloatingMusicBarHeight.current + 16.dp
                         else
                             bottomBarHeight + 16.dp
 

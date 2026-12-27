@@ -121,6 +121,33 @@ internal fun shouldResumeAfterTransientAudioFocusLoss(
         (transitionRunning && (auxiliaryPlayWhenReady || auxiliaryIsPlaying))
 }
 
+/**
+ * Keep playing during camera (PS Music ideas): when enabled, a transient
+ * audio-focus loss — the kind opening the camera / starting video
+ * recording triggers — does not pause music. A permanent loss always
+ * pauses, and so does a transient loss while the phone is ringing or
+ * in a call (calls and alarms must still pause playback).
+ */
+internal fun shouldPauseForAudioFocusLoss(
+    focusChange: Int,
+    keepPlayingDuringCamera: Boolean,
+    audioMode: Int,
+    alarmOrCallPlaybackActive: Boolean = false
+): Boolean = when (focusChange) {
+    AudioManager.AUDIOFOCUS_LOSS -> true
+    AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> when {
+        !keepPlayingDuringCamera -> true
+        alarmOrCallPlaybackActive -> true
+        audioMode == AudioManager.MODE_RINGTONE ||
+            audioMode == AudioManager.MODE_IN_CALL ||
+            audioMode == AudioManager.MODE_IN_COMMUNICATION -> true
+        else -> false
+    }
+    // Ducking never pauses: the camera warning already tells the user
+    // some phones/apps may lower or mute the music themselves.
+    else -> false
+}
+
 internal fun shouldDisableAudioOffloadByDefaultForDevice(
     manufacturer: String,
     brand: String,
@@ -301,6 +328,24 @@ class DualPlayerEngine @Inject constructor(
     private val _sleepTimerHold = MutableStateFlow(SleepTimerHold())
     val sleepTimerHold: StateFlow<SleepTimerHold> = _sleepTimerHold.asStateFlow()
 
+    /**
+     * Repeat-count hold (PS Music ideas), owned by RepeatCountController:
+     * crossfade stays off while a track is being repeated a chosen
+     * number of times, so every loop is a countable REPEAT transition
+     * and the queue continues cleanly after the final play.
+     */
+    private val _repeatCountSuppressCrossfade = MutableStateFlow(false)
+    val repeatCountSuppressCrossfade: StateFlow<Boolean> =
+        _repeatCountSuppressCrossfade.asStateFlow()
+
+    val isCrossfadeSuppressed: Boolean
+        get() = _sleepTimerHold.value.suppressCrossfade ||
+            _repeatCountSuppressCrossfade.value
+
+    fun setRepeatCountSuppressCrossfade(suppress: Boolean) {
+        _repeatCountSuppressCrossfade.value = suppress
+    }
+
     /** What TransitionController asked for; the effective flag also honours the sleep-timer hold. */
     private var transitionPauseAtEnd = false
     private var lastSleepingForOffload = false
@@ -374,6 +419,13 @@ class DualPlayerEngine @Inject constructor(
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private var audioFocusRequest: AudioFocusRequest? = null
     private var isFocusLossPause = false
+
+    /**
+     * Keep playing during camera (PS Music ideas), fed by MusicService
+     * from DataStore. Default ON, like PS Music.
+     */
+    @Volatile
+    var keepPlayingDuringCamera: Boolean = true
     private var lastPlayWhenReadyAtMs: Long = 0L
     private var lastPlayingAtMs: Long = 0L
     private var lastSeekAtMs: Long = 0L
@@ -401,6 +453,21 @@ class DualPlayerEngine @Inject constructor(
                 abandonAudioFocus()
             }
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (!shouldPauseForAudioFocusLoss(
+                        focusChange = focusChange,
+                        keepPlayingDuringCamera = keepPlayingDuringCamera,
+                        audioMode = audioManager.mode,
+                        alarmOrCallPlaybackActive = hasAlarmOrCallPlayback()
+                    )
+                ) {
+                    // Camera / video recording took transient focus:
+                    // keep playing. We still hold our focus request, so
+                    // the matching GAIN later is a no-op (nothing was
+                    // paused by us).
+                    Timber.tag("TransitionDebug")
+                        .d("AudioFocus LOSS_TRANSIENT ignored (keep playing during camera).")
+                    return@OnAudioFocusChangeListener
+                }
                 Timber.tag("TransitionDebug").d("AudioFocus LOSS_TRANSIENT. Pausing.")
                 val auxiliaryPlayer = playerB
                 isFocusLossPause = shouldResumeAfterTransientAudioFocusLoss(
@@ -719,6 +786,26 @@ class DualPlayerEngine @Inject constructor(
         activePlayerUsesWindowedQueue = false
         resetPreparedWindowState()
     }
+
+    /**
+     * True while another app is actively playing alarm / ringtone /
+     * voice-communication audio, so a transient focus loss from a call
+     * or an alarm still pauses music even with keep-playing-during-
+     * camera on. Best-effort: where the platform only exposes our own
+     * playback configuration, this simply stays false and the audio
+     * mode check above covers calls.
+     */
+    private fun hasAlarmOrCallPlayback(): Boolean = runCatching {
+        audioManager.activePlaybackConfigurations.any { config ->
+            when (config.audioAttributes.usage) {
+                android.media.AudioAttributes.USAGE_ALARM,
+                android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
+                android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION,
+                android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_REQUEST -> true
+                else -> false
+            }
+        }
+    }.getOrDefault(false)
 
     private fun requestAudioFocus() {
         if (audioFocusRequest != null) return

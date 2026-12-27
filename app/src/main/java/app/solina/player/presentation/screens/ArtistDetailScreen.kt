@@ -87,7 +87,7 @@ import app.solina.player.data.model.Artist
 import app.solina.player.data.model.Song
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
 import app.solina.player.presentation.components.ExpressiveScrollBar
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.PlaylistBottomSheet
 import app.solina.player.presentation.components.SmartImageCompactListTargetSize
 import app.solina.player.presentation.components.SmartImage
@@ -436,7 +436,7 @@ fun ArtistDetailScreen(
                             // Fixed, so the hero never shifts; only album cards make room for
                             // the scrollbar (scrollbarInset).
                             end = 16.dp,
-                            bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
+                            bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 8.dp
                         )
                     ) {
                         item(key = "artist_hero", contentType = "artist_hero") {
@@ -572,7 +572,7 @@ fun ArtistDetailScreen(
                                 .align(Alignment.CenterEnd)
                                 .padding(
                                     top = minTopBarHeight + DetailHeroPinnedActionsHeight + 4.dp,
-                                    bottom = MiniPlayerHeight + systemNavBarInset + 8.dp
+                                    bottom = LocalFloatingMusicBarHeight.current + systemNavBarInset + 8.dp
                                 )
                         )
                     }

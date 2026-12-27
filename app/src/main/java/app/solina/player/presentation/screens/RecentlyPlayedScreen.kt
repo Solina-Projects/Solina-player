@@ -73,7 +73,7 @@ import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.data.model.Song
 import app.solina.player.data.stats.StatsTimeRange
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.PlaylistBottomSheet
 import app.solina.player.presentation.components.RecentlyPlayedRangeSelector
 import app.solina.player.presentation.components.SongInfoBottomSheet
@@ -191,7 +191,7 @@ fun RecentlyPlayedScreen(
                 state = lazyListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                    bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {

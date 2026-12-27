@@ -64,7 +64,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.media3.common.util.UnstableApi
 import app.solina.player.data.preferences.AlbumArtColorAccuracy
 import app.solina.player.data.preferences.AlbumArtPaletteStyle
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.rememberSyncedSliderState
 import app.solina.player.presentation.viewmodel.ColorSchemePair
 import app.solina.player.presentation.viewmodel.PlayerViewModel
@@ -163,7 +163,7 @@ fun PaletteStyleSettingsScreen(
         if (isDarkTheme) pair.dark else pair.light
     } ?: styleSchemes[pendingStyle] ?: albumScheme
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val contentBottomPadding = bottomInset + if (isMiniPlayerVisible) MiniPlayerHeight + 12.dp else 16.dp
+    val contentBottomPadding = bottomInset + if (isMiniPlayerVisible) LocalFloatingMusicBarHeight.current + 12.dp else 16.dp
 
     Scaffold(
         containerColor = previewScheme.background,

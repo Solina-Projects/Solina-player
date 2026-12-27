@@ -78,7 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.data.preferences.HomeSectionId
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.navigation.Screen
 import app.solina.player.presentation.navigation.navigateSafely
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
@@ -153,7 +153,7 @@ fun HomeCustomizationScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = MiniPlayerHeight +
+                bottom = LocalFloatingMusicBarHeight.current +
                     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
                     24.dp
             ),
