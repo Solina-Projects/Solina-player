@@ -1,6 +1,12 @@
 name: Beta Release
 
 on:
+  push:
+    branches: [solina-development]
+    paths:
+      - ".github/workflows/beta-release.yml"
+      - "gradle.properties"
+      - "app/build.gradle.kts"
   workflow_dispatch:
     inputs:
       publish:
