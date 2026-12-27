@@ -5,7 +5,7 @@ on:
     branches:
       - main
     paths:
-      - "release/**"
+      - "release/1.6.0.md"
       - ".github/workflows/stable-release.yml"
   pull_request:
     types:
@@ -13,7 +13,7 @@ on:
     branches:
       - main
     paths:
-      - "release/**"
+      - "release/1.6.0.md"
       - ".github/workflows/stable-release.yml"
 
 permissions:
