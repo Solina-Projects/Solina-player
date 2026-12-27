@@ -97,15 +97,16 @@ class FolderNavigationStateHolderTest {
     }
 
     @Test
-    fun `going back to the parent folder also uses the cached songs`() {
+    fun `going back returns straight to the flat root list`() {
         val cache = cacheOf(afterglow, blueHour, coda, single)
         navigateTo(albumFolder.path, cache)
 
         navigateBack(cache)
 
-        assertEquals(artistFolder.path, state.currentFolder?.path)
-        assertEquals(listOf(single), state.currentFolder?.songs)
-        assertEquals(listOf(albumFolder.path, artistFolder.path), changedFolders)
+        // Flat folder list: no intermediate parent folder stop on the way back.
+        assertEquals(null, state.currentFolder)
+        assertEquals(null, state.currentFolderPath)
+        assertEquals(listOf(albumFolder.path), changedFolders)
     }
 
     private fun cacheOf(vararg songs: Song): Map<String, Song> = songs.associateBy { it.id }

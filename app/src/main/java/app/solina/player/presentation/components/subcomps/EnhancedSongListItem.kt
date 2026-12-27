@@ -465,10 +465,14 @@ fun EnhancedSongListItem(
                         onClick = { favoriteViewModel.toggleFavorite(song) },
                         colors = IconButtonDefaults.filledIconButtonColors(
                             containerColor = mvContentColor,
+                            // The button container flips to a dark tone on the highlighted
+                            // (playing) row, so the heart must flip with it: a fixed dark
+                            // glyph on that dark circle was invisible. mvContainerColor is
+                            // the exact counterpart already used by the overflow button.
                             contentColor = if (isFavorite) {
-                                colors.error
+                                lerpColor(colors.error, colors.errorContainer, highlightProgress)
                             } else {
-                                contentColor.copy(alpha = 0.55f)
+                                mvContainerColor.copy(alpha = 0.8f)
                             }
                         ),
                         modifier = Modifier

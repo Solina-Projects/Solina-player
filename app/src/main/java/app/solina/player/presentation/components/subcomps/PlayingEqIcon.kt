@@ -26,10 +26,10 @@ fun PlayingEqIcon(
     color: Color,
     isPlaying: Boolean = true,
     bars: Int = 3,
-    minHeightFraction: Float = 0.28f,
+    minHeightFraction: Float = 0.18f,
     maxHeightFraction: Float = 1.0f,
-    phaseDurationMillis: Int = 3600,
-    wanderDurationMillis: Int = 12000,
+    phaseDurationMillis: Int = 1100,
+    wanderDurationMillis: Int = 5200,
     gapFraction: Float = 0.30f
 ) {
     val fullRotation = (2f * PI).toFloat()
@@ -66,11 +66,12 @@ fun PlayingEqIcon(
         label = "activity"
     )
 
-    val speeds = remember(bars) { List(bars) { (it + 1).toFloat() } }
+    val speeds = remember(bars) { List(bars) { 1f + it * 0.65f } }
     val shifts = remember(bars) { List(bars) { i -> i * 0.9f } }
 
     Canvas(
-        modifier = modifier.graphicsLayer { alpha = activity }
+        // Paused: bars settle low but stay visible instead of vanishing.
+        modifier = modifier.graphicsLayer { alpha = 0.45f + 0.55f * activity }
     ) {
         val phase = phaseAnim.value
         val wander = wanderAnim.value

@@ -2985,11 +2985,15 @@ fun LibraryFoldersTab(
             rememberedFolder = destinationFolder
         )
         val showPlaylistCards = playlistMode && activeFolder == null
-        val itemsToShow = remember(showPlaylistCards, activeFolder, folders, flattenedFolders, currentSortOption) {
+        // Flat folder list (user order): the root directly lists only folders that
+        // DIRECTLY contain music files — no drilling Download > ADM > Music first.
+        // Inside an open folder only its own songs show; sub-folders with music are
+        // already in the flat root list.
+        val itemsToShow = remember(showPlaylistCards, activeFolder, flattenedFolders) {
             when {
                 showPlaylistCards -> flattenedFolders
-                activeFolder != null -> sortMusicFoldersByOption(activeFolder.subFolders, currentSortOption)
-                else -> sortMusicFoldersByOption(folders, currentSortOption)
+                activeFolder != null -> emptyList()
+                else -> flattenedFolders
             }
         }.toImmutableList()
 
@@ -3389,9 +3393,33 @@ fun FolderListItem(
                 tint = MaterialTheme.colorScheme.onPrimaryContainer
             )
             Spacer(modifier = Modifier.width(16.dp))
-            Column {
-                Text(folder.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(formatSongCount(folder.totalSongCount), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    folder.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                // Direct song count (what opens) plus the parent path, so same-named
+                // folders from different places can be told apart in the flat list.
+                val parentPath = remember(folder.path) {
+                    folder.path.substringBeforeLast('/', "")
+                        .removePrefix("/storage/emulated/0")
+                        .removePrefix("/sdcard")
+                        .trim('/')
+                }
+                Text(
+                    if (parentPath.isBlank()) {
+                        formatSongCount(folder.songs.size)
+                    } else {
+                        "${formatSongCount(folder.songs.size)} • $parentPath"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

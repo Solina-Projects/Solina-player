@@ -632,7 +632,7 @@ fun WelcomePage() {
                 text = stringResource(R.string.setup_welcome_prefix),
                 textAlign = TextAlign.Center,
                 style = ExpTitleTypography.displayLarge.copy(
-                    fontSize = 38.sp,
+                    fontSize = 28.sp,
                     lineHeight = 1.15.em
                 ),
             )
@@ -641,7 +641,7 @@ fun WelcomePage() {
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.displayLarge.copy(
                     fontFamily = RoundedSans,
-                    fontSize = 42.sp,
+                    fontSize = 32.sp,
                     color = MaterialTheme.colorScheme.primary,
                     lineHeight = 1.15.em
                 ),
@@ -678,10 +678,10 @@ fun WelcomePage() {
             }
             SetupLanguagePill()
         }
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Box(
             modifier = Modifier
-                .widthIn(max = 400.dp)
+                .widthIn(max = 320.dp)
                 .fillMaxWidth()
                 .aspectRatio(1.5f)
                 .clip(RoundedCornerShape(20.dp)),
@@ -734,8 +734,8 @@ fun WelcomePage() {
                 phase = 0f
             )
         }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(text = stringResource(R.string.setup_intro_body), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(text = stringResource(R.string.setup_intro_body), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
     }
 }
 
@@ -848,7 +848,7 @@ fun BackupRestorePage(
             ) {
                 Column(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (uiState.isInspectingBackup && progress == null) {
                         Row(
@@ -858,7 +858,7 @@ fun BackupRestorePage(
                             LoadingIndicator(modifier = Modifier.size(20.dp))
                             Text(
                                 text = stringResource(R.string.setup_checking_backup),
-                                style = MaterialTheme.typography.bodyMedium,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
@@ -937,7 +937,7 @@ fun ThemeSelectionPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp)
+            .padding(16.dp)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(modifier = Modifier.height(12.dp))
@@ -945,14 +945,14 @@ fun ThemeSelectionPage(
                 text = stringResource(R.string.setup_theme_title),
                 style = MaterialTheme.typography.displayMedium.copy(
                     fontFamily = RoundedSans,
-                    fontSize = 32.sp
+                    fontSize = 24.sp
                 ),
                 textAlign = TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = stringResource(R.string.setup_theme_subtitle),
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 textAlign = TextAlign.Center,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -960,10 +960,10 @@ fun ThemeSelectionPage(
 
         // The top padding only shows when the page overflows and SpaceBetween leaves no gap.
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 20.dp)
+                .padding(top = 12.dp)
         ) {
             themeOptions.forEach { option ->
                 ThemeModeOptionCard(
@@ -1002,14 +1002,14 @@ private fun ThemeModeOptionCard(
                 MaterialTheme.colorScheme.surfaceContainer
             }
         ),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.Top
         ) {
             Surface(
@@ -1018,8 +1018,8 @@ private fun ThemeModeOptionCard(
                 } else {
                     MaterialTheme.colorScheme.secondaryContainer
                 },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.size(46.dp)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
@@ -1067,7 +1067,7 @@ private fun ThemeModeOptionCard(
                 }
                 Text(
                     text = option.description,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1119,15 +1119,15 @@ private fun ExternalServiceToggleCard(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { onCheckedChange(!checked) }
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
@@ -1141,8 +1141,8 @@ private fun ExternalServiceToggleCard(
                 } else {
                     MaterialTheme.colorScheme.onSecondaryContainer
                 },
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.size(46.dp)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.size(38.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     icon()
@@ -1160,7 +1160,7 @@ private fun ExternalServiceToggleCard(
                 )
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1237,28 +1237,28 @@ fun PermissionsPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp)
+            .padding(16.dp)
     ) {
         Text(
             text = stringResource(R.string.setup_permissions_title),
             style = MaterialTheme.typography.displayMedium.copy(
                 fontFamily = RoundedSans,
-                fontSize = 32.sp
+                fontSize = 24.sp
             ),
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = stringResource(R.string.setup_permissions_subtitle),
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 20.dp)
+                .padding(top = 12.dp)
         ) {
             PermissionCard(
                 title = stringResource(R.string.setup_permission_media_title),
@@ -1354,17 +1354,17 @@ private fun PermissionCard(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainer,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Surface(
@@ -1379,7 +1379,7 @@ private fun PermissionCard(
                         MaterialTheme.colorScheme.onSecondaryContainer
                     },
                     shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.size(46.dp)
+                    modifier = Modifier.size(38.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         icon()
@@ -1396,7 +1396,7 @@ private fun PermissionCard(
                     )
                     Text(
                         text = description,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1462,27 +1462,27 @@ fun CustomizePage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(24.dp)
+            .padding(16.dp)
     ) {
         Text(
             text = stringResource(R.string.setup_customize_title),
             style = MaterialTheme.typography.displayMedium.copy(
                 fontFamily = RoundedSans,
-                fontSize = 32.sp
+                fontSize = 24.sp
             ),
             textAlign = TextAlign.Center
         )
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = stringResource(R.string.setup_customize_subtitle),
-            style = MaterialTheme.typography.bodyLarge,
+            style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
         SetupSectionTitle(text = stringResource(R.string.setup_theme_title))
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             themeOptions.forEach { option ->
@@ -1496,7 +1496,7 @@ fun CustomizePage(
 
         SetupSectionTitle(text = stringResource(R.string.setup_external_services_title))
         Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             ExternalServiceToggleCard(
@@ -1528,7 +1528,7 @@ fun CustomizePage(
             onCustomizeRadius = onCustomizeRadius
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(10.dp))
         Text(
             text = stringResource(R.string.setup_customize_footer),
             style = MaterialTheme.typography.labelMedium,
@@ -1545,11 +1545,11 @@ fun CustomizePage(
 private fun SetupSectionTitle(text: String) {
     Text(
         text = text,
-        style = MaterialTheme.typography.titleLarge,
+        style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.Bold,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 24.dp, bottom = 10.dp)
+            .padding(top = 16.dp, bottom = 8.dp)
     )
 }
 
@@ -1566,12 +1566,12 @@ private fun LibraryCompactModeCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         onClick = { onModeSelected(if (isCompact) "tab_row" else "compact_pill") }
     ) {
         Row(
             modifier = Modifier
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
                 .fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1587,7 +1587,7 @@ private fun LibraryCompactModeCard(
                     } else {
                         stringResource(R.string.setup_compact_mode_tab_hint)
                     },
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -1615,12 +1615,12 @@ private fun NavBarStyleCard(
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainer
         ),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         onClick = { onModeSelected(if (isDefault) "full_width" else "default") }
     ) {
         Column(
             modifier = Modifier
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
                 .fillMaxWidth()
         ) {
             Row(
@@ -1639,7 +1639,7 @@ private fun NavBarStyleCard(
                         } else {
                             stringResource(R.string.setup_nav_full_width_description)
                         },
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1650,7 +1650,7 @@ private fun NavBarStyleCard(
                     }
                 )
             }
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             FilledTonalButton(
                 onClick = onCustomizeRadius,
                 modifier = Modifier.fillMaxWidth(),
@@ -1688,14 +1688,14 @@ fun FinishPage() {
             .fillMaxSize()
             .padding(16.dp)
     ) {
-        Text(text = stringResource(R.string.setup_all_set_title), style = MaterialTheme.typography.headlineLarge)
-        Spacer(modifier = Modifier.height(16.dp))
+        Text(text = stringResource(R.string.setup_all_set_title), style = MaterialTheme.typography.headlineMedium)
+        Spacer(modifier = Modifier.height(10.dp))
         PermissionIconCollage(
-            modifier = Modifier.height(230.dp),
+            modifier = Modifier.height(160.dp),
             icons = finishIcons
         )
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(text = stringResource(R.string.setup_all_set_body), style = MaterialTheme.typography.bodyLarge)
+        Spacer(modifier = Modifier.height(10.dp))
+        Text(text = stringResource(R.string.setup_all_set_body), style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -1713,9 +1713,9 @@ fun PermissionPageLayout(
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isCompactHeight = maxHeight < 640.dp
         val horizontalPadding = if (maxWidth < 360.dp) 20.dp else 24.dp
-        val verticalPadding = if (isCompactHeight) 18.dp else 24.dp
-        val contentSpacing = if (isCompactHeight) 14.dp else 20.dp
-        val titleSize = if (maxWidth < 360.dp || isCompactHeight) 29.sp else 32.sp
+        val verticalPadding = if (isCompactHeight) 12.dp else 16.dp
+        val contentSpacing = if (isCompactHeight) 10.dp else 14.dp
+        val titleSize = if (maxWidth < 360.dp || isCompactHeight) 22.sp else 24.sp
         val footerSpacing = if (isCompactHeight) 10.dp else 16.dp
 
         // Header and actions take their natural height; the icon collage gets what is left, so
@@ -1726,7 +1726,7 @@ fun PermissionPageLayout(
         HeroFillLayout(
             viewportHeight = maxHeight - verticalPadding * 2,
             spacing = contentSpacing,
-            minHeroHeight = if (isCompactHeight) 120.dp else 160.dp,
+            minHeroHeight = if (isCompactHeight) 90.dp else 110.dp,
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
@@ -1739,7 +1739,7 @@ fun PermissionPageLayout(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     if (!isCompactHeight) {
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
                     Text(
                         text = title,
@@ -1752,7 +1752,7 @@ fun PermissionPageLayout(
                     Spacer(modifier = Modifier.height(if (isCompactHeight) 10.dp else 16.dp))
                     Text(
                         text = description,
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -1766,7 +1766,7 @@ fun PermissionPageLayout(
                     // The collage sizes its icons from `height`, so pass the space it really has.
                     PermissionIconCollage(
                         icons = icons,
-                        height = minOf(maxHeight, 220.dp)
+                        height = minOf(maxHeight, 160.dp)
                     )
                 }
             },
@@ -1780,7 +1780,7 @@ fun PermissionPageLayout(
                     Button(
                         onClick = onGrantClicked,
                         enabled = buttonEnabled,
-                        contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp)
+                        contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp)
                     ) {
                         // Long labels (and large font scales) wrap instead of being cut off; the
                         // footer is measured at its natural height, so the collage gives way.
@@ -1932,7 +1932,7 @@ private fun SetupRestoreDialog(
                         .fillMaxSize()
                         .padding(innerPadding)
                         .padding(horizontal = 18.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = stringResource(R.string.setup_restore_backup_title),
@@ -1943,13 +1943,13 @@ private fun SetupRestoreDialog(
                     )
                     Text(
                         text = stringResource(R.string.setup_restore_backup_subtitle),
-                        style = MaterialTheme.typography.bodyLarge,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(24.dp),
+                        shape = RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -2018,7 +2018,7 @@ private fun SetupRestoreDialog(
 
                     LazyColumn(
                         modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 12.dp)
                     ) {
                         items(availableModules) { section ->
@@ -2319,14 +2319,14 @@ fun SetupBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(bottom = 14.dp),
+                .padding(bottom = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
                 modifier = Modifier
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -2347,7 +2347,7 @@ fun SetupBottomBar(
                     if (targetPage == 0) {
                         Text(
                             text = stringResource(R.string.setup_lets_go),
-                            style = MaterialTheme.typography.titleLarge,
+                            style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -2358,7 +2358,7 @@ fun SetupBottomBar(
                                 targetPage,
                                 pagerState.pageCount - 1
                             ),
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }

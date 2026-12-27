@@ -4,7 +4,6 @@ import android.os.Environment
 import app.solina.player.data.model.MusicFolder
 import app.solina.player.data.model.Song
 import dagger.hilt.android.scopes.ViewModelScoped
-import java.io.File
 import java.util.ArrayDeque
 import javax.inject.Inject
 import kotlinx.collections.immutable.toImmutableList
@@ -67,30 +66,15 @@ class FolderNavigationStateHolder @Inject constructor() {
         cachedSongsById: () -> Map<String, Song>,
         onFolderChanged: (String) -> Unit
     ) {
-        val state = getUiState()
-        val currentFolder = state.currentFolder ?: return
-        val parentPath = File(currentFolder.path).parent?.replace('\\', '/')
-        val sourceRoot = state.folderSourceRootPath.ifBlank {
-            Environment.getExternalStorageDirectory().path
-        }
-        if (parentPath == null || parentPath == sourceRoot) {
-            updateUiState {
-                it.copy(
-                    currentFolderPath = null,
-                    currentFolder = null
-                )
-            }
-            return
-        }
-
-        val parentFolder = findFolder(parentPath, state.musicFolders)?.withCachedSongs(cachedSongsById())
+        // Flat folder list: back from an open folder returns straight to the root
+        // list of music folders, not up through intermediate parent folders.
+        if (getUiState().currentFolder == null) return
         updateUiState {
             it.copy(
-                currentFolderPath = parentPath,
-                currentFolder = parentFolder
+                currentFolderPath = null,
+                currentFolder = null
             )
         }
-        onFolderChanged(parentPath)
     }
 
     fun hydrateCurrentFolderSongsIfNeeded(

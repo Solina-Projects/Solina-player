@@ -548,12 +548,12 @@ fun Breadcrumbs(
         if (!normalizedPath.startsWith(normalizedRoot) || relativePath.isEmpty() || normalizedPath == normalizedRoot) {
             listOf(rootLabel to rootPath)
         } else {
-            listOf(rootLabel to rootPath) + relativePath.split("/").scan("") { acc, segment ->
-                "$acc/$segment"
-            }.drop(1).map {
-                val file = File(rootPath, it)
-                file.name to file.path
-            }
+            // Flat folder list: only the root and the open folder itself. Intermediate
+            // parents hold no music directly and are not destinations any more.
+            listOf(
+                rootLabel to rootPath,
+                File(normalizedPath).name to normalizedPath
+            )
         }
     }
 
