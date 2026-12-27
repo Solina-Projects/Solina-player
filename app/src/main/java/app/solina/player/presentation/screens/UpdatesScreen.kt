@@ -62,7 +62,7 @@ import app.solina.player.data.update.AppRelease
 import app.solina.player.data.update.UpdateChannel
 import app.solina.player.data.update.UpdateError
 import app.solina.player.data.update.UpdateStatus
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.viewmodel.UpdatesUiState
 import app.solina.player.presentation.viewmodel.UpdatesViewModel
 import timber.log.Timber
@@ -105,7 +105,7 @@ fun UpdatesScreen(
                 start = 16.dp,
                 top = scaffoldPadding.calculateTopPadding() + 12.dp,
                 end = 16.dp,
-                bottom = MiniPlayerHeight + 24.dp
+                bottom = LocalFloatingMusicBarHeight.current + 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

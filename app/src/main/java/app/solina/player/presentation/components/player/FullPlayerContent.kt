@@ -56,7 +56,9 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilledIconButton
@@ -348,11 +350,18 @@ fun FullPlayerContent(
     else LocalMaterialTheme.current.onPrimaryContainer
     val playerAccentColor = LocalMaterialTheme.current.primary
     val playerOnAccentColor = LocalMaterialTheme.current.onPrimary
-    val transportPlayPauseColors = expressivePlayPauseButtonColors(LocalMaterialTheme.current)
-    val transportSkipColors = expressiveSkipButtonColors(LocalMaterialTheme.current)
+    // PS Music ideas: wide black play/pause button in the centre,
+    // light previous/next buttons on the sides. Colours derive from
+    // the player base colour so the black button inverts correctly
+    // on dark album schemes and over the glass backdrop.
+    val transportPlayPauseColors = TransportButtonColors(
+        container = playerOnBaseColor,
+        content = if (glassBackdropOn) Color.Black
+        else LocalMaterialTheme.current.primaryContainer
+    )
     val transportSkipButtonColors = TransportButtonColors(
-        container = playerAccentColor,
-        content = playerOnAccentColor
+        container = playerOnBaseColor.copy(alpha = 0.10f),
+        content = playerOnBaseColor
     )
     val progressActiveColor = playerOnBaseColor
 
@@ -623,7 +632,13 @@ fun FullPlayerContent(
     }
 
     val controlsSection: @Composable () -> Unit = {
+        val repeatCount by playerViewModel.repeatCount.collectAsStateWithLifecycle()
         FullPlayerControlsSection(
+            repeatCount = repeatCount,
+            onRepeatCountSelect = { total ->
+                if (total >= 2) playerViewModel.setRepeatCount(total)
+                else playerViewModel.cancelRepeatCount()
+            },
             loadingTweaks = loadingTweaks,
             isSheetDragGestureActive = isSheetDragGestureActive,
             expansionFractionProvider = expansionFractionProvider,
@@ -1250,6 +1265,8 @@ private fun FullPlayerAlbumCoverSection(
 
 @Composable
 private fun FullPlayerControlsSection(
+    repeatCount: app.solina.player.data.service.RepeatCountSession.RepeatCount? = null,
+    onRepeatCountSelect: (Int) -> Unit = {},
     loadingTweaks: FullPlayerLoadingTweaks,
     isSheetDragGestureActive: Boolean,
     expansionFractionProvider: () -> Float,
@@ -1305,7 +1322,10 @@ private fun FullPlayerControlsSection(
                 onPrevious = onPrevious,
                 onPlayPause = onPlayPause,
                 onNext = onNext,
-                height = 80.dp,
+                height = 84.dp,
+                // PS Music: centre button much wider than the sides.
+                playPauseBaseWeight = 2.1f,
+                skipBaseWeight = 0.85f,
                 pressAnimationSpec = stableControlAnimationSpec,
                 releaseDelay = 220L,
                 colorOtherButtons = transportSkipColors.container,
@@ -1332,7 +1352,9 @@ private fun FullPlayerControlsSection(
                 isFavoriteProvider = isFavoriteProvider,
                 onShuffleToggle = onShuffleToggle,
                 onRepeatToggle = onRepeatToggle,
-                onFavoriteToggle = onFavoriteToggle
+                onFavoriteToggle = onFavoriteToggle,
+                repeatCount = repeatCount,
+                onRepeatCountSelect = onRepeatCountSelect
             )
         }
     }
@@ -2856,19 +2878,6 @@ private data class TransportButtonColors(
     val content: Color
 )
 
-private fun expressivePlayPauseButtonColors(colorScheme: ColorScheme): TransportButtonColors {
-    return TransportButtonColors(
-        container = colorScheme.tertiaryFixedDim,
-        content = colorScheme.onTertiaryFixed
-    )
-}
-
-private fun expressiveSkipButtonColors(colorScheme: ColorScheme): TransportButtonColors {
-    return TransportButtonColors(
-        container = colorScheme.secondaryFixedDim,
-        content = colorScheme.onSecondaryFixed
-    )
-}
 
 @Composable
 private fun BottomToggleRow(
@@ -2879,8 +2888,11 @@ private fun BottomToggleRow(
     isFavoriteProvider: () -> Boolean,
     onShuffleToggle: () -> Unit,
     onRepeatToggle: () -> Unit,
-    onFavoriteToggle: () -> Unit
+    onFavoriteToggle: () -> Unit,
+    repeatCount: app.solina.player.data.service.RepeatCountSession.RepeatCount? = null,
+    onRepeatCountSelect: (Int) -> Unit = {}
 ) {
+    var showRepeatCountDialog by remember { mutableStateOf(false) }
     val isFavorite = isFavoriteProvider()
     val rowCorners = 60.dp
     val inactiveBg = LocalMaterialTheme.current.onSurface.copy(alpha = 0.07f)
@@ -2922,10 +2934,13 @@ private fun BottomToggleRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            val commonModifier = Modifier.weight(1f)
+            // PS Music: shuffle and repeat are wide buttons below the
+            // big play button; favorite keeps a narrower slot.
+            val wideModifier = Modifier.weight(1.45f)
+            val commonModifier = Modifier.weight(0.85f)
 
             ToggleSegmentButton(
-                modifier = commonModifier,
+                modifier = wideModifier,
                 active = isShuffleEnabled,
                 enabled = !isShuffleTransitionInProgress,
                 activeColor = LocalMaterialTheme.current.primaryFixed,
@@ -2937,14 +2952,14 @@ private fun BottomToggleRow(
                 iconId = R.drawable.rounded_shuffle_24,
                 contentDesc = stringResource(R.string.cd_shuffle)
             )
-            val repeatActive = repeatMode != Player.REPEAT_MODE_OFF
+            val repeatActive = repeatMode != Player.REPEAT_MODE_OFF || repeatCount != null
             val repeatIcon = when (repeatMode) {
                 Player.REPEAT_MODE_ONE -> R.drawable.rounded_repeat_one_24
                 Player.REPEAT_MODE_ALL -> R.drawable.rounded_repeat_24
                 else -> R.drawable.rounded_repeat_24
             }
             ToggleSegmentButton(
-                modifier = commonModifier,
+                modifier = wideModifier,
                 active = repeatActive,
                 activeColor = LocalMaterialTheme.current.secondaryFixed,
                 activeCornerRadius = rowCorners,
@@ -2953,7 +2968,11 @@ private fun BottomToggleRow(
                 inactiveContentColor = inactiveContentColor,
                 onClick = onRepeatToggle,
                 iconId = repeatIcon,
-                contentDesc = stringResource(R.string.cd_repeat)
+                contentDesc = stringResource(R.string.cd_repeat),
+                // Repeat count: long-press to choose how many times
+                // this track plays before the queue continues.
+                onLongClick = { showRepeatCountDialog = true },
+                badgeText = repeatCount?.let { "×${it.total}" }
             )
             ToggleSegmentButton(
                 modifier = commonModifier,
@@ -2968,5 +2987,77 @@ private fun BottomToggleRow(
                 contentDesc = stringResource(R.string.cd_favorite)
             )
         }
+    }
+
+    if (showRepeatCountDialog) {
+        AlertDialog(
+            onDismissRequest = { showRepeatCountDialog = false },
+            title = { Text(text = stringResource(R.string.ps_repeat_count_title)) },
+            text = {
+                Column {
+                    Text(text = stringResource(R.string.ps_repeat_count_desc))
+                    repeatCount?.let { count ->
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = stringResource(
+                                R.string.ps_repeat_count_active,
+                                count.playsStarted,
+                                count.total
+                            ),
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(0, 2, 3, 5, 10).forEach { total ->
+                            val selected = if (total == 0) {
+                                repeatCount == null
+                            } else {
+                                repeatCount?.total == total
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(
+                                        if (selected) {
+                                            LocalMaterialTheme.current.onSurface
+                                        } else {
+                                            LocalMaterialTheme.current
+                                                .surfaceContainerHighest
+                                        }
+                                    )
+                                    .clickable {
+                                        onRepeatCountSelect(total)
+                                        showRepeatCountDialog = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (total == 0) {
+                                        stringResource(R.string.ps_repeat_count_off)
+                                    } else {
+                                        stringResource(R.string.ps_repeat_count_times, total)
+                                    },
+                                    color = if (selected) {
+                                        LocalMaterialTheme.current.surface
+                                    } else {
+                                        LocalMaterialTheme.current.onSurface
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showRepeatCountDialog = false }) {
+                    Text(text = stringResource(android.R.string.cancel))
+                }
+            }
+        )
     }
 }

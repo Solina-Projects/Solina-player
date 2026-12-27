@@ -52,7 +52,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import app.solina.player.data.model.Genre
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.components.getNavigationBarHeight
 import app.solina.player.presentation.components.resolveNavBarOccupiedHeight
@@ -137,7 +137,7 @@ fun GenreCategoriesGrid(
             )),
         contentPadding = contentPadding ?: PaddingValues(
             top = 8.dp,
-            bottom = 28.dp + resolveNavBarOccupiedHeight(systemNavBarHeight, navBarCompactMode, isMediumWidth) + MiniPlayerHeight
+            bottom = 28.dp + resolveNavBarOccupiedHeight(systemNavBarHeight, navBarCompactMode, isMediumWidth) + LocalFloatingMusicBarHeight.current
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp)

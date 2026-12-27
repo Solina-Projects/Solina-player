@@ -823,6 +823,18 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+    /** Keep playing during camera (PS Music ideas), default ON. */
+    val keepPlayingDuringCamera: StateFlow<Boolean> =
+        userPreferencesRepository.keepPlayingDuringCameraFlow.stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5000), true
+        )
+
+    fun setKeepPlayingDuringCamera(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setKeepPlayingDuringCamera(enabled)
+        }
+    }
+
     fun setKeepScreenAwakeWhilePlaying(enabled: Boolean) {
         viewModelScope.launch {
             userPreferencesRepository.setKeepScreenAwakeWhilePlaying(enabled)

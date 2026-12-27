@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
 import app.solina.player.R
 import app.solina.player.data.model.LibraryTabId
 import app.solina.player.data.model.StorageFilter
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.ui.theme.RoundedSans
 
 private data class LibraryEmptySpec(
@@ -146,7 +146,7 @@ internal fun LibraryExpressiveEmptyState(
             .padding(
                 start = 28.dp,
                 end = 28.dp,
-                bottom = bottomBarHeight + MiniPlayerHeight + 24.dp
+                bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + 24.dp
             ),
         contentAlignment = Alignment.Center
     ) {

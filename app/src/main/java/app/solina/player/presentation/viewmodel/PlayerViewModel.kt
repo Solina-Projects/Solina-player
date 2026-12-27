@@ -65,6 +65,7 @@ import app.solina.player.data.preferences.SwipeToQueueAction
 import app.solina.player.data.repository.LyricsSearchResult
 import app.solina.player.data.repository.MusicRepository
 import app.solina.player.data.service.MusicNotificationProvider
+import app.solina.player.data.service.RepeatCountSession
 import app.solina.player.data.service.MusicService
 import app.solina.player.data.service.player.DualPlayerEngine
 import app.solina.player.data.worker.SyncManager
@@ -289,6 +290,7 @@ class PlayerViewModel @Inject constructor(
     private val playbackStateHolder: PlaybackStateHolder,
     private val connectivityStateHolder: ConnectivityStateHolder,
     private val sleepTimerStateHolder: SleepTimerStateHolder,
+    private val repeatCountSession: RepeatCountSession,
     private val searchStateHolder: SearchStateHolder,
     private val libraryStateHolder: LibraryStateHolder,
     private val folderNavigationStateHolder: FolderNavigationStateHolder,
@@ -4388,6 +4390,33 @@ class PlayerViewModel @Inject constructor(
 
     fun cancelSleepTimer(overrideToastMessage: String? = null, suppressDefaultToast: Boolean = false) {
         sleepTimerStateHolder.cancelSleepTimer(overrideToastMessage, suppressDefaultToast)
+    }
+
+    /** Repeat count (PS Music ideas), mirrored from the service. */
+    val repeatCount: StateFlow<RepeatCountSession.RepeatCount?> =
+        repeatCountSession.repeatCount
+
+    /** Play the current track [totalPlays] times in total, then continue the queue. */
+    fun setRepeatCount(totalPlays: Int) {
+        mediaController?.sendCustomCommand(
+            SessionCommand(
+                MusicNotificationProvider.CUSTOM_COMMAND_SET_REPEAT_COUNT,
+                Bundle.EMPTY
+            ),
+            Bundle().apply {
+                putInt(MusicNotificationProvider.EXTRA_REPEAT_COUNT, totalPlays)
+            }
+        )
+    }
+
+    fun cancelRepeatCount() {
+        mediaController?.sendCustomCommand(
+            SessionCommand(
+                MusicNotificationProvider.CUSTOM_COMMAND_CANCEL_REPEAT_COUNT,
+                Bundle.EMPTY
+            ),
+            Bundle.EMPTY
+        )
     }
 
     fun dismissPlaylistAndShowUndo() {

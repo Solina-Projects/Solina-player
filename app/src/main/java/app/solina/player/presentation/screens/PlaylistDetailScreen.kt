@@ -123,7 +123,7 @@ import coil.size.Size
 import app.solina.player.R
 import app.solina.player.data.model.Song
 import app.solina.player.presentation.components.AutoScrollingText
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.PlaylistBottomSheet
 import app.solina.player.presentation.components.PlaylistCover
 import app.solina.player.presentation.components.QueuePlaylistSongItem
@@ -774,7 +774,7 @@ fun PlaylistDetailScreen(
                                 )
                                 PaddingValues(
                                     top = 12.dp,
-                                    bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
+                                    bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
                                     end = scrollbarEnd
                                 )
                             }
@@ -883,7 +883,7 @@ fun PlaylistDetailScreen(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .padding(
-                                    bottom = if (hasCurrentSong) MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 20.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
+                                    bottom = if (hasCurrentSong) LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 20.dp else WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
                                     end = 14.dp,
                                     top = 18.dp
                                 )

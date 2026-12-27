@@ -60,7 +60,7 @@ import app.solina.player.data.model.StorageFilter
 import app.solina.player.presentation.components.ExpressiveScrollBar
 import app.solina.player.presentation.components.animatedScrollbarInset
 import app.solina.player.ui.theme.LocalShowScrollbar
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.selection.dragToSelect
 import app.solina.player.presentation.selection.rememberDragToSelectState
 import app.solina.player.presentation.components.songFastScrollLabel
@@ -243,11 +243,11 @@ fun LibraryFavoritesTab(
                                 itemKey = Song::id,
                                 selectedKeys = currentSelectedSongIds,
                                 onSelectionChange = onSongDragSelectionChange,
-                                bottomInset = if (hasCurrentSong) bottomBarHeight + MiniPlayerHeight else bottomBarHeight
+                                bottomInset = if (hasCurrentSong) bottomBarHeight + LocalFloatingMusicBarHeight.current else bottomBarHeight
                             ),
                         state = listState,
                         verticalArrangement = Arrangement.spacedBy(4.dp),
-                        contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
+                        contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + 30.dp)
                     ) {
                         items(
                             count = favoriteSongs.itemCount,
@@ -292,7 +292,7 @@ fun LibraryFavoritesTab(
                     }
 
                     val bottomPadding = if (hasCurrentSong)
-                        bottomBarHeight + MiniPlayerHeight + 16.dp
+                        bottomBarHeight + LocalFloatingMusicBarHeight.current + 16.dp
                     else
                         bottomBarHeight + 16.dp
 
@@ -332,7 +332,7 @@ fun LibrarySongsTabPaginated(
                     .clip(SegmentedItemShapeDefaults.LibraryContainerShape)
                     .fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap)
+                contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap)
             ) {
                 items(12, key = { "skeleton_song_$it" }) { index ->
                     EnhancedSongListItem(
@@ -423,7 +423,7 @@ fun LibrarySongsTabPaginated(
                                 .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
                             state = activeListState,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
-                            contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
+                            contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + 30.dp)
                         ) {
                             item(
                                 key = "songs_top_spacer",
@@ -484,7 +484,7 @@ fun LibrarySongsTabPaginated(
                         }
 
                         val bottomPadding = if (stablePlayerState.currentSong != null && stablePlayerState.currentSong != Song.emptySong())
-                            bottomBarHeight + MiniPlayerHeight + 16.dp
+                            bottomBarHeight + LocalFloatingMusicBarHeight.current + 16.dp
                         else
                             bottomBarHeight + 16.dp
 

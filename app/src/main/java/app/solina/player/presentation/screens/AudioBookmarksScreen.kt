@@ -150,7 +150,7 @@ import app.solina.player.data.model.Song
 import app.solina.player.presentation.components.GlassModalBottomSheet
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.ScreenWrapper
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.components.rememberModalSheetState
@@ -208,7 +208,7 @@ fun AudioBookmarksScreen(
         val motionScheme = remember { MotionScheme.expressive() }
         var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
         val floatingControlsBottomPadding by animateDpAsState(
-            targetValue = if (isMiniplayerVisible) MiniPlayerHeight + 14.dp else 14.dp,
+            targetValue = if (isMiniplayerVisible) LocalFloatingMusicBarHeight.current + 14.dp else 14.dp,
             animationSpec = motionScheme.defaultSpatialSpec(),
             label = "BookmarkFloatingControlsBottomPadding"
         )

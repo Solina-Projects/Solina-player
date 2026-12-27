@@ -55,7 +55,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.solina.player.R
 import app.solina.player.data.offline.OfflineDownload
 import app.solina.player.data.offline.OfflineDownloadStatus
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.viewmodel.CloudDownloadsViewModel
 
 @Composable
@@ -101,7 +101,7 @@ fun CloudDownloadsScreen(
                 start = 16.dp,
                 top = scaffoldPadding.calculateTopPadding() + 12.dp,
                 end = 16.dp,
-                bottom = MiniPlayerHeight + 24.dp
+                bottom = LocalFloatingMusicBarHeight.current + 24.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

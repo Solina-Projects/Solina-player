@@ -12,6 +12,7 @@ import app.solina.player.data.preferences.ListRowsAppearance
 import app.solina.player.data.preferences.RecentCardsAppearance
 import app.solina.player.data.preferences.SavePresetResult
 import app.solina.player.data.preferences.SavedAppearancePreset
+import app.solina.player.data.preferences.FloatingBarStyleNames
 import app.solina.player.data.preferences.SeekBarStyleNames
 import app.solina.player.data.preferences.ThemePreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -184,6 +185,18 @@ class AppearanceViewModel @Inject constructor(
                     SeekBarStyleNames.CLASSIC -> SeekBarStyleNames.CLASSIC
                     SeekBarStyleNames.MOUNTAIN -> SeekBarStyleNames.MOUNTAIN
                     else -> SeekBarStyleNames.WAVY
+                }
+            )
+        }
+
+    /** Floating music bar look (PS Music ideas): white card or compact EQ bar. */
+    fun setFloatingBarStyle(style: String) =
+        update {
+            it.copy(
+                floatingBarStyle = if (style == FloatingBarStyleNames.CURRENT) {
+                    FloatingBarStyleNames.CURRENT
+                } else {
+                    FloatingBarStyleNames.PS
                 }
             )
         }

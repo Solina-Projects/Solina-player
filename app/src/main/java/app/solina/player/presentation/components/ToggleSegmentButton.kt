@@ -6,7 +6,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -50,7 +51,9 @@ fun ToggleSegmentButton(
     activeCornerRadius: Dp = 8.dp,
     onClick: () -> Unit,
     iconId: Int,
-    contentDesc: String
+    contentDesc: String,
+    onLongClick: (() -> Unit)? = null,
+    badgeText: String? = null
 ) {
     ToggleSegmentButtonContainer(
         modifier = modifier,
@@ -59,14 +62,29 @@ fun ToggleSegmentButton(
         activeColor = activeColor,
         inactiveColor = inactiveColor,
         activeCornerRadius = activeCornerRadius,
-        onClick = onClick
+        onClick = onClick,
+        onLongClick = onLongClick
     ) {
-        Icon(
-            painter = painterResource(iconId),
-            contentDescription = contentDesc,
-            tint = if (active) activeContentColor else inactiveContentColor,
-            modifier = Modifier.size(24.dp)
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Icon(
+                painter = painterResource(iconId),
+                contentDescription = contentDesc,
+                tint = if (active) activeContentColor else inactiveContentColor,
+                modifier = Modifier.size(24.dp)
+            )
+            if (badgeText != null) {
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = badgeText,
+                    color = if (active) activeContentColor else inactiveContentColor,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                )
+            }
+        }
     }
 }
 
@@ -191,6 +209,7 @@ fun ToggleSegmentButton(
 }
 
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ToggleSegmentButtonContainer(
     modifier: Modifier,
@@ -200,6 +219,7 @@ private fun ToggleSegmentButtonContainer(
     inactiveColor: Color,
     activeCornerRadius: Dp,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     val targetBgColor = if (active) activeColor else inactiveColor
@@ -222,7 +242,11 @@ private fun ToggleSegmentButtonContainer(
             .fillMaxSize()
             .clip(RoundedCornerShape(cornerRadius))
             .background(bgColor)
-            .clickable(enabled = enabled, onClick = onClick)
+            .combinedClickable(
+                enabled = enabled,
+                onClick = onClick,
+                onLongClick = onLongClick
+            )
             .semantics { stateDescription = if (active) stateOn else stateOff },
         contentAlignment = Alignment.Center
     ) {

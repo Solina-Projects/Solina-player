@@ -52,9 +52,10 @@ import app.solina.player.R
 import app.solina.player.data.preferences.CarouselStyle
 import app.solina.player.data.preferences.LibraryNavigationMode
 import app.solina.player.data.preferences.NavBarStyle
+import app.solina.player.data.preferences.FloatingBarStyleNames
 import app.solina.player.data.preferences.SeekBarStyleNames
 import app.solina.player.data.preferences.ThemePreference
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.navigation.Screen
 import app.solina.player.presentation.navigation.navigateSafely
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
@@ -118,7 +119,7 @@ fun MusicCustomizationScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = MiniPlayerHeight +
+                bottom = LocalFloatingMusicBarHeight.current +
                     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
                     24.dp
             ),
@@ -165,6 +166,22 @@ fun MusicCustomizationScreen(
                         subtitle = stringResource(R.string.appearance_floating_music_bar_note),
                         onReset = { appearanceViewModel.resetFloatingMusicBar() }
                     ) {
+                        // PS Music ideas: white-card bar or the compact EQ bar.
+                        ChoiceChips(
+                            options = listOf(
+                                FloatingBarStyleNames.PS to stringResource(R.string.ps_bar_style_ps),
+                                FloatingBarStyleNames.CURRENT to stringResource(R.string.ps_bar_style_current)
+                            ),
+                            selected = appearance.floatingBarStyle,
+                            onSelect = { appearanceViewModel.setFloatingBarStyle(it) },
+                            label = stringResource(R.string.ps_bar_style_title)
+                        )
+                        Text(
+                            text = stringResource(R.string.ps_bar_style_note),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(4.dp))
                         CornerControls(
                             corners = floatingBar.effectiveCorners,
                             onChange = {

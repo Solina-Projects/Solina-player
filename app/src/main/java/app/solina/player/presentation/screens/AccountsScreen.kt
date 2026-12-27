@@ -96,7 +96,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import app.solina.player.R
 import app.solina.player.data.listenbrainz.ListenBrainzProfileStats
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.jellyfin.auth.JellyfinLoginActivity
 import app.solina.player.presentation.navidrome.auth.NavidromeLoginActivity
 import app.solina.player.presentation.viewmodel.AccountsViewModel
@@ -218,7 +218,7 @@ fun AccountsScreen(
                 top = currentTopBarHeightDp + 8.dp,
                 start = 16.dp,
                 end = 16.dp,
-                bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {

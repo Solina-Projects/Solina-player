@@ -18,4 +18,8 @@ object MusicNotificationProvider {
     const val CUSTOM_COMMAND_CANCEL_SLEEP_TIMER = "app.solina.player.CANCEL_SLEEP_TIMER"
     const val EXTRA_SLEEP_TIMER_MINUTES = "app.solina.player.extra.SLEEP_TIMER_MINUTES"
     const val EXTRA_END_OF_TRACK_ENABLED = "app.solina.player.extra.END_OF_TRACK_ENABLED"
+    // Repeat count (PS Music ideas): play current track N times, then queue.
+    const val CUSTOM_COMMAND_SET_REPEAT_COUNT = "app.solina.player.SET_REPEAT_COUNT"
+    const val CUSTOM_COMMAND_CANCEL_REPEAT_COUNT = "app.solina.player.CANCEL_REPEAT_COUNT"
+    const val EXTRA_REPEAT_COUNT = "app.solina.player.extra.REPEAT_COUNT"
 }

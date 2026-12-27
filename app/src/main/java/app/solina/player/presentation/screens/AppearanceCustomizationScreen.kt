@@ -46,7 +46,7 @@ import app.solina.player.data.preferences.AppearanceFontFamilies
 import app.solina.player.data.preferences.AppearancePresetNames
 import app.solina.player.data.preferences.GlassPresetNames
 import app.solina.player.data.preferences.GlassStyleNames
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
 
 /**
@@ -113,7 +113,7 @@ fun AppearanceCustomizationScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 12.dp,
-                bottom = MiniPlayerHeight +
+                bottom = LocalFloatingMusicBarHeight.current +
                     WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
                     24.dp
             ),

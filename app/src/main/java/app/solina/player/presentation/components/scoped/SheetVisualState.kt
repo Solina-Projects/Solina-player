@@ -49,18 +49,21 @@ internal fun rememberSheetVisualState(
     isNavBarHidden: Boolean,
     isPlaying: Boolean,
     hasCurrentSong: Boolean,
-    swipeDismissProgress: Float
+    swipeDismissProgress: Float,
+    // PS Music ideas: collapsed bar height follows the bar style
+    // (compact EQ bar or the taller white card).
+    miniPlayerHeight: Dp = app.solina.player.presentation.components.MiniPlayerHeight
 ): SheetVisualState {
     val density = LocalDensity.current
-    val baseBottomPadding = remember(containerHeight, sheetCollapsedTargetY, density) {
+    val baseBottomPadding = remember(containerHeight, sheetCollapsedTargetY, density, miniPlayerHeight) {
         val targetYDp = with(density) { sheetCollapsedTargetY.toDp() }
-        (containerHeight - app.solina.player.presentation.components.MiniPlayerHeight - targetYDp)
+        (containerHeight - miniPlayerHeight - targetYDp)
             .coerceAtLeast(0.dp)
     }
 
     val currentBottomPadding = 0.dp
 
-    val miniHeightPx = remember(density) { with(density) { app.solina.player.presentation.components.MiniPlayerHeight.toPx() } }
+    val miniHeightPx = remember(density, miniPlayerHeight) { with(density) { miniPlayerHeight.toPx() } }
     val containerHeightPx = remember(containerHeight, density) { with(density) { containerHeight.toPx() } }
     val baseBottomPaddingPx = remember(baseBottomPadding, density) { with(density) { baseBottomPadding.toPx() } }
     val playerContentAreaHeightPxProvider: () -> Float = remember(

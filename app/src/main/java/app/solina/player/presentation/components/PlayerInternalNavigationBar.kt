@@ -46,7 +46,6 @@ import kotlinx.coroutines.launch
 internal val NavBarContentHeight = 90.dp
 internal val NavBarCompactContentHeight = 64.dp
 internal val NavBarContentHeightFullWidth = NavBarContentHeight
-private val MainScreenBottomGradientExtraHeight = MiniPlayerHeight + MiniPlayerBottomSpacer + 8.dp
 internal val MaxNavigationBarBottomInset = 96.dp
 
 internal fun sanitizeNavigationBarBottomInset(systemNavBarInset: Dp): Dp {
@@ -75,12 +74,15 @@ internal fun resolveNavBarContentHeight(compactMode: Boolean): Dp =
 
 internal fun resolveMainScreenBottomGradientHeight(
     compactMode: Boolean,
-    useNavigationRail: Boolean = false
+    useNavigationRail: Boolean = false,
+    // PS Music ideas: gradient follows the live bar height.
+    miniPlayerHeight: Dp = MiniPlayerHeight
 ): Dp =
     if (useNavigationRail) {
-        MiniPlayerHeight + MiniPlayerBottomSpacer + 24.dp
+        miniPlayerHeight + MiniPlayerBottomSpacer + 24.dp
     } else {
-        resolveNavBarContentHeight(compactMode) + MainScreenBottomGradientExtraHeight
+        resolveNavBarContentHeight(compactMode) +
+            miniPlayerHeight + MiniPlayerBottomSpacer + 8.dp
     }
 
 internal fun resolveNavBarSurfaceHeight(

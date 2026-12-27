@@ -155,7 +155,7 @@ import app.solina.player.data.model.Song
 import app.solina.player.data.offline.CloudOfflineRepository
 import app.solina.player.data.model.SortOption
 import app.solina.player.data.model.StorageFilter
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.components.resolveMainScreenBottomGradientHeight
 import app.solina.player.presentation.components.resolveNavBarOccupiedHeight
@@ -800,7 +800,9 @@ fun LibraryScreen(
     val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
     val useNavigationRail = windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
-    val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode, useNavigationRail)
+    val bottomGradientHeight = resolveMainScreenBottomGradientHeight(
+        navBarCompactMode, useNavigationRail, LocalFloatingMusicBarHeight.current
+    )
 
     val dm = LocalSolinaPlayerDarkTheme.current
 
@@ -3178,12 +3180,12 @@ fun LibraryFoldersTab(
                                         itemKey = Song::id,
                                         selectedKeys = currentSelectedSongIds,
                                         onSelectionChange = onSongDragSelectionChange,
-                                        bottomInset = if (hasCurrentSong) bottomBarHeight + MiniPlayerHeight else bottomBarHeight
+                                        bottomInset = if (hasCurrentSong) bottomBarHeight + LocalFloatingMusicBarHeight.current else bottomBarHeight
                                     ),
                                 state = listState,
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 contentPadding = PaddingValues(
-                                    bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap,
+                                    bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap,
                                     top = 0.dp                            )
                             ) {
                                 if (showPlaylistCards) {
@@ -3229,7 +3231,7 @@ fun LibraryFoldersTab(
                             }
 
                             val bottomPadding = if (hasCurrentSong)
-                                bottomBarHeight + MiniPlayerHeight + 16.dp
+                                bottomBarHeight + LocalFloatingMusicBarHeight.current + 16.dp
                             else
                                 bottomBarHeight + 16.dp
 
@@ -3313,14 +3315,14 @@ private fun FolderPlaylistGrid(
                 .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap)
+            contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap)
         ) {
             items(folders, key = { it.path }, contentType = { "folder_grid_card" }) { folder ->
                 FolderPlaylistGridItem(folder = folder, onClick = { onFolderClick(folder) })
             }
         }
         val bottomPadding = if (hasCurrentSong) {
-            bottomBarHeight + MiniPlayerHeight + 16.dp
+            bottomBarHeight + LocalFloatingMusicBarHeight.current + 16.dp
         } else {
             bottomBarHeight + 16.dp
         }

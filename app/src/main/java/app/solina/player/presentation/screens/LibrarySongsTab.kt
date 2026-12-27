@@ -43,7 +43,7 @@ import app.solina.player.data.model.LibraryTabId
 import app.solina.player.data.model.Song
 import app.solina.player.data.model.StorageFilter
 import app.solina.player.data.model.SortOption
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.selection.dragToSelect
 import app.solina.player.presentation.selection.rememberDragToSelectState
 import app.solina.player.presentation.viewmodel.PlayerViewModel
@@ -231,7 +231,7 @@ fun LibrarySongsTab(
                     .clip(SegmentedItemShapeDefaults.LibraryContainerShape)
                     .fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
-                contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap)
+                contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap)
             ) {
                 items(12, key = { "skeleton_song_$it" }) { index ->
                     EnhancedSongListItem(
@@ -281,11 +281,11 @@ fun LibrarySongsTab(
                                     itemKey = Song::id,
                                     selectedKeys = currentSelectedSongIds,
                                     onSelectionChange = onSongDragSelectionChange,
-                                    bottomInset = if (hasCurrentSong) bottomBarHeight + MiniPlayerHeight else bottomBarHeight
+                                    bottomInset = if (hasCurrentSong) bottomBarHeight + LocalFloatingMusicBarHeight.current else bottomBarHeight
                                 ),
                             state = activeListState,
                             verticalArrangement = Arrangement.spacedBy(4.dp),
-                            contentPadding = PaddingValues(bottom = bottomBarHeight + MiniPlayerHeight + 30.dp)
+                            contentPadding = PaddingValues(bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + 30.dp)
                         ) {
 
                             items(
@@ -344,7 +344,7 @@ fun LibrarySongsTab(
                         }
                         
                         val bottomPadding = if (hasCurrentSong)
-                            bottomBarHeight + MiniPlayerHeight + 16.dp 
+                            bottomBarHeight + LocalFloatingMusicBarHeight.current + 16.dp 
                         else 
                             bottomBarHeight + 16.dp
 

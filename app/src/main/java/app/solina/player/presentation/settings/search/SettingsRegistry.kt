@@ -783,6 +783,19 @@ object SettingsRegistry {
                 onToggle = { viewModel, checked -> viewModel.setKeepPlayingInBackground(checked) }
             ),
             SettingSpec(
+                id = "playback_keep_playing_during_camera",
+                itemKey = "item_playback_keep_playing_during_camera",
+                titleRes = R.string.ps_camera_title,
+                subtitleRes = R.string.ps_camera_desc,
+                category = SettingsCategory.PLAYBACK,
+                subscreenRoute = Screen.SettingsCategory.createRoute("playback"),
+                type = SettingType.NAVIGABLE_CARD,
+                keywordsStatic = listOf(
+                    "camera", "record", "video", "keep playing",
+                    "دوربین", "ضبط فیلم", "پخش حین ضبط"
+                )
+            ),
+            SettingSpec(
                 id = "playback_battery_optimization",
                 itemKey = "item_playback_battery_optimization",
                 titleRes = R.string.setcat_battery_optimization_title,

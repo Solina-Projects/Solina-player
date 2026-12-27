@@ -55,6 +55,10 @@ fun AnimatedPlaybackControls(
     modifier: Modifier = Modifier,
     height: Dp = 90.dp,
     baseWeight: Float = 1f,
+    // PS Music ideas: the centre play button can be much wider than
+    // the light previous/next buttons beside it.
+    playPauseBaseWeight: Float = baseWeight,
+    skipBaseWeight: Float = baseWeight,
     expansionWeight: Float = 1.1f,
     compressionWeight: Float = 0.65f,
     pressAnimationSpec: AnimationSpec<Float>,
@@ -124,10 +128,15 @@ fun AnimatedPlaybackControls(
         playPauseVisualState = latestIsPlayingProvider()
     }
 
+    fun baseWeightFor(button: PlaybackButtonType): Float = when (button) {
+        PlaybackButtonType.PLAY_PAUSE -> playPauseBaseWeight
+        else -> skipBaseWeight
+    }
+
     fun weightFor(button: PlaybackButtonType): Float = when (lastClicked) {
-        button -> expansionWeight
-        null -> baseWeight
-        else -> compressionWeight
+        button -> baseWeightFor(button) * expansionWeight
+        null -> baseWeightFor(button)
+        else -> baseWeightFor(button) * compressionWeight
     }
 
     val prevWeight = animateFloatAsState(

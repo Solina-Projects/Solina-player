@@ -226,7 +226,15 @@ fun UnifiedPlayerSheetV2(
         ((floatingBarCorners.topStart + floatingBarCorners.topEnd) / 2).dp
     )
     val floatingBottomRadiusState = rememberUpdatedState(
-        ((floatingBarCorners.bottomStart + floatingBarCorners.bottomEnd) / 2).dp
+        // PS Music white card keeps 8 dp bottom corners (round-3 rule),
+        // whatever the corner sliders say; the compact bar follows them.
+        if (floatingBarAppearance.floatingBarStyle !=
+            app.solina.player.data.preferences.FloatingBarStyleNames.CURRENT
+        ) {
+            8.dp
+        } else {
+            ((floatingBarCorners.bottomStart + floatingBarCorners.bottomEnd) / 2).dp
+        }
     )
     // The sheet's own collapsed targets (mirrors
     // rememberSheetVisualState — top follows the nav-bar radius in
@@ -275,10 +283,14 @@ fun UnifiedPlayerSheetV2(
     // Downward dismiss replaces the horizontal one while swipe-to-skip is on. Travel is the
     // distance from the collapsed card's top edge to just past the bottom of the container.
     val collapsedDismissOffsetY = remember { Animatable(0f) }
-    val collapsedDismissTravelPx = remember(containerHeight, sheetCollapsedTargetY, density) {
+    // PS Music ideas: collapsed height follows the bar style.
+    val miniBarHeight = floatingMusicBarHeight(floatingBarAppearance.floatingBarStyle)
+    val collapsedDismissTravelPx = remember(
+        containerHeight, sheetCollapsedTargetY, density, miniBarHeight
+    ) {
         with(density) {
             (containerHeight.toPx() - sheetCollapsedTargetY + 24.dp.toPx())
-                .coerceAtLeast(MiniPlayerHeight.toPx())
+                .coerceAtLeast(miniBarHeight.toPx())
         }
     }
 
@@ -305,7 +317,9 @@ fun UnifiedPlayerSheetV2(
     val screenHeightPx = remember(configuration, density) {
         with(density) { configuration.screenHeightDp.dp.toPx() }
     }
-    val miniPlayerContentHeightPx = remember { with(density) { MiniPlayerHeight.toPx() } }
+    val miniPlayerContentHeightPx = remember(density, miniBarHeight) {
+        with(density) { miniBarHeight.toPx() }
+    }
 
     val isOutputConnecting = false
     val showPlayerContentArea by remember(infrequentPlayerState.currentSong) {
@@ -445,7 +459,8 @@ fun UnifiedPlayerSheetV2(
         isNavBarHidden = isNavBarHidden,
         isPlaying = infrequentPlayerState.isPlaying,
         hasCurrentSong = infrequentPlayerState.currentSong != null,
-        swipeDismissProgress = swipeDismissProgress
+        swipeDismissProgress = swipeDismissProgress,
+        miniPlayerHeight = miniBarHeight
     )
     val currentBottomPadding = sheetVisualState.currentBottomPadding
     val baseBottomPadding = sheetVisualState.baseBottomPadding
@@ -664,11 +679,22 @@ fun UnifiedPlayerSheetV2(
     // the mini bar has already faded out by then.
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
     val floatingGlassOn = appearance.glass.enabled && appearance.glass.miniBars
+    // PS Music ideas: the white card is white (dark card in dark theme)
+    // while collapsed, then animates back to the player-area background
+    // as the full player expands. Glass still wins when enabled.
+    val psCardBackground = if (isDarkTheme) {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    } else {
+        Color.White
+    }
     val animatedPlayerAreaBackground by animateColorAsState(
-        targetValue = if (floatingGlassOn && playerContentExpansionFraction.value < 0.5f) {
-            Color.Transparent
-        } else {
-            playerAreaBackground
+        targetValue = when {
+            floatingGlassOn && playerContentExpansionFraction.value < 0.5f ->
+                Color.Transparent
+            appearance.floatingBarStyle !=
+                app.solina.player.data.preferences.FloatingBarStyleNames.CURRENT &&
+                playerContentExpansionFraction.value < 0.5f -> psCardBackground
+            else -> playerAreaBackground
         },
         label = "playerAreaBackground"
     )

@@ -190,7 +190,7 @@ import app.solina.player.utils.openBatteryOptimizationSettings
 import app.solina.player.data.model.Song
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
 import app.solina.player.presentation.components.ExpressiveTopBarContent
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.PlaybackSpeedControls
 import app.solina.player.presentation.model.SettingsCategory
 import app.solina.player.presentation.navigation.Screen
@@ -456,7 +456,7 @@ fun SettingsCategoryScreen(
                 top = currentTopBarHeightDp + 8.dp,
                 start = 16.dp,
                 end = 16.dp,
-                bottom = MiniPlayerHeight + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
             )
         ) {
             item {
@@ -690,30 +690,22 @@ fun SettingsCategoryScreen(
                             }
 
                             SettingsSubsection(title = stringResource(R.string.setcat_global_theme)) {
-                                ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_app_language_label),
-                                    description = stringResource(R.string.setcat_app_language_desc),
-                                    options = AppLanguage.getLanguageOptions(context),
-                                    selectedKey = uiState.appLanguageTag,
-                                    onSelectionChanged = {
+                                // PS Music ideas: big rounded cards with
+                                // segmented controls. Every language stays
+                                // available under "More languages".
+                                PsAppearanceCard(
+                                    selectedMode = uiState.appThemeMode,
+                                    onSelect = { settingsViewModel.setAppThemeMode(it) },
+                                    modifier = Modifier.settingHighlight("item_appearance_app_theme", highlightKey)
+                                )
+                                PsLanguageCard(
+                                    selectedTag = uiState.appLanguageTag,
+                                    allOptions = AppLanguage.getLanguageOptions(context),
+                                    onSelect = {
                                         settingsViewModel.setAppLanguage(it)
                                         (context as? Activity)?.recreate()
                                     },
-                                    leadingIcon = { Icon(Icons.Outlined.Language, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_appearance_app_language", highlightKey)
-                                )
-                                ThemeSelectorItem(
-                                    label = stringResource(R.string.setcat_app_theme_label),
-                                    description = stringResource(R.string.setcat_app_theme_desc),
-                                    options = mapOf(
-                                        AppThemeMode.LIGHT to stringResource(R.string.setcat_theme_light),
-                                        AppThemeMode.DARK to stringResource(R.string.setcat_theme_dark),
-                                        AppThemeMode.FOLLOW_SYSTEM to stringResource(R.string.setcat_theme_follow_system)
-                                    ),
-                                    selectedKey = uiState.appThemeMode,
-                                    onSelectionChanged = { settingsViewModel.setAppThemeMode(it) },
-                                    leadingIcon = { Icon(Icons.Outlined.LightMode, null, tint = MaterialTheme.colorScheme.secondary) },
-                                    modifier = Modifier.settingHighlight("item_appearance_app_theme", highlightKey)
                                 )
                                 ThemeSelectorItem(
                                     label = stringResource(R.string.setcat_theme_preset_label),
@@ -894,6 +886,18 @@ fun SettingsCategoryScreen(
                                     onSelectionChanged = { settingsViewModel.setKeepPlayingInBackground(it.toBoolean()) },
                                     leadingIcon = { Icon(Icons.Rounded.MusicNote, null, tint = MaterialTheme.colorScheme.secondary) },
                                     modifier = Modifier.settingHighlight("item_playback_keep_playing", highlightKey)
+                                )
+                                // PS Music ideas: keep playing during camera.
+                                val keepPlayingDuringCamera by settingsViewModel
+                                    .keepPlayingDuringCamera.collectAsStateWithLifecycle()
+                                PsKeepPlayingDuringCameraCard(
+                                    checked = keepPlayingDuringCamera,
+                                    onCheckedChange = {
+                                        settingsViewModel.setKeepPlayingDuringCamera(it)
+                                    },
+                                    modifier = Modifier.settingHighlight(
+                                        "item_playback_keep_playing_during_camera", highlightKey
+                                    )
                                 )
                                 SettingsItem(
                                     title = stringResource(R.string.setcat_battery_optimization_title),

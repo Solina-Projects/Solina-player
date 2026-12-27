@@ -246,6 +246,7 @@ class PlayerViewModelTest {
             mockPlaybackStateHolder,
             mockConnectivityStateHolder,
             mockSleepTimerStateHolder,
+            app.solina.player.data.service.RepeatCountSession(),
             mockSearchStateHolder,
             mockLibraryStateHolder,
             mockFolderNavigationStateHolder,

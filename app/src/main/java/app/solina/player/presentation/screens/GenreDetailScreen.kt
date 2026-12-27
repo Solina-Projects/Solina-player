@@ -65,7 +65,7 @@ import app.solina.player.presentation.components.EditMultipleSongsSheet
 import app.solina.player.presentation.components.ExpressiveTopBarContent
 import app.solina.player.presentation.components.ExpressiveScrollBar
 import app.solina.player.presentation.components.GenreSortBottomSheet
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.MultiSelectionBottomSheet
 import app.solina.player.presentation.components.PlayerSheetAwareBackHandler
 import app.solina.player.presentation.components.SmartImageCompactListTargetSize
@@ -323,7 +323,7 @@ fun GenreDetailScreen(
     )
     val isMiniPlayerVisible = stablePlayerState.currentSong != null
     val fabBottomPadding by animateDpAsState(
-        targetValue = if (isMiniPlayerVisible) MiniPlayerHeight + systemNavBarInset + 16.dp else systemNavBarInset + 16.dp,
+        targetValue = if (isMiniPlayerVisible) LocalFloatingMusicBarHeight.current + systemNavBarInset + 16.dp else systemNavBarInset + 16.dp,
         label = "fabPadding"
     )
 
@@ -381,7 +381,7 @@ fun GenreDetailScreen(
                         topInset = minTopBarHeight,
                         bottomInset = when {
                             isSelectionMode -> selectionActionsOverlayHeight
-                            isMiniPlayerVisible -> systemNavBarInset + MiniPlayerHeight
+                            isMiniPlayerVisible -> systemNavBarInset + LocalFloatingMusicBarHeight.current
                             else -> systemNavBarInset
                         }
                     )

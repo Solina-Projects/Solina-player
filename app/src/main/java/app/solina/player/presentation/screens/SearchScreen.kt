@@ -108,7 +108,7 @@ import androidx.navigation.NavHostController
 import app.solina.player.R
 import app.solina.player.data.diagnostics.AdvancedPerformanceDiagnostics
 import app.solina.player.data.repository.MusicRepository
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.PlaylistBottomSheet
 import app.solina.player.presentation.components.PlaylistCover
 import app.solina.player.presentation.components.resolveMainScreenBottomGradientHeight
@@ -182,7 +182,9 @@ fun SearchScreen(
     val windowSizeClass = currentWindowAdaptiveInfo().windowSizeClass
     val useNavigationRail = windowSizeClass.isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
-    val bottomGradientHeight = resolveMainScreenBottomGradientHeight(navBarCompactMode, useNavigationRail)
+    val bottomGradientHeight = resolveMainScreenBottomGradientHeight(
+        navBarCompactMode, useNavigationRail, LocalFloatingMusicBarHeight.current
+    )
     var showPlaylistBottomSheet by remember { mutableStateOf(false) }
     var playlistSheetSongs by remember { mutableStateOf<ImmutableList<Song>>(persistentListOf()) }
     val context = LocalContext.current
@@ -1234,7 +1236,7 @@ fun SearchResultsList(
     // The keyboard, when open, covers the navigation bar and the mini player.
     val dragSelectBottomInset = maxOf(
         with(localDensity) { WindowInsets.ime.getBottom(this).toDp() },
-        if (hasCurrentSong) bottomBarHeight + MiniPlayerHeight else bottomBarHeight
+        if (hasCurrentSong) bottomBarHeight + LocalFloatingMusicBarHeight.current else bottomBarHeight
     )
 
     LazyColumn(
@@ -1258,7 +1260,7 @@ fun SearchResultsList(
         state = listState,
         contentPadding = PaddingValues(
             top = 8.dp,
-            bottom = if (imePadding <= 8.dp) (MiniPlayerHeight + systemBarPaddingBottom) else imePadding
+            bottom = if (imePadding <= 8.dp) (LocalFloatingMusicBarHeight.current + systemBarPaddingBottom) else imePadding
         )
     ) {
         sectionOrder.forEach { filterType ->

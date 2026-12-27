@@ -25,7 +25,7 @@ import androidx.media3.common.util.UnstableApi
 import app.solina.player.data.model.Genre
 import app.solina.player.data.model.LibraryTabId
 import app.solina.player.data.model.StorageFilter
-import app.solina.player.presentation.components.MiniPlayerHeight
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.screens.search.components.GenreCategoriesGrid
 import app.solina.player.presentation.viewmodel.LibraryGenresState
 import app.solina.player.presentation.viewmodel.PlayerViewModel
@@ -100,7 +100,7 @@ fun LibraryGenresTab(
                     showSongCount = true,
                     horizontalPadding = 12.dp,
                     contentPadding = PaddingValues(
-                        bottom = bottomBarHeight + MiniPlayerHeight + ListExtraBottomGap
+                        bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + ListExtraBottomGap
                     ),
                     gridState = gridState
                 )
