@@ -1,0 +1,116 @@
+name: Beta Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish prerelease v0.0.1-beta (main only)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: beta-release
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Read and validate release version
+        id: version
+        run: |
+          VERSION="$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d= -f2)"
+          VERSION_CODE="$(grep '^APP_VERSION_CODE=' gradle.properties | cut -d= -f2)"
+          if [ "$VERSION" != "0.0.1-beta" ] || [ "$VERSION_CODE" != "9" ]; then
+            echo "::error::Expected version 0.0.1-beta (versionCode 9), found $VERSION (versionCode $VERSION_CODE)"
+            exit 1
+          fi
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6.2.0
+
+      - name: Require CI signing key
+        env:
+          CI_KEYSTORE_B64: ${{ secrets.CI_KEYSTORE_B64 }}
+          CI_KEYSTORE_PASSWORD: ${{ secrets.CI_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$CI_KEYSTORE_B64" ] || [ -z "$CI_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Signing secrets are required; refusing to publish a throwaway-signed APK."
+            exit 1
+          fi
+          printf '%s' "$CI_KEYSTORE_B64" | base64 -d > solina-ci.jks
+          keytool -list -keystore solina-ci.jks -storepass "$CI_KEYSTORE_PASSWORD" -alias solina-ci-key >/dev/null
+          {
+            echo "storeFile=solina-ci.jks"
+            echo "storePassword=$CI_KEYSTORE_PASSWORD"
+            echo "keyAlias=solina-ci-key"
+            echo "keyPassword=$CI_KEYSTORE_PASSWORD"
+          } > keystore.properties
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest
+
+      - name: Build beta release APKs
+        run: >
+          ./gradlew :app:assembleRelease
+          -Psolina.enableAbiSplits=true
+          -PAPP_VERSION_NAME=${{ steps.version.outputs.name }}
+          -PAPP_VERSION_CODE=${{ steps.version.outputs.code }}
+
+      - name: Verify APK metadata and signatures
+        run: |
+          BUILD_TOOLS_VERSION="$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          mkdir -p release-assets
+          for abi in armeabi-v7a arm64-v8a universal; do
+            APK="app/build/outputs/apk/release/app-$abi-release.apk"
+            test -s "$APK"
+            "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/aapt2" dump badging "$APK" | tee "apk-badging-$abi.txt"
+            grep -q "versionName='0.0.1-beta'" "apk-badging-$abi.txt"
+            grep -q "versionCode='9'" "apk-badging-$abi.txt"
+            "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose --print-certs "$APK"
+            cp "$APK" "release-assets/SolinaPlayer-0.0.1-beta-$abi.apk"
+          done
+          ls -l release-assets
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: SolinaPlayer-0.0.1-beta-${{ github.sha }}
+          path: release-assets/*.apk
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+      - name: Publish beta prerelease
+        if: ${{ inputs.publish && github.ref == 'refs/heads/main' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v0.0.1-beta" >/dev/null 2>&1; then
+            echo "::error::Release tag v0.0.1-beta already exists; refusing to overwrite."
+            exit 1
+          fi
+          gh release create "v0.0.1-beta" \
+            --prerelease \
+            --title "Solina Player v0.0.1-beta" \
+            --notes-file release/0.0.1-beta.md \
+            release-assets/SolinaPlayer-0.0.1-beta-armeabi-v7a.apk \
+            release-assets/SolinaPlayer-0.0.1-beta-arm64-v8a.apk \
+            release-assets/SolinaPlayer-0.0.1-beta-universal.apk
