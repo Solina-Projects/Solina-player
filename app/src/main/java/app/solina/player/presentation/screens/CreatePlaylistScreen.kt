@@ -116,6 +116,7 @@ import coil.ImageLoader
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import app.solina.player.data.model.Song
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.ImageCropView
 import app.solina.player.data.model.PlaylistShapeType
 import app.solina.player.data.model.SmartPlaylistRule
@@ -692,7 +693,7 @@ private fun CreatePlaylistContent(
                     modifier = Modifier
                         .fillMaxSize()
                         .imePadding(),
-                    contentPadding = PaddingValues(bottom = 120.dp, top = 8.dp),
+                    contentPadding = PaddingValues(bottom = LocalFloatingOverlayBottomClearance.current, top = 8.dp),
                     playerViewModel = playerViewModel
                 )
             }

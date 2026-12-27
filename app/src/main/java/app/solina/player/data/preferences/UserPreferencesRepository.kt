@@ -950,6 +950,11 @@ constructor(
         }
     }
 
+    /** Recovery action shown in the Video section when hidden folders filter the library. */
+    suspend fun clearHiddenVideoPaths() {
+        dataStore.edit { it.remove(PreferencesKeys.HIDDEN_VIDEO_PATHS) }
+    }
+
     val videoFoldersSortFlow: Flow<String> =
         dataStore.data.map { preferences ->
             preferences[PreferencesKeys.VIDEO_FOLDERS_SORT] ?: "TITLE"

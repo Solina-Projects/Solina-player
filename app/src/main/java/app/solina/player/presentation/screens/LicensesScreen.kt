@@ -102,7 +102,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.solina.player.R
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.subcomps.SineWaveLine
 import app.solina.player.ui.theme.ExpTitleTypography
 import kotlinx.coroutines.Dispatchers
@@ -305,10 +305,7 @@ fun LicensesScreen(
                 state = lazyListState,
                 contentPadding = PaddingValues(
                     top = currentTopBarHeightDp + 8.dp,
-                    bottom = LocalFloatingMusicBarHeight.current +
-                        WindowInsets.navigationBars
-                            .asPaddingValues()
-                            .calculateBottomPadding() + 24.dp,
+                    bottom = LocalFloatingOverlayBottomClearance.current,
                 ),
                 modifier = Modifier.fillMaxSize(),
                 horizontalAlignment = Alignment.CenterHorizontally,

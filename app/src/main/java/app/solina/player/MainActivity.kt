@@ -141,6 +141,7 @@ import app.solina.player.presentation.components.DismissUndoBar
 import app.solina.player.presentation.components.DrawerDestination
 import app.solina.player.presentation.components.MiniPlayerBottomSpacer
 import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.MiniPlayerHeight
 import app.solina.player.presentation.components.PlayerBarJoinDp
 import app.solina.player.presentation.components.floatingMusicBarHeight
@@ -1058,6 +1059,18 @@ class MainActivity : ComponentActivity() {
             // PS Music ideas: list bottom padding follows the bar style.
             LocalFloatingMusicBarHeight provides
                 floatingMusicBarHeight(appearanceSettings.floatingBarStyle),
+            // Scrollable screens reserve exactly the space covered by the
+            // docked playback bar + global nav. miniPlayerBottomMargin is
+            // already the larger of the visible nav height and the system
+            // inset, so it must not be added to the inset a second time.
+            LocalFloatingOverlayBottomClearance provides (
+                miniPlayerBottomMargin + MiniPlayerBottomSpacer + 16.dp +
+                    if (hasDockedPlayer) {
+                        floatingMusicBarHeight(appearanceSettings.floatingBarStyle)
+                    } else {
+                        0.dp
+                    }
+                ),
             LocalAppHapticsConfig provides appHapticsConfig,
             LocalHapticFeedback provides scopedHapticFeedback,
             LocalShowScrollbar provides showScrollbar,

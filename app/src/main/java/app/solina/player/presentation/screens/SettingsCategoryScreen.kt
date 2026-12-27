@@ -190,7 +190,7 @@ import app.solina.player.utils.openBatteryOptimizationSettings
 import app.solina.player.data.model.Song
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
 import app.solina.player.presentation.components.ExpressiveTopBarContent
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.PlaybackSpeedControls
 import app.solina.player.presentation.model.SettingsCategory
 import app.solina.player.presentation.navigation.Screen
@@ -456,7 +456,7 @@ fun SettingsCategoryScreen(
                 top = currentTopBarHeightDp + 8.dp,
                 start = 16.dp,
                 end = 16.dp,
-                bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                bottom = LocalFloatingOverlayBottomClearance.current
             )
         ) {
             item {

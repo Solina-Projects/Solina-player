@@ -150,7 +150,7 @@ import app.solina.player.data.stats.PlaybackStatsRepository
 import app.solina.player.data.stats.PlaybackStatsRepository.PlaybackStatsSummary
 import app.solina.player.data.stats.StatsTimeRange
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.components.SmartImageCompactListTargetSize
 import app.solina.player.presentation.navigation.Screen
@@ -370,7 +370,7 @@ fun StatsScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = currentTopBarHeightDp + tabsHeight + tabIndicatorExtraSpacing + tabContentSpacing,
-                        bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                        bottom = LocalFloatingOverlayBottomClearance.current
                     ),
                     verticalArrangement = Arrangement.spacedBy(SectionSpacing)
                 ) {

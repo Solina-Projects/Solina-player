@@ -73,6 +73,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
 import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.rememberSyncedSliderState
 import app.solina.player.presentation.viewmodel.PlayerViewModel
 import app.solina.player.presentation.viewmodel.SettingsViewModel
@@ -186,9 +187,7 @@ fun ExperimentalSettingsScreen(
             // which did the same job as a one-off instead of padding.
             contentPadding = PaddingValues(
                 top = currentTopBarHeightDp + 8.dp,
-                bottom = LocalFloatingMusicBarHeight.current +
-                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                    16.dp
+                bottom = LocalFloatingOverlayBottomClearance.current
             ),
             modifier = Modifier.fillMaxSize()
         ) {

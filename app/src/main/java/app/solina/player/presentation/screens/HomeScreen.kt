@@ -234,7 +234,11 @@ fun HomeScreen(
     val layoutPrefs by homeCustomizationViewModel.layoutPrefs.collectAsStateWithLifecycle()
 
     val rawRecentMusic by homeMediaViewModel.recentMusic.collectAsStateWithLifecycle()
-    var mode by rememberSaveable { mutableStateOf(HomeMode.ALL) }
+    // Home scope chips moved to Music tools in the tidy-Home round, so Home
+    // is always ALL. Do not restore a saved AUDIO/VIDEO mode from an older
+    // build: with no chips left on Home it would silently hide the recently
+    // added videos (or music) with no way to clear it here.
+    val mode = HomeMode.ALL
     val privateMode = layoutPrefs.hideHomeHistory
     val allVideos by videoViewModel.videos.collectAsStateWithLifecycle()
     val videoCount = allVideos.size

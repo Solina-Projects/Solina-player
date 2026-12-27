@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import app.solina.player.R
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.data.model.Curve
 import app.solina.player.data.model.TransitionMode
 import app.solina.player.data.model.TransitionSettings
@@ -177,7 +178,7 @@ fun EditTransitionScreen(
                     .fillMaxSize()
                     .padding(top = paddingValues.calculateTopPadding())
                     .padding(horizontal = 16.dp),
-                contentPadding = PaddingValues(bottom = 100.dp),
+                contentPadding = PaddingValues(bottom = LocalFloatingOverlayBottomClearance.current),
                 verticalArrangement = Arrangement.spacedBy(24.dp)
             ) {
                 item {

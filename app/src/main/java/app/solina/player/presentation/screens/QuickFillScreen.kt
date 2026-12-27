@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import app.solina.player.data.model.Song
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.SongPickerList
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.utils.GenreIconProvider
@@ -172,7 +173,7 @@ fun QuickFillContent(
                             selectedSongIds = selectedSongIds,
                             modifier = Modifier.weight(1f),
                             albumShape = CircleShape,
-                            contentPadding = PaddingValues(bottom = 100.dp)
+                            contentPadding = PaddingValues(bottom = LocalFloatingOverlayBottomClearance.current)
                         )
                     }
                 } else {
@@ -182,7 +183,7 @@ fun QuickFillContent(
                         customGenreIcons = customGenreIcons,
                         onGenreSelected = { selectedGenre = it },
                         onAddCustomGenre = onAddCustomGenre,
-                        contentPadding = PaddingValues(bottom = 100.dp)
+                        contentPadding = PaddingValues(bottom = LocalFloatingOverlayBottomClearance.current)
                     )
                 }
             }

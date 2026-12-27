@@ -55,7 +55,7 @@ import app.solina.player.data.preferences.NavBarStyle
 import app.solina.player.data.preferences.FloatingBarStyleNames
 import app.solina.player.data.preferences.SeekBarStyleNames
 import app.solina.player.data.preferences.ThemePreference
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.navigation.Screen
 import app.solina.player.presentation.navigation.navigateSafely
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
@@ -119,9 +119,7 @@ fun MusicCustomizationScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = LocalFloatingMusicBarHeight.current +
-                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                    24.dp
+                bottom = LocalFloatingOverlayBottomClearance.current
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

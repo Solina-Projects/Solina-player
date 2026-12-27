@@ -10,6 +10,16 @@
     <string name="video_no_videos_title">No videos yet</string>
     <string name="video_no_videos_subtitle">Videos on your device will show up here.</string>
     <string name="video_no_permission_subtitle">Allow video access to see your videos here.</string>
+    <string name="video_permission_needed_title">Video access is off</string>
+    <string name="video_permission_needed_subtitle">Solina Player cannot see the videos on this phone until you allow video access.</string>
+    <string name="video_grant_access">Allow video access</string>
+    <string name="video_hidden_folders_title">All video folders are hidden</string>
+    <string name="video_hidden_folders_subtitle">%1$d videos are on this phone, but their folders are hidden from the library.</string>
+    <string name="video_show_all_folders">Show all folders</string>
+    <string name="video_manage_folder_visibility">Manage hidden folders</string>
+    <string name="video_hidden_folders_banner">%1$d hidden folders</string>
+    <string name="video_loading_library">Loading videos…</string>
+    <string name="video_refresh_library">Refresh videos</string>
     <string name="video_playback_speed">Playback speed</string>
     <string name="video_fullscreen">Fullscreen</string>
     <string name="video_exit_fullscreen">Exit fullscreen</string>

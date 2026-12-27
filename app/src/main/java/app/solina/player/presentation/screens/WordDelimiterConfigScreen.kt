@@ -3,6 +3,7 @@ package app.solina.player.presentation.screens
 import android.widget.Toast
 import androidx.compose.ui.res.stringResource
 import app.solina.player.R
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -161,7 +162,7 @@ fun WordDelimiterConfigScreen(
         LazyColumn(
             state = lazyListState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp, start = 16.dp, end = 16.dp, bottom = 100.dp),
+            contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp, start = 16.dp, end = 16.dp, bottom = LocalFloatingOverlayBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {

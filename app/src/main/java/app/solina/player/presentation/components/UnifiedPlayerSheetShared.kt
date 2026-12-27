@@ -89,6 +89,17 @@ val LocalFloatingMusicBarHeight = compositionLocalOf { MiniPlayerHeight }
 const val ANIMATION_DURATION_MS = 255
 val MiniPlayerBottomSpacer = 8.dp
 
+/**
+ * Exact bottom space occupied by the floating playback bar (when visible),
+ * the global navigation bar, the system navigation inset, their gap, and a
+ * 16 dp breathing margin. MainActivity provides the live value; screens use
+ * it as scroll-content bottom padding so the last row can always scroll
+ * completely clear of both floating overlays.
+ */
+val LocalFloatingOverlayBottomClearance = compositionLocalOf {
+    MiniPlayerHeight + NavBarContentHeight + MiniPlayerBottomSpacer + 16.dp
+}
+
 @Composable
 fun getNavigationBarHeight(): Dp {
     val insets = WindowInsets.safeDrawing.asPaddingValues()

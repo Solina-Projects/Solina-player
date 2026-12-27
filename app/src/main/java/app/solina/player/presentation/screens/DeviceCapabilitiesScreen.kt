@@ -98,7 +98,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.viewmodel.AudioCapabilities
 import app.solina.player.presentation.viewmodel.AudioOutputCategory
 import app.solina.player.presentation.viewmodel.DeviceCapabilitiesState
@@ -237,7 +237,7 @@ private fun DeviceCapabilitiesContent(
             top = topPadding + 8.dp,
             start = 16.dp,
             end = 16.dp,
-            bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+            bottom = LocalFloatingOverlayBottomClearance.current
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = modifier

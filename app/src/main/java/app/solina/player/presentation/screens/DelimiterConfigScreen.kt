@@ -75,6 +75,7 @@ import androidx.compose.ui.unit.lerp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.navigation.NavController
 import app.solina.player.R
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
 import app.solina.player.presentation.components.ExpressiveTopBarContent
@@ -167,7 +168,7 @@ fun DelimiterConfigScreen(
         LazyColumn(
             state = lazyListState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp, start = 16.dp, end = 16.dp, bottom = 100.dp),
+            contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp, start = 16.dp, end = 16.dp, bottom = LocalFloatingOverlayBottomClearance.current),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             item {

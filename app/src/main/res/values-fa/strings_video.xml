@@ -10,6 +10,16 @@
     <string name="video_no_videos_title">هنوز ویدیویی نیست</string>
     <string name="video_no_videos_subtitle">ویدیوهای دستگاه شما اینجا نمایش داده می‌شوند.</string>
     <string name="video_no_permission_subtitle">برای دیدن ویدیوهایتان، دسترسی به ویدیو را بدهید.</string>
+    <string name="video_permission_needed_title">دسترسی به ویدیو خاموش است</string>
+    <string name="video_permission_needed_subtitle">تا وقتی دسترسی به ویدیو را ندهید، سولینا پلیر ویدیوهای این گوشی را نمی‌بیند.</string>
+    <string name="video_grant_access">دادن دسترسی به ویدیو</string>
+    <string name="video_hidden_folders_title">همهٔ پوشه‌های ویدیو پنهان‌اند</string>
+    <string name="video_hidden_folders_subtitle">%1$d ویدیو روی این گوشی هست، اما پوشه‌هایشان از کتابخانه پنهان شده‌اند.</string>
+    <string name="video_show_all_folders">نمایش همهٔ پوشه‌ها</string>
+    <string name="video_manage_folder_visibility">مدیریت پوشه‌های پنهان</string>
+    <string name="video_hidden_folders_banner">%1$d پوشهٔ پنهان</string>
+    <string name="video_loading_library">در حال بارگذاری ویدیوها…</string>
+    <string name="video_refresh_library">تازه‌سازی ویدیوها</string>
     <string name="video_playback_speed">سرعت پخش</string>
     <string name="video_fullscreen">تمام‌صفحه</string>
     <string name="video_exit_fullscreen">خروج از تمام‌صفحه</string>

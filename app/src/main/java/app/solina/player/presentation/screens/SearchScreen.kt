@@ -109,6 +109,7 @@ import app.solina.player.R
 import app.solina.player.data.diagnostics.AdvancedPerformanceDiagnostics
 import app.solina.player.data.repository.MusicRepository
 import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.PlaylistBottomSheet
 import app.solina.player.presentation.components.PlaylistCover
 import app.solina.player.presentation.components.resolveMainScreenBottomGradientHeight
@@ -1260,7 +1261,7 @@ fun SearchResultsList(
         state = listState,
         contentPadding = PaddingValues(
             top = 8.dp,
-            bottom = if (imePadding <= 8.dp) (LocalFloatingMusicBarHeight.current + systemBarPaddingBottom + 88.dp) else imePadding
+            bottom = if (imePadding <= 8.dp) LocalFloatingOverlayBottomClearance.current else imePadding
         )
     ) {
         sectionOrder.forEach { filterType ->

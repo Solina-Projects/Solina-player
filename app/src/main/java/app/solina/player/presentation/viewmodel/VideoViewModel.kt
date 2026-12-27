@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -55,10 +56,34 @@ class VideoViewModel @Inject constructor(
     private val refreshTick = MutableStateFlow(0)
     fun refreshVideos() { refreshTick.value++ }
 
+    private val _videosLoaded = MutableStateFlow(false)
+    val videosLoaded: StateFlow<Boolean> = _videosLoaded.asStateFlow()
+
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val rawVideos = refreshTick
         .flatMapLatest { videoRepository.observeVideos() }
+        .onEach { _videosLoaded.value = true }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Unfiltered MediaStore count, used to explain a filtered-empty library. */
+    val rawVideoCount: StateFlow<Int> = rawVideos
+        .map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val hiddenFolderCount: StateFlow<Int> = userPreferencesRepository.hiddenVideoPaths
+        .map { it.size }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    val hiddenVideoCount: StateFlow<Int> =
+        combine(rawVideos, userPreferencesRepository.hiddenVideoPaths) { rows, hidden ->
+            if (hidden.isEmpty()) 0 else rows.count { it.parentFolderPath() in hidden }
+        }.flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    fun clearHiddenFolders() {
+        clearVideoSelection()
+        viewModelScope.launch { userPreferencesRepository.clearHiddenVideoPaths() }
+    }
 
     val folderVisibility = combine(rawVideos, userPreferencesRepository.hiddenVideoPaths) { rows, hidden ->
         (rows.map { it.parentFolderPath() }.filter { it.isNotBlank() }.toSet() + hidden)

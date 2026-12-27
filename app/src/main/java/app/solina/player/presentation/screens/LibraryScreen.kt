@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -842,21 +843,33 @@ fun LibraryScreen(
     // big pink block, rounded bottom edge, smaller title/tabs.
     val headerGradient = Brush.verticalGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.35f)
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f),
+            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.18f)
         )
     )
 
     Scaffold(
-        modifier = Modifier.background(brush = gradientBrush),
+        // Page background behind the header/sheet corners: the old pink
+        // gradient showed through the rounded corners as red artifacts.
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                    .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
                     .background(headerGradient)
             ) {
-                TopAppBar(
-                    title = {
+                // Compact header row (52 dp + status inset) instead of the
+                // 64 dp TopAppBar: title and actions only, no empty band.
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(52.dp)
+                        .padding(start = 16.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(modifier = Modifier.weight(1f)) {
                         if (isCompactNavigation) {
                             LibraryNavigationCompactTitle(
                                 modifier = Modifier.padding(start = 2.dp),
@@ -880,18 +893,18 @@ fun LibraryScreen(
                             )
                         } else {
                             Text(
-                                modifier = Modifier.padding(start = 8.dp),
+                                modifier = Modifier.padding(start = 0.dp),
                                 text = stringResource(R.string.presentation_batch_d_library_title),
                                 fontFamily = RoundedSans,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary,
-                                fontSize = 37.65.sp, // net 32sp after the 0.85 section font scale (-20%)
+                                fontSize = 34.sp, // net ~29sp after the 0.85 section font scale
                                 letterSpacing = 0.sp
                             )
                         }
-                    },
-                    actions = {
-                        FilledIconButton(
+                    }
+                    FilledIconButton(
+                            modifier = Modifier.size(36.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 contentColor = MaterialTheme.colorScheme.primary
@@ -901,10 +914,11 @@ fun LibraryScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Tune,
                                 contentDescription = stringResource(R.string.music_tools_title),
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         FilledIconButton(
+                            modifier = Modifier.size(36.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 contentColor = MaterialTheme.colorScheme.primary
@@ -916,10 +930,11 @@ fun LibraryScreen(
                             Icon(
                                 imageVector = Icons.Rounded.DashboardCustomize,
                                 contentDescription = stringResource(R.string.music_customize_title),
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         FilledIconButton(
+                            modifier = Modifier.size(36.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 contentColor = MaterialTheme.colorScheme.primary
@@ -931,11 +946,11 @@ fun LibraryScreen(
                             Icon(
                                 imageVector = Icons.Rounded.Bookmark,
                                 contentDescription = stringResource(R.string.audio_bookmarks_cd_open),
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                         FilledIconButton(
-                            modifier = Modifier.padding(end = 14.dp),
+                            modifier = Modifier.size(36.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                                 contentColor = MaterialTheme.colorScheme.primary
@@ -947,15 +962,10 @@ fun LibraryScreen(
                             Icon(
                                 painter = painterResource(R.drawable.rounded_settings_24),
                                 contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd),
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = Color.Transparent,
-                        scrolledContainerColor = Color.Transparent
-                    )
-                )
+                }
                 if (!isCompactNavigation) {
                     // Gliding pill (d3motion segmented-control): one
                     // pill that glides between tabs with the row's
@@ -965,8 +975,9 @@ fun LibraryScreen(
                     val showTabIndicator = true
                     PrimaryScrollableTabRow(
                         selectedTabIndex = currentTabIndex,
+                        modifier = Modifier.height(40.dp),
                         containerColor = Color.Transparent,
-                        edgePadding = 12.dp,
+                        edgePadding = 8.dp,
                         indicator = {
                             if (showTabIndicator) {
                                 Box(
@@ -974,7 +985,7 @@ fun LibraryScreen(
                                         .tabIndicatorOffset(
                                             selectedTabIndex = currentTabIndex
                                         )
-                                        .padding(5.dp)
+                                        .padding(2.dp)
                                         .clip(CircleShape)
                                         .background(
                                             // Container pair (see TabAnimation): a pale
@@ -994,6 +1005,7 @@ fun LibraryScreen(
                                 title = tabId.storageKey,
                                 selectedIndex = currentTabIndex,
                                 paintBackground = false,
+                                compact = true,
                                 onClick = {
                                     scope.launch {
                                         pagerState.animateScrollToPage(
@@ -1014,16 +1026,19 @@ fun LibraryScreen(
                                 )
                             }
                         }
-                        TabAnimation(
-                            index = -1,
-                            title = stringResource(R.string.presentation_batch_d_edit_library_tabs_cd),
-                            selectedIndex = currentTabIndex,
-                            onClick = { showReorderTabsSheet = true }
+                        Box(
+                            modifier = Modifier
+                                .width(40.dp)
+                                .height(36.dp)
+                                .clip(CircleShape)
+                                .clickable { showReorderTabsSheet = true },
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 Icons.Default.Edit,
                                 contentDescription = stringResource(R.string.presentation_batch_d_reorder_tabs_cd),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.9f)
+                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -1031,7 +1046,7 @@ fun LibraryScreen(
                     CompactLibraryPagerIndicator(
                         currentIndex = currentTabIndex,
                         pageCount = tabTitles.size,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 10.dp)
+                        modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
                     )
                 }
             }
@@ -1066,7 +1081,7 @@ fun LibraryScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .background(brush = headerGradient)
+                    .background(MaterialTheme.colorScheme.background)
                     .fillMaxSize()
             ) {
                 Surface(
@@ -1075,13 +1090,13 @@ fun LibraryScreen(
                         .padding(horizontal = 0.dp, vertical = 0.dp),
                     color = MaterialTheme.colorScheme.surface,
                     shape = AbsoluteSmoothCornerShape(
-                        cornerRadiusTL = 34.dp,
+                        cornerRadiusTL = 24.dp,
                         smoothnessAsPercentBL = 60,
                         cornerRadiusBL = 0.dp,
                         smoothnessAsPercentBR = 60,
                         cornerRadiusBR = 0.dp,
                         smoothnessAsPercentTR = 60,
-                        cornerRadiusTR = 34.dp,
+                        cornerRadiusTR = 24.dp,
                         smoothnessAsPercentTL = 60
                     )
                 ) {

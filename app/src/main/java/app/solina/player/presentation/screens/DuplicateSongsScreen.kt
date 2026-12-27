@@ -4,6 +4,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import app.solina.player.R
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.data.library.DuplicateFinder
 import app.solina.player.data.model.Song
 import app.solina.player.presentation.viewmodel.DuplicateSongsViewModel
@@ -78,7 +80,10 @@ fun DuplicateSongsScreen(
             else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = padding,
+                    contentPadding = PaddingValues(
+                        top = padding.calculateTopPadding(),
+                        bottom = LocalFloatingOverlayBottomClearance.current
+                    ),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     item {

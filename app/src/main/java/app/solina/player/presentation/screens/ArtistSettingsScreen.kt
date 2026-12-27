@@ -1,6 +1,7 @@
 package app.solina.player.presentation.screens
 
 import app.solina.player.presentation.navigation.navigateSafely
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -201,7 +202,7 @@ fun ArtistSettingsScreen(
         LazyColumn(
             state = lazyListState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp, bottom = 100.dp)
+            contentPadding = PaddingValues(top = currentTopBarHeightDp + 8.dp, bottom = LocalFloatingOverlayBottomClearance.current)
         ) {
             // Item order matters: the search-highlight scroll above targets items by index.
             item {

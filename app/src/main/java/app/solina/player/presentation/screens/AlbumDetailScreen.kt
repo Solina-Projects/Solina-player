@@ -103,7 +103,7 @@ import app.solina.player.data.model.Album
 import app.solina.player.data.offline.CloudOfflineRepository
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
 import app.solina.player.presentation.components.ExpressiveScrollBar
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.PlaylistBottomSheet
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.components.SongInfoBottomSheet
@@ -185,7 +185,7 @@ fun AlbumDetailScreen(
     ) {
 
         val fabBottomPadding by animateDpAsState(
-            targetValue = if (isMiniPlayerVisible) LocalFloatingMusicBarHeight.current + 16.dp else 16.dp,
+            targetValue = LocalFloatingOverlayBottomClearance.current,
             label = "fabPadding"
         )
 

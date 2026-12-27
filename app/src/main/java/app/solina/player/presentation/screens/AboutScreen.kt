@@ -106,7 +106,7 @@ import coil.request.ImageRequest
 import coil.size.Size
 import app.solina.player.R
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.navigation.Screen
 import app.solina.player.presentation.navigation.navigateSafely
@@ -329,10 +329,7 @@ fun AboutScreen(
                 // Round 15, E4: 16 dp is the single margin standard for
                 // every settings list, so the last row never touches the
                 // floating bar's shadow (was 12 dp here).
-                bottom = LocalFloatingMusicBarHeight.current +
-                    WindowInsets.navigationBars
-                        .asPaddingValues()
-                        .calculateBottomPadding() + 16.dp,
+                bottom = LocalFloatingOverlayBottomClearance.current,
             ),
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,

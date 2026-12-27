@@ -5,6 +5,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,8 @@ fun TabAnimation(
     // single pill that glides between tabs. Default true keeps every
     // other usage (sheets, equalizer, stats) unchanged.
     paintBackground: Boolean = true,
+    // Library header: shorter tab pill so the whole header stays compact.
+    compact: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val hapticFeedback = LocalHapticFeedback.current
@@ -118,7 +121,8 @@ fun TabAnimation(
 
     Tab(
         modifier = modifier
-            .padding(all = 5.dp)
+            .then(if (compact) Modifier.height(36.dp) else Modifier)
+            .padding(all = if (compact) 2.dp else 5.dp)
             .graphicsLayer {
                 scaleX = scale.value
                 translationX = offsetX.value

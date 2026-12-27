@@ -45,7 +45,10 @@ import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.presentation.components.D3Reveal
 import app.solina.player.presentation.components.VideoSelectionActionsHost
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
+import app.solina.player.presentation.components.VideoHiddenFoldersBanner
+import app.solina.player.presentation.components.VideoLibraryEmptyState
+import app.solina.player.presentation.components.rememberVideoAccessState
 import app.solina.player.presentation.components.VideoSelectionCheckOverlay
 import app.solina.player.presentation.components.VideoThumbnail
 import app.solina.player.presentation.components.rememberRevealedKeys
@@ -67,6 +70,10 @@ fun VideoLibraryScreen(
 ) {
     val videos by videoViewModel.videos.collectAsStateWithLifecycle()
     val videoCount by videoViewModel.videoCount.collectAsStateWithLifecycle()
+    val rawVideoCount by videoViewModel.rawVideoCount.collectAsStateWithLifecycle()
+    val hiddenFolderCount by videoViewModel.hiddenFolderCount.collectAsStateWithLifecycle()
+    val videosLoaded by videoViewModel.videosLoaded.collectAsStateWithLifecycle()
+    val videoAccess = rememberVideoAccessState { videoViewModel.refreshVideos() }
     // Mini-player bar (2026-11-16): it overlays the bottom of this list, so
     // leave room for it (64 dp bar + 8 dp gap) when it is showing.
     val showVideoMiniBar by videoViewModel.showVideoMiniBar.collectAsStateWithLifecycle()
@@ -134,29 +141,32 @@ fun VideoLibraryScreen(
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
+        if (videos.isNotEmpty() && hiddenFolderCount > 0) {
+            VideoHiddenFoldersBanner(
+                hiddenFolderCount = hiddenFolderCount,
+                onShowAllFolders = { videoViewModel.clearHiddenFolders() },
+                onManageHiddenFolders = {
+                    navController.navigateSafely(Screen.VideoFolders.route)
+                },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+        }
         if (videos.isEmpty()) {
-            Box(
+            VideoLibraryEmptyState(
+                hasVideoAccess = videoAccess.granted,
+                onRequestVideoAccess = videoAccess.request,
+                videosLoaded = videosLoaded,
+                rawVideoCount = rawVideoCount,
+                hiddenFolderCount = hiddenFolderCount,
+                onShowAllFolders = { videoViewModel.clearHiddenFolders() },
+                onManageHiddenFolders = {
+                    navController.navigateSafely(Screen.VideoFolders.route)
+                },
+                onRefresh = { videoViewModel.refreshVideos() },
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(24.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.video_no_videos_title),
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.video_no_videos_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
+                    .fillMaxWidth()
+            )
         } else {
             LazyColumn(
                 modifier = Modifier
@@ -166,7 +176,7 @@ fun VideoLibraryScreen(
                     start = 16.dp,
                     top = 16.dp,
                     end = 16.dp,
-                    bottom = if (showVideoMiniBar) LocalFloatingMusicBarHeight.current + 112.dp else 112.dp
+                    bottom = LocalFloatingOverlayBottomClearance.current
                 ),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
             ) {

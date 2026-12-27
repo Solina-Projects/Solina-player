@@ -51,7 +51,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import app.solina.player.R
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.navigation.Screen
 import app.solina.player.presentation.navigation.navigateSafely
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
@@ -118,9 +118,7 @@ fun VideoCustomizationScreen(
                 start = 16.dp,
                 end = 16.dp,
                 top = 8.dp,
-                bottom = LocalFloatingMusicBarHeight.current +
-                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
-                    24.dp
+                bottom = LocalFloatingOverlayBottomClearance.current
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {

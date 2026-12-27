@@ -20,7 +20,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.solina.player.R
 import app.solina.player.presentation.components.FileExplorerContent
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.viewmodel.SettingsViewModel
 
 /**
@@ -105,7 +105,7 @@ fun ExcludedDirectoriesScreen(
             }
         },
         // Leave room for the mini player only while it is actually showing.
-        extraBottomPadding = if (isMiniplayerVisible) LocalFloatingMusicBarHeight.current else 0.dp,
+        extraBottomPadding = LocalFloatingOverlayBottomClearance.current - 24.dp,
         allFolders = allAudioFolders,
         isLoadingAllFolders = isLoadingAllAudioFolders,
         onRequestAllFolders = settingsViewModel::loadAllAudioFolders,

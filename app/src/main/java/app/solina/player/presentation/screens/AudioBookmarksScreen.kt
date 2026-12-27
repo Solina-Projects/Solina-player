@@ -150,7 +150,7 @@ import app.solina.player.data.model.Song
 import app.solina.player.presentation.components.GlassModalBottomSheet
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.ScreenWrapper
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.components.rememberModalSheetState
@@ -208,7 +208,7 @@ fun AudioBookmarksScreen(
         val motionScheme = remember { MotionScheme.expressive() }
         var fabMenuExpanded by rememberSaveable { mutableStateOf(false) }
         val floatingControlsBottomPadding by animateDpAsState(
-            targetValue = if (isMiniplayerVisible) LocalFloatingMusicBarHeight.current + 14.dp else 14.dp,
+            targetValue = LocalFloatingOverlayBottomClearance.current,
             animationSpec = motionScheme.defaultSpatialSpec(),
             label = "BookmarkFloatingControlsBottomPadding"
         )
@@ -266,7 +266,7 @@ fun AudioBookmarksScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = topBarHeight + 12.dp,
-                    bottom = 176.dp
+                    bottom = LocalFloatingOverlayBottomClearance.current + 64.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -506,7 +506,7 @@ fun AudioBookmarkFolderScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(
                         top = topBarState.headerHeight + 14.dp,
-                        bottom = 128.dp
+                        bottom = LocalFloatingOverlayBottomClearance.current + 64.dp
                     ),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

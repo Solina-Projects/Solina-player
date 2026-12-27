@@ -73,7 +73,7 @@ import app.solina.player.data.preferences.LyricsWordHighlightStyle
 import app.solina.player.data.preferences.MAX_LYRICS_FONT_SIZE_SP
 import app.solina.player.data.preferences.MIN_LYRICS_FONT_SIZE_SP
 import app.solina.player.presentation.components.CollapsibleCommonTopBar
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.rememberSyncedSliderState
 import app.solina.player.presentation.settings.search.LocalSettingsHighlightTarget
 import app.solina.player.presentation.settings.search.settingHighlight
@@ -179,8 +179,7 @@ fun LyricsSettingsScreen(
                 top = currentTopBarHeight + 8.dp,
                 start = 16.dp,
                 end = 16.dp,
-                bottom = LocalFloatingMusicBarHeight.current +
-                    WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                bottom = LocalFloatingOverlayBottomClearance.current
             )
         ) {
             item(key = "lyrics_readability") {

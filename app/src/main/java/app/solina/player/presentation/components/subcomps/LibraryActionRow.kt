@@ -94,7 +94,7 @@ import java.io.File
 import androidx.compose.ui.res.stringResource
 
 val defaultShape = RoundedCornerShape(26.dp)
-val genHeight = 42.dp
+val genHeight = 38.dp
 
 private enum class LibraryToolbarMode { SHUFFLE, PLAYLIST, BREADCRUMBS }
 
@@ -161,7 +161,7 @@ fun LibraryActionRow(
         ),
         contentKey = { it.mode },
         contentAlignment = Alignment.CenterStart,
-        modifier = modifier.fillMaxWidth().height(48.dp),
+        modifier = modifier.fillMaxWidth().height(42.dp),
         transitionSpec = {
             val direction = if (targetState.mode == LibraryToolbarMode.BREADCRUMBS) 1 else -1
             ((slideInVertically(tween(240, easing = FastOutSlowInEasing)) { direction * it / 2 } +
@@ -207,7 +207,7 @@ private fun LibraryActionRowContent(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp)
+            .height(42.dp)
             .padding(start = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
@@ -249,7 +249,7 @@ private fun LibraryActionRowContent(
                             contentColor = buttonContentColor
                         ),
                         elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp, pressedElevation = 6.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier.height(genHeight)
                     ) {
                         val icon = if (isPlaylistTab) Icons.AutoMirrored.Rounded.PlaylistAdd else Icons.Rounded.Shuffle

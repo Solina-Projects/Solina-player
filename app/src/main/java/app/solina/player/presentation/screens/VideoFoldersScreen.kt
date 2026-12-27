@@ -86,7 +86,10 @@ import app.solina.player.data.model.groupVideosByFolder
 import app.solina.player.data.model.parentFolderPath
 import app.solina.player.presentation.components.D3Reveal
 import app.solina.player.presentation.components.VideoSelectionActionsHost
-import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
+import app.solina.player.presentation.components.VideoHiddenFoldersBanner
+import app.solina.player.presentation.components.VideoLibraryEmptyState
+import app.solina.player.presentation.components.rememberVideoAccessState
 import app.solina.player.presentation.components.VideoSelectionCheckOverlay
 import app.solina.player.presentation.components.VideoThumbnail
 import app.solina.player.presentation.components.rememberRevealedKeys
@@ -120,6 +123,10 @@ fun VideoFoldersScreen(
     videoViewModel: VideoViewModel = hiltViewModel()
 ) {
     val videos by videoViewModel.videos.collectAsStateWithLifecycle()
+    val rawVideoCount by videoViewModel.rawVideoCount.collectAsStateWithLifecycle()
+    val hiddenFolderCount by videoViewModel.hiddenFolderCount.collectAsStateWithLifecycle()
+    val videosLoaded by videoViewModel.videosLoaded.collectAsStateWithLifecycle()
+    val videoAccess = rememberVideoAccessState { videoViewModel.refreshVideos() }
     val progressMap by videoViewModel.videoProgressMap.collectAsStateWithLifecycle()
     val favouriteUris by videoViewModel.favouriteVideoUris.collectAsStateWithLifecycle()
     val playlistEntries by videoViewModel.videoPlaylistEntries.collectAsStateWithLifecycle()
@@ -367,6 +374,14 @@ fun VideoFoldersScreen(
                     onCheckedChange = { showPaths = it }
                 )
             }
+            if (videos.isNotEmpty() && hiddenFolderCount > 0) {
+                Spacer(Modifier.height(8.dp))
+                VideoHiddenFoldersBanner(
+                    hiddenFolderCount = hiddenFolderCount,
+                    onShowAllFolders = { videoViewModel.clearHiddenFolders() },
+                    onManageHiddenFolders = { manageHidden = true }
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -423,23 +438,17 @@ fun VideoFoldersScreen(
                 Spacer(Modifier.height(8.dp))
             }
             if (videos.isEmpty()) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = stringResource(R.string.video_no_videos_title),
-                            style = MaterialTheme.typography.titleLarge
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = stringResource(R.string.video_no_videos_subtitle),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+                VideoLibraryEmptyState(
+                    hasVideoAccess = videoAccess.granted,
+                    onRequestVideoAccess = videoAccess.request,
+                    videosLoaded = videosLoaded,
+                    rawVideoCount = rawVideoCount,
+                    hiddenFolderCount = hiddenFolderCount,
+                    onShowAllFolders = { videoViewModel.clearHiddenFolders() },
+                    onManageHiddenFolders = { manageHidden = true },
+                    onRefresh = { videoViewModel.refreshVideos() },
+                    modifier = Modifier.fillMaxSize()
+                )
             } else if (viewMode == FolderViewMode.FILES) {
                 VideoFilesList(
                     videos = flatVideos,
@@ -524,7 +533,7 @@ private fun VideoFolderList(
     onFolderToggle: (VideoFolder) -> Unit = {},
     onFolderLongClick: (VideoFolder) -> Unit = {}
 ) {
-    val bottomPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingMusicBarHeight.current + 112.dp)
+    val bottomPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingOverlayBottomClearance.current)
     // A folder counts as selected when every video inside it is selected.
     val isFolderSelected: (VideoFolder) -> Boolean = { folder ->
         folder.videos.isNotEmpty() &&
@@ -644,7 +653,7 @@ private fun VideoFilesList(
     onVideoToggle: (VideoItem) -> Unit = {},
     onVideoLongClick: (VideoItem) -> Unit = {}
 ) {
-    val bottomPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingMusicBarHeight.current + 112.dp)
+    val bottomPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingOverlayBottomClearance.current)
     // Staggered tile reveal (d3motion gemini-image): each card fades in
     // once, in order, when the list first loads.
     val revealedKeys = rememberRevealedKeys()
@@ -1428,7 +1437,7 @@ fun VideoFolderDetailScreen(
             }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingMusicBarHeight.current + 112.dp),
+                contentPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingOverlayBottomClearance.current),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(folderVideos, key = { it.id }) { video ->
