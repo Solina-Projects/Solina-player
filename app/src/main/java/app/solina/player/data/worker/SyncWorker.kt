@@ -19,6 +19,7 @@ import app.solina.player.data.database.ArtistEntity
 import app.solina.player.data.database.MusicDao
 import app.solina.player.data.database.SongArtistCrossRef
 import app.solina.player.data.database.SongEntity
+import app.solina.player.data.database.withNaturalSortKeys
 import app.solina.player.data.database.SourceType
 import app.solina.player.data.database.serializeArtistRefs
 import app.solina.player.data.diagnostics.AdvancedPerformanceDiagnostics
@@ -222,6 +223,12 @@ constructor(
                     val metadataCharsetRepairPending =
                         userPreferencesRepository.getMetadataCharsetRepairVersion() <
                             CURRENT_METADATA_CHARSET_REPAIR_VERSION
+                    // Rows scanned before size_bytes existed carry 0; incremental syncs
+                    // only re-read changed files, so re-read MediaStore once without a
+                    // cutoff to backfill real file sizes for File Size sorting.
+                    val fileSizeBackfillPending =
+                        userPreferencesRepository.getFileSizeBackfillVersion() <
+                            CURRENT_FILE_SIZE_BACKFILL_VERSION
 
                     minSongDurationMs = userPreferencesRepository.getMinSongDuration()
                     minTracksPerAlbum = userPreferencesRepository.minTracksPerAlbumFlow.first()
@@ -281,7 +288,8 @@ constructor(
                     val fetchTimestamp = localFetchTimestampSeconds(
                         plan = syncPlan,
                         hasUnindexedSongs = hasUnindexedSongs,
-                        metadataCharsetRepairPending = metadataCharsetRepairPending,
+                        metadataCharsetRepairPending = metadataCharsetRepairPending ||
+                            fileSizeBackfillPending,
                         lastSyncTimestampMs = lastSyncTimestamp
                     )
 
@@ -418,6 +426,11 @@ constructor(
                     if (metadataCharsetRepairPending) {
                         userPreferencesRepository.setMetadataCharsetRepairVersion(
                             CURRENT_METADATA_CHARSET_REPAIR_VERSION
+                        )
+                    }
+                    if (fileSizeBackfillPending) {
+                        userPreferencesRepository.setFileSizeBackfillVersion(
+                            CURRENT_FILE_SIZE_BACKFILL_VERSION
                         )
                     }
 
@@ -862,6 +875,7 @@ constructor(
             val year: Int,
             val dateAdded: Long,
             val dateModified: Long,
+            val sizeBytes: Long,
             val genre: String?
     )
 
@@ -896,7 +910,13 @@ constructor(
             existing.discNumber == raw.discNumber &&
             existing.year == raw.year &&
             existingDateAddedSeconds == raw.dateAdded &&
-            existingDateModifiedSeconds == raw.dateModified
+            existingDateModifiedSeconds == raw.dateModified &&
+            // Rows from before size_bytes existed (or a changed file) must be reprocessed
+            // once so File Size sorting has a real value instead of unknown.
+            (raw.sizeBytes <= 0L || existing.sizeBytes == raw.sizeBytes) &&
+            existing.titleSortKey.isNotBlank() &&
+            existing.artistSortKey.isNotBlank() &&
+            existing.albumSortKey.isNotBlank()
     }
 
     private suspend fun fetchMusicFromMediaStore(
@@ -926,7 +946,8 @@ constructor(
                 MediaStore.Audio.Media.TRACK,
                 MediaStore.Audio.Media.YEAR,
                 MediaStore.Audio.Media.DATE_ADDED,
-                MediaStore.Audio.Media.DATE_MODIFIED
+                MediaStore.Audio.Media.DATE_MODIFIED,
+                MediaStore.Audio.Media.SIZE
         )
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -978,6 +999,7 @@ constructor(
                     val dateAddedCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
                     val dateModifiedCol =
                             cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+                    val sizeCol = cursor.getColumnIndex(MediaStore.Audio.Media.SIZE)
                     val genreCol = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         cursor.getColumnIndex(MediaStore.Audio.Media.GENRE)
                     } else -1
@@ -1026,6 +1048,11 @@ constructor(
                                         year = cursor.getInt(yearCol),
                                         dateAdded = cursor.getLong(dateAddedCol),
                                         dateModified = cursor.getLong(dateModifiedCol),
+                                        sizeBytes = if (sizeCol >= 0) {
+                                            cursor.getLong(sizeCol).coerceAtLeast(0L)
+                                        } else {
+                                            0L
+                                        },
                                         genre = if (genreCol >= 0) cursor.getString(genreCol) else null
                                 )
                         )
@@ -1111,7 +1138,8 @@ constructor(
                                     artistUserEdited = localSong.artistUserEdited,
                                     albumUserEdited = localSong.albumUserEdited,
                                     genreUserEdited = localSong.genreUserEdited
-                                ).withMusicBrainzIdsFallback(localSong)
+                                ).withNaturalSortKeys()
+                                    .withMusicBrainzIdsFallback(localSong)
                             } else {
                                 scannedMediaStoreSong.entity
                             }
@@ -1253,6 +1281,7 @@ constructor(
                 sourceType = SourceType.LOCAL,
                 mediaStoreDateAdded = raw.dateAdded,
                 mediaStoreDateModified = raw.dateModified,
+                sizeBytes = raw.sizeBytes,
                 mbRecordingId = mbRecordingId,
                 mbReleaseId = mbReleaseId,
                 mbArtistId = mbArtistId
@@ -1314,6 +1343,9 @@ constructor(
         internal const val MAX_PLAYBACK_DEFERRALS = 5
         /** See [UserPreferencesRepository.getMetadataCharsetRepairVersion]. */
         const val CURRENT_METADATA_CHARSET_REPAIR_VERSION = 1
+
+        /** See [UserPreferencesRepository.getFileSizeBackfillVersion]. */
+        const val CURRENT_FILE_SIZE_BACKFILL_VERSION = 1
 
         const val PROGRESS_CURRENT = "progress_current"
         const val PROGRESS_TOTAL = "progress_total"

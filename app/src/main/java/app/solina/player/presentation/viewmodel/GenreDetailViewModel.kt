@@ -3,10 +3,16 @@ package app.solina.player.presentation.viewmodel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.solina.player.data.DailyMixManager
 import app.solina.player.data.model.Genre
+import app.solina.player.data.model.SortOption
 import app.solina.player.data.model.Song
+import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.data.repository.MusicRepository
+import app.solina.player.presentation.library.SongSortStats
+import app.solina.player.presentation.library.sortSongsByOption
 import app.solina.player.utils.GenreParser
+import app.solina.player.utils.NaturalSort
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -18,8 +24,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import app.solina.player.di.DispatcherProvider
 import javax.inject.Inject
-
-enum class SortOption { ARTIST, ALBUM, TITLE }
 
 /** Matches the name MusicRepository gives its Unknown bucket. */
 private const val UNKNOWN_GENRE_NAME = "Unknown"
@@ -95,7 +99,7 @@ data class GenreDetailUiState(
     val sortedSongs: List<Song> = emptyList(),
     val displaySections: List<SectionData> = emptyList(),
     val flattenedItems: List<GenreDetailListItem> = emptyList(),
-    val sortOption: SortOption = SortOption.ARTIST,
+    val sortOption: SortOption = SortOption.GenreSongArtist,
     val isLoadingGenreName: Boolean = false,
     val isLoadingSongs: Boolean = false,
     val error: String? = null
@@ -105,7 +109,9 @@ data class GenreDetailUiState(
 class GenreDetailViewModel @Inject constructor(
     private val musicRepository: MusicRepository,
     private val savedStateHandle: SavedStateHandle,
-    private val dispatchers: DispatcherProvider
+    private val dispatchers: DispatcherProvider,
+    private val userPreferencesRepository: UserPreferencesRepository,
+    private val dailyMixManager: DailyMixManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GenreDetailUiState())
@@ -143,6 +149,11 @@ class GenreDetailViewModel @Inject constructor(
                     _uiState.update { it.copy(genre = initialGenre, isLoadingGenreName = false) }
                 }
 
+                val persistedSort = SortOption.fromStorageKey(
+                    userPreferencesRepository.genreSongsSortOptionFlow.first(),
+                    SortOption.GENRE_SONGS,
+                    SortOption.GenreSongArtist
+                )
                 val result = withContext(dispatchers.default) {
                     val genre = initialGenre ?: findGenre(musicRepository.getGenres().first(), genreId)
                         ?: fallbackGenre(genreId)
@@ -151,10 +162,10 @@ class GenreDetailViewModel @Inject constructor(
                     val artists = musicRepository.getArtists().first()
                     artistMap = artists.associate { it.name.trim().lowercase() to it.imageUrl }
 
-                    val sections = buildDisplaySections(songs, SortOption.ARTIST)
+                    val sorted = sortSongs(songs, persistedSort)
+                    val sections = buildDisplaySections(sorted, persistedSort)
                     val flattened = flattenSections(sections, artistMap)
-                    val sorted = songs.sortedBy { it.artist }
-                    
+
                     ProcessingResult(genre, songs, sorted, sections, flattened)
                 }
 
@@ -165,6 +176,7 @@ class GenreDetailViewModel @Inject constructor(
                         sortedSongs = result.sortedSongs,
                         displaySections = result.sections,
                         flattenedItems = result.flattened,
+                        sortOption = persistedSort,
                         isLoadingGenreName = false,
                         isLoadingSongs = false
                     )
@@ -222,17 +234,15 @@ class GenreDetailViewModel @Inject constructor(
         if (currentState.sortOption == newSort) return
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingSongs = true) }
-            val (updatedSections, updatedFlattened, updatedSorted) = withContext(dispatchers.default) {
-                val sections = buildDisplaySections(currentState.songs, newSort)
-                val flattened = flattenSections(sections, artistMap)
-                val sorted = when (newSort) {
-                    SortOption.ARTIST -> currentState.songs.sortedBy { it.artist }
-                    SortOption.ALBUM -> currentState.songs.sortedBy { it.album }
-                    SortOption.TITLE -> currentState.songs.sortedBy { it.title }
+            userPreferencesRepository.setGenreSongsSortOption(newSort.storageKey)
+            _uiState.update { it.copy(sortOption = newSort, isLoadingSongs = true) }
+            val (updatedSections, updatedFlattened, updatedSorted) =
+                withContext(dispatchers.default) {
+                    val sorted = sortSongs(currentState.songs, newSort)
+                    val sections = buildDisplaySections(sorted, newSort)
+                    val flattened = flattenSections(sections, artistMap)
+                    Triple(sections, flattened, sorted)
                 }
-                Triple(sections, flattened, sorted)
-            }
             _uiState.update {
                 it.copy(
                     sortOption = newSort,
@@ -243,6 +253,25 @@ class GenreDetailViewModel @Inject constructor(
                 )
             }
         }
+    }
+
+    private suspend fun sortSongs(songs: List<Song>, sort: SortOption): List<Song> {
+        val needsStats = sort == SortOption.GenreSongMostPlayed ||
+            sort == SortOption.GenreSongMostPlayedAsc ||
+            sort == SortOption.GenreSongRecentlyPlayed ||
+            sort == SortOption.GenreSongRecentlyPlayedAsc
+        val stats = if (needsStats) {
+            dailyMixManager.getAllEngagementStats().mapValues { (_, value) ->
+                SongSortStats(
+                    playCount = value.playCount,
+                    totalPlayDurationMs = value.totalPlayDurationMs,
+                    lastPlayedTimestamp = value.lastPlayedTimestamp
+                )
+            }
+        } else {
+            emptyMap()
+        }
+        return sortSongsByOption(songs, sort, stats)
     }
 
     private fun flattenSections(sections: List<SectionData>, artistMap: Map<String, String?> = emptyMap()): List<GenreDetailListItem> {
@@ -309,42 +338,57 @@ class GenreDetailViewModel @Inject constructor(
         return items
     }
 
-    private fun buildDisplaySections(songs: List<Song>, sort: SortOption): List<SectionData> {
+    private fun buildDisplaySections(sortedSongs: List<Song>, sort: SortOption): List<SectionData> {
+        fun albumData(albumSongs: List<Song>): AlbumData {
+            val ordered = albumSongs.sortedWith(
+                compareBy<Song> { it.discNumber?.takeIf { disc -> disc > 0 } ?: 1 }
+                    .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+                    .thenBy { NaturalSort.key(it.title) }
+                    .thenBy { it.id }
+            )
+            return AlbumData(
+                name = ordered.firstOrNull()?.album.orEmpty(),
+                artUri = ordered.firstOrNull()?.albumArtUriString,
+                songs = ordered
+            )
+        }
+        fun albumsOf(songs: List<Song>): List<AlbumData> =
+            songs.groupBy { it.albumId to it.album }
+                .values
+                .map(::albumData)
+                .sortedWith(
+                    compareBy<AlbumData> { if (NaturalSort.isUnknown(it.name)) 1 else 0 }
+                        .thenBy { NaturalSort.key(it.name) }
+                )
+
         return when (sort) {
-            SortOption.ARTIST -> {
-                val sorted = songs.sortedBy { it.artist }
-                val grouped = sorted.groupBy { it.artist }
-                grouped.map { (artist, artistSongs) ->
-                    val albums = artistSongs.groupBy { it.album }.map { (albumName, albumSongs) ->
-                        val sortedAlbumSongs = albumSongs.sortedWith(
-                            compareBy<Song> { it.discNumber ?: 1 }
-                                .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
-                                .thenBy { it.title.lowercase() }
-                        )
-                        AlbumData(albumName, sortedAlbumSongs.firstOrNull()?.albumArtUriString, sortedAlbumSongs)
-                    }
-                    SectionData.ArtistSection("artist_$artist", artist, albums)
+            SortOption.GenreSongArtist, SortOption.GenreSongArtistDesc -> {
+                // sortedSongs already carries group order (unknown last, direction applied);
+                // groupBy preserves that first-appearance order.
+                sortedSongs.groupBy { it.artist }.map { (artist, artistSongs) ->
+                    SectionData.ArtistSection("artist_$artist", artist, albumsOf(artistSongs))
                 }
             }
-            SortOption.ALBUM -> {
-                val sorted = songs.sortedBy { it.album }
-                val grouped = sorted.groupBy { it.album }
-                grouped.map { (album, albumSongs) ->
-                    val sortedAlbumSongs = albumSongs.sortedWith(
-                        compareBy<Song> { it.discNumber ?: 1 }
-                            .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
-                            .thenBy { it.title.lowercase() }
-                    )
+            SortOption.GenreSongAlbumArtist, SortOption.GenreSongAlbumArtistDesc -> {
+                sortedSongs.groupBy { song ->
+                    song.albumArtist?.takeIf { it.isNotBlank() && !NaturalSort.isUnknown(it) }
+                        ?: song.artist
+                }.map { (artist, artistSongs) ->
+                    SectionData.ArtistSection("album_artist_$artist", artist, albumsOf(artistSongs))
+                }
+            }
+            SortOption.GenreSongAlbum, SortOption.GenreSongAlbumDesc -> {
+                sortedSongs.groupBy { it.albumId to it.album }.values.map { albumSongs ->
+                    val album = albumData(albumSongs)
                     SectionData.AlbumSection(
-                        "album_$album",
-                        AlbumData(album, sortedAlbumSongs.firstOrNull()?.albumArtUriString, sortedAlbumSongs)
+                        "album_${albumSongs.firstOrNull()?.albumId}_${album.name}",
+                        album
                     )
                 }
             }
-            SortOption.TITLE -> {
-                listOf(SectionData.FlatList(songs.sortedBy { it.title }))
-            }
+            else -> listOf(SectionData.FlatList(sortedSongs))
         }
     }
+
 }
 

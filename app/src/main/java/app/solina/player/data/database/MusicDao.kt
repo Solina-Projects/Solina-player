@@ -9,24 +9,10 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.sqlite.db.SimpleSQLiteQuery
 import app.solina.player.utils.AudioMeta
+import app.solina.player.utils.NaturalSort
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
-
-private val SONG_SEARCH_QUERY_TOKEN_REGEX = Regex("""[\p{L}\p{N}]+""")
-private const val EMPTY_SONG_SEARCH_MATCH_QUERY = "solinaemptyquery*"
-
-private fun buildSongSearchMatchQuery(query: String): String {
-    val tokens = SONG_SEARCH_QUERY_TOKEN_REGEX
-        .findAll(query)
-        .map { it.value.trim() }
-        .filter { it.isNotEmpty() }
-        .take(6)
-        .toList()
-
-    if (tokens.isEmpty()) return EMPTY_SONG_SEARCH_MATCH_QUERY
-
-    return tokens.joinToString(separator = " AND ") { "${it}*" }
-}
+import kotlinx.coroutines.flow.flowOf
 
 private const val SONG_DETAIL_PROJECTION = """
     songs.id AS id,
@@ -62,7 +48,16 @@ private const val SONG_DETAIL_PROJECTION = """
     songs.genre_user_edited AS genre_user_edited,
     songs.mb_recording_id AS mb_recording_id,
     songs.mb_release_id AS mb_release_id,
-    songs.mb_artist_id AS mb_artist_id
+    songs.mb_artist_id AS mb_artist_id,
+    songs.size_bytes AS size_bytes,
+    songs.title_sort_key AS title_sort_key,
+    songs.artist_sort_key AS artist_sort_key,
+    songs.album_sort_key AS album_sort_key,
+    songs.album_artist_sort_key AS album_artist_sort_key,
+    songs.folder_sort_key AS folder_sort_key,
+    songs.file_name_sort_key AS file_name_sort_key,
+    songs.title_search_text AS title_search_text,
+    songs.artist_search_text AS artist_search_text
 """
 
 private const val SONG_LIST_PROJECTION = """
@@ -72,7 +67,9 @@ private const val SONG_LIST_PROJECTION = """
     year, date_added, mime_type, bitrate, sample_rate, artists_json, source_type,
     media_store_date_added, media_store_date_modified, title_user_edited,
     artist_user_edited, album_user_edited, genre_user_edited,
-    mb_recording_id, mb_release_id, mb_artist_id
+    mb_recording_id, mb_release_id, mb_artist_id, size_bytes,
+    title_sort_key, artist_sort_key, album_sort_key, album_artist_sort_key,
+    folder_sort_key, file_name_sort_key, title_search_text, artist_search_text
 """
 
 data class DeviceCapabilitySongRow(
@@ -363,7 +360,7 @@ interface MusicDao {
     @Query("SELECT " + SONG_LIST_PROJECTION + """
         FROM songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
-        ORDER BY title ASC
+        ORDER BY title_sort_key ASC, artist_sort_key ASC, id ASC
     """)
     fun getSongs(
         allowedParentDirs: List<String>,
@@ -438,60 +435,97 @@ interface MusicDao {
             CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END ASC,
             CASE WHEN track_number > 0 THEN 0 ELSE 1 END ASC,
             CASE WHEN track_number > 0 THEN track_number END ASC,
-            title COLLATE NOCASE ASC,
+            title_sort_key ASC,
             id ASC
     """)
     fun getSongsByAlbumId(albumId: Long): Flow<List<SongEntity>>
 
-    @Query("SELECT * FROM songs WHERE artist_id = :artistId ORDER BY title ASC")
-    fun getSongsByArtistId(artistId: Long): Flow<List<SongEntity>>
-
-    @Query("""
-        SELECT songs.* FROM songs
-        INNER JOIN songs_fts ON songs_fts.rowid = songs.id
-        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND songs_fts MATCH :matchQuery
-        ORDER BY songs.title ASC
-    """)
-    fun searchSongsMatch(
-        matchQuery: String,
-        allowedParentDirs: List<String>,
-        applyDirectoryFilter: Boolean
-    ): Flow<List<SongEntity>>
-
     @Query("""
         SELECT * FROM songs
-        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
-        AND (title LIKE '%' || :query || '%' OR artist_name LIKE '%' || :query || '%')
-        ORDER BY title ASC
+        WHERE artist_id = :artistId
+        ORDER BY
+            CASE WHEN album_sort_key = char(65535) THEN 1 ELSE 0 END ASC,
+            album_sort_key ASC,
+            album_id ASC,
+            CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END ASC,
+            CASE WHEN track_number > 0 THEN 0 ELSE 1 END ASC,
+            CASE WHEN track_number > 0 THEN track_number END ASC,
+            title_sort_key ASC,
+            id ASC
     """)
-    fun searchSongsLike(
-        query: String,
+    fun getSongsByArtistId(artistId: Long): Flow<List<SongEntity>>
+
+    /**
+     * Relevance-ranked song search over normalized title/artist text: exact title, title
+     * prefix, exact/prefix artist, then word-start and substring matches, with natural title
+     * order inside each rank. Normalization folds case, accents, Persian/Arabic variants, and
+     * digits, so the ranking and matching agree with library sorting.
+     */
+    @Query("""
+        SELECT songs.* FROM songs
+        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
+        AND (songs.title_search_text LIKE '%' || :token1 || '%' OR songs.artist_search_text LIKE '%' || :token1 || '%')
+        AND (songs.title_search_text LIKE '%' || :token2 || '%' OR songs.artist_search_text LIKE '%' || :token2 || '%')
+        AND (songs.title_search_text LIKE '%' || :token3 || '%' OR songs.artist_search_text LIKE '%' || :token3 || '%')
+        AND (songs.title_search_text LIKE '%' || :token4 || '%' OR songs.artist_search_text LIKE '%' || :token4 || '%')
+        AND (songs.title_search_text LIKE '%' || :token5 || '%' OR songs.artist_search_text LIKE '%' || :token5 || '%')
+        AND (songs.title_search_text LIKE '%' || :token6 || '%' OR songs.artist_search_text LIKE '%' || :token6 || '%')
+        ORDER BY
+            CASE
+                WHEN songs.title_search_text = :phrase THEN 0
+                WHEN songs.title_search_text LIKE :phrase || '%' THEN 1
+                WHEN songs.artist_search_text = :phrase THEN 2
+                WHEN songs.artist_search_text LIKE :phrase || '%' THEN 3
+                WHEN songs.title_search_text LIKE '% ' || :phrase || '%' THEN 4
+                WHEN songs.title_search_text LIKE '%' || :phrase || '%' THEN 5
+                WHEN songs.artist_search_text LIKE '% ' || :phrase || '%' THEN 6
+                WHEN songs.artist_search_text LIKE '%' || :phrase || '%' THEN 7
+                ELSE 8
+            END ASC,
+            LENGTH(songs.title_search_text) ASC,
+            songs.title_sort_key ASC,
+            songs.artist_sort_key ASC,
+            songs.id ASC
+        LIMIT :limit
+    """)
+    fun searchSongsRanked(
+        phrase: String,
+        token1: String,
+        token2: String,
+        token3: String,
+        token4: String,
+        token5: String,
+        token6: String,
         allowedParentDirs: List<String>,
-        applyDirectoryFilter: Boolean
+        applyDirectoryFilter: Boolean,
+        limit: Int
     ): Flow<List<SongEntity>>
+
+    private fun searchTokens(query: String): Pair<String, List<String>> {
+        val phrase = NaturalSort.searchText(query)
+        val tokens = phrase.split(' ').filter { it.isNotBlank() }.take(6)
+        return phrase to (tokens + List(6 - tokens.size) { "" })
+    }
 
     fun searchSongs(
         query: String,
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean
     ): Flow<List<SongEntity>> {
-        val ftsFlow = searchSongsMatch(
-            matchQuery = buildSongSearchMatchQuery(query),
+        val (phrase, tokens) = searchTokens(query)
+        if (phrase.isBlank()) return flowOf(emptyList())
+        return searchSongsRanked(
+            phrase = phrase,
+            token1 = tokens[0],
+            token2 = tokens[1],
+            token3 = tokens[2],
+            token4 = tokens[3],
+            token5 = tokens[4],
+            token6 = tokens[5],
             allowedParentDirs = allowedParentDirs,
-            applyDirectoryFilter = applyDirectoryFilter
+            applyDirectoryFilter = applyDirectoryFilter,
+            limit = Int.MAX_VALUE
         )
-        val likeFlow = searchSongsLike(
-            query = query.trim(),
-            allowedParentDirs = allowedParentDirs,
-            applyDirectoryFilter = applyDirectoryFilter
-        )
-        return ftsFlow.combine(likeFlow) { ftsResults, likeResults ->
-            val seen = LinkedHashMap<Long, SongEntity>(ftsResults.size + likeResults.size)
-            ftsResults.forEach { seen.putIfAbsent(it.id, it) }
-            likeResults.forEach { seen.putIfAbsent(it.id, it) }
-            seen.values.toList()
-        }
     }
 
     @Query("SELECT COUNT(*) FROM songs")
@@ -570,7 +604,7 @@ interface MusicDao {
         SELECT """ + SONG_LIST_PROJECTION + """
         FROM songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
-        ORDER BY title COLLATE NOCASE ASC, artist_name COLLATE NOCASE ASC, id ASC
+        ORDER BY title_sort_key ASC, artist_sort_key ASC, id ASC
         LIMIT 1
     """)
     suspend fun getFirstPlayableSong(
@@ -598,7 +632,7 @@ interface MusicDao {
             AND (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
             GROUP BY album_art_uri_string
         )
-        ORDER BY title COLLATE NOCASE ASC, artist_name COLLATE NOCASE ASC, id ASC
+        ORDER BY title_sort_key ASC, artist_sort_key ASC, id ASC
     """)
     fun getDistinctAlbumArtSongs(
         allowedParentDirs: List<String>,
@@ -632,7 +666,7 @@ interface MusicDao {
                 AND source_type != 0
             )
         )
-        ORDER BY parent_directory_path ASC, title ASC
+        ORDER BY folder_sort_key ASC, file_name_sort_key ASC, title_sort_key ASC, id ASC
     """)
     fun getFolderSongs(
         allowedParentDirs: List<String> = emptyList(),
@@ -641,8 +675,10 @@ interface MusicDao {
     ): Flow<List<FolderSongRow>>
 
     @Query("""
-        SELECT id FROM songs
-        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+        SELECT songs.id FROM songs
+        LEFT JOIN song_engagements
+            ON CAST(songs.id AS TEXT) = song_engagements.song_id
+        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
             :filterMode = 0
             OR (
@@ -655,26 +691,55 @@ interface MusicDao {
             )
         )
         ORDER BY
-            CASE WHEN :sortOrder = 'song_default_order' THEN track_number END ASC,
-            CASE WHEN :sortOrder = 'song_title_az' THEN title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_title_za' THEN title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_artist' THEN artist_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_artist_desc' THEN artist_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_album' THEN album_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_album_desc' THEN album_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc')
-                THEN CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END END ASC,
-            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc')
-                THEN CASE WHEN track_number > 0 THEN 0 ELSE 1 END END ASC,
-            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc') AND track_number > 0
-                THEN track_number END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc') THEN CASE WHEN artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc') THEN CASE WHEN album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_album_artist', 'song_album_artist_desc') THEN CASE WHEN album_artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_year', 'song_year_asc') THEN CASE WHEN year <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_folder', 'song_folder_desc') THEN CASE WHEN folder_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_file_name', 'song_file_name_desc') THEN CASE WHEN file_name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_file_size', 'song_file_size_asc') THEN CASE WHEN size_bytes <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_recently_played', 'song_recently_played_asc') THEN CASE WHEN COALESCE(song_engagements.last_played_timestamp, 0) <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'song_default_order' THEN title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_title_az' THEN title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_title_za' THEN title_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_artist' THEN artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_artist_desc' THEN artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_album' THEN album_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_album_desc' THEN album_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_album_artist' THEN album_artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_album_artist_desc' THEN album_artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_most_played' THEN COALESCE(song_engagements.play_count, 0) END DESC,
+            CASE WHEN :sortOrder = 'song_most_played_asc' THEN COALESCE(song_engagements.play_count, 0) END ASC,
+            CASE WHEN :sortOrder = 'song_most_played' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END DESC,
+            CASE WHEN :sortOrder = 'song_most_played_asc' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END ASC,
+            CASE WHEN :sortOrder = 'song_recently_played' THEN COALESCE(song_engagements.last_played_timestamp, 0) END DESC,
+            CASE WHEN :sortOrder = 'song_recently_played_asc' THEN COALESCE(song_engagements.last_played_timestamp, 0) END ASC,
             CASE WHEN :sortOrder = 'song_date_added' THEN date_added END DESC,
             CASE WHEN :sortOrder = 'song_date_added_asc' THEN date_added END ASC,
             CASE WHEN :sortOrder = 'song_date_modified' THEN CASE WHEN media_store_date_modified > 0 THEN media_store_date_modified ELSE date_added / 1000 END END DESC,
             CASE WHEN :sortOrder = 'song_date_modified_asc' THEN CASE WHEN media_store_date_modified > 0 THEN media_store_date_modified ELSE date_added / 1000 END END ASC,
             CASE WHEN :sortOrder = 'song_duration' THEN duration END DESC,
             CASE WHEN :sortOrder = 'song_duration_asc' THEN duration END ASC,
-            title COLLATE NOCASE ASC,
+            CASE WHEN :sortOrder = 'song_year' THEN year END DESC,
+            CASE WHEN :sortOrder = 'song_year_asc' THEN year END ASC,
+            CASE WHEN :sortOrder = 'song_folder' THEN folder_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_folder_desc' THEN folder_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_file_name' THEN file_name_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_file_name_desc' THEN file_name_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_favorites_first' THEN is_favorite END DESC,
+            CASE WHEN :sortOrder = 'song_favorites_last' THEN is_favorite END ASC,
+            CASE WHEN :sortOrder = 'song_file_size' THEN size_bytes END DESC,
+            CASE WHEN :sortOrder = 'song_file_size_asc' THEN size_bytes END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album_artist', 'song_album_artist_desc') THEN CASE WHEN album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album_artist', 'song_album_artist_desc') THEN album_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') THEN album_id END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') THEN CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') THEN CASE WHEN track_number > 0 THEN 0 ELSE 1 END END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') AND track_number > 0 THEN track_number END ASC,
+            CASE WHEN :sortOrder IN ('song_folder', 'song_folder_desc') THEN file_name_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('song_file_name', 'song_file_name_desc') THEN folder_sort_key END ASC,
+            title_sort_key ASC,
+            artist_sort_key ASC,
             id ASC
     """)
     suspend fun getSongIdsSorted(
@@ -687,6 +752,8 @@ interface MusicDao {
     @Query("""
         SELECT songs.id FROM songs
         INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
+        LEFT JOIN song_engagements
+            ON CAST(songs.id AS TEXT) = song_engagements.song_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
             :filterMode = 0
@@ -700,21 +767,54 @@ interface MusicDao {
             )
         )
         ORDER BY
-            CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_artist_desc' THEN songs.artist_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_album' THEN songs.album_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_album_desc' THEN songs.album_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc')
-                THEN CASE WHEN COALESCE(songs.disc_number, 0) <= 0 THEN 1 ELSE songs.disc_number END END ASC,
-            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc')
-                THEN CASE WHEN songs.track_number > 0 THEN 0 ELSE 1 END END ASC,
-            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc') AND songs.track_number > 0
-                THEN songs.track_number END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc') THEN CASE WHEN songs.artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc') THEN CASE WHEN songs.album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN songs.album_artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_year', 'liked_year_asc') THEN CASE WHEN songs.year <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_folder', 'liked_folder_desc') THEN CASE WHEN songs.folder_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_file_name', 'liked_file_name_desc') THEN CASE WHEN songs.file_name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_file_size', 'liked_file_size_asc') THEN CASE WHEN songs.size_bytes <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_recently_played', 'liked_recently_played_asc') THEN CASE WHEN COALESCE(song_engagements.last_played_timestamp, 0) <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_artist_desc' THEN songs.artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_album' THEN songs.album_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_album_desc' THEN songs.album_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_album_artist' THEN songs.album_artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_album_artist_desc' THEN songs.album_artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_most_played' THEN COALESCE(song_engagements.play_count, 0) END DESC,
+            CASE WHEN :sortOrder = 'liked_most_played_asc' THEN COALESCE(song_engagements.play_count, 0) END ASC,
+            CASE WHEN :sortOrder = 'liked_most_played' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END DESC,
+            CASE WHEN :sortOrder = 'liked_most_played_asc' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END ASC,
+            CASE WHEN :sortOrder = 'liked_recently_played' THEN COALESCE(song_engagements.last_played_timestamp, 0) END DESC,
+            CASE WHEN :sortOrder = 'liked_recently_played_asc' THEN COALESCE(song_engagements.last_played_timestamp, 0) END ASC,
             CASE WHEN :sortOrder = 'liked_date_liked' THEN favorites.timestamp END DESC,
             CASE WHEN :sortOrder = 'liked_date_liked_asc' THEN favorites.timestamp END ASC,
-            songs.title COLLATE NOCASE ASC,
+            CASE WHEN :sortOrder = 'liked_date_added' THEN songs.date_added END DESC,
+            CASE WHEN :sortOrder = 'liked_date_added_asc' THEN songs.date_added END ASC,
+            CASE WHEN :sortOrder = 'liked_date_modified' THEN CASE WHEN songs.media_store_date_modified > 0 THEN songs.media_store_date_modified ELSE songs.date_added / 1000 END END DESC,
+            CASE WHEN :sortOrder = 'liked_date_modified_asc' THEN CASE WHEN songs.media_store_date_modified > 0 THEN songs.media_store_date_modified ELSE songs.date_added / 1000 END END ASC,
+            CASE WHEN :sortOrder = 'liked_duration' THEN songs.duration END DESC,
+            CASE WHEN :sortOrder = 'liked_duration_asc' THEN songs.duration END ASC,
+            CASE WHEN :sortOrder = 'liked_year' THEN songs.year END DESC,
+            CASE WHEN :sortOrder = 'liked_year_asc' THEN songs.year END ASC,
+            CASE WHEN :sortOrder = 'liked_folder' THEN songs.folder_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_folder_desc' THEN songs.folder_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_file_name' THEN songs.file_name_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_file_name_desc' THEN songs.file_name_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_file_size' THEN songs.size_bytes END DESC,
+            CASE WHEN :sortOrder = 'liked_file_size_asc' THEN songs.size_bytes END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN songs.album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN songs.album_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN songs.album_id END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN COALESCE(songs.disc_number, 0) <= 0 THEN 1 ELSE songs.disc_number END END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN songs.track_number > 0 THEN 0 ELSE 1 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') AND songs.track_number > 0 THEN songs.track_number END ASC,
+            CASE WHEN :sortOrder IN ('liked_folder', 'liked_folder_desc') THEN songs.file_name_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('liked_file_name', 'liked_file_name_desc') THEN songs.folder_sort_key END ASC,
+            songs.title_sort_key ASC,
+            songs.artist_sort_key ASC,
             songs.id ASC
     """)
     suspend fun getFavoriteSongIdsSorted(
@@ -729,42 +829,71 @@ interface MusicDao {
      * Room auto-generates the PagingSource implementation.
      */
     @Query("""
-        SELECT * FROM songs
-        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+        SELECT songs.* FROM songs
+        LEFT JOIN song_engagements
+            ON CAST(songs.id AS TEXT) = song_engagements.song_id
+        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND source_type = 0
+                AND songs.source_type = 0
             )
             OR (
                 :filterMode = 2
-                AND source_type != 0
+                AND songs.source_type != 0
             )
         )
         ORDER BY
-            CASE WHEN :sortOrder = 'song_default_order' THEN track_number END ASC,
-            CASE WHEN :sortOrder = 'song_title_az' THEN title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_title_za' THEN title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_artist' THEN artist_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_artist_desc' THEN artist_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_album' THEN album_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_album_desc' THEN album_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc')
-                THEN CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END END ASC,
-            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc')
-                THEN CASE WHEN track_number > 0 THEN 0 ELSE 1 END END ASC,
-            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc') AND track_number > 0
-                THEN track_number END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc') THEN CASE WHEN artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc') THEN CASE WHEN album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_album_artist', 'song_album_artist_desc') THEN CASE WHEN album_artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_year', 'song_year_asc') THEN CASE WHEN year <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_folder', 'song_folder_desc') THEN CASE WHEN folder_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_file_name', 'song_file_name_desc') THEN CASE WHEN file_name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_file_size', 'song_file_size_asc') THEN CASE WHEN size_bytes <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_recently_played', 'song_recently_played_asc') THEN CASE WHEN COALESCE(song_engagements.last_played_timestamp, 0) <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'song_default_order' THEN title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_title_az' THEN title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_title_za' THEN title_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_artist' THEN artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_artist_desc' THEN artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_album' THEN album_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_album_desc' THEN album_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_album_artist' THEN album_artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_album_artist_desc' THEN album_artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_most_played' THEN COALESCE(song_engagements.play_count, 0) END DESC,
+            CASE WHEN :sortOrder = 'song_most_played_asc' THEN COALESCE(song_engagements.play_count, 0) END ASC,
+            CASE WHEN :sortOrder = 'song_most_played' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END DESC,
+            CASE WHEN :sortOrder = 'song_most_played_asc' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END ASC,
+            CASE WHEN :sortOrder = 'song_recently_played' THEN COALESCE(song_engagements.last_played_timestamp, 0) END DESC,
+            CASE WHEN :sortOrder = 'song_recently_played_asc' THEN COALESCE(song_engagements.last_played_timestamp, 0) END ASC,
             CASE WHEN :sortOrder = 'song_date_added' THEN date_added END DESC,
             CASE WHEN :sortOrder = 'song_date_added_asc' THEN date_added END ASC,
             CASE WHEN :sortOrder = 'song_date_modified' THEN CASE WHEN media_store_date_modified > 0 THEN media_store_date_modified ELSE date_added / 1000 END END DESC,
             CASE WHEN :sortOrder = 'song_date_modified_asc' THEN CASE WHEN media_store_date_modified > 0 THEN media_store_date_modified ELSE date_added / 1000 END END ASC,
             CASE WHEN :sortOrder = 'song_duration' THEN duration END DESC,
             CASE WHEN :sortOrder = 'song_duration_asc' THEN duration END ASC,
-
-            -- Secondary sort falls back to title for consistency (case-insensitive)
-            title COLLATE NOCASE ASC,
+            CASE WHEN :sortOrder = 'song_year' THEN year END DESC,
+            CASE WHEN :sortOrder = 'song_year_asc' THEN year END ASC,
+            CASE WHEN :sortOrder = 'song_folder' THEN folder_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_folder_desc' THEN folder_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_file_name' THEN file_name_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_file_name_desc' THEN file_name_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_favorites_first' THEN is_favorite END DESC,
+            CASE WHEN :sortOrder = 'song_favorites_last' THEN is_favorite END ASC,
+            CASE WHEN :sortOrder = 'song_file_size' THEN size_bytes END DESC,
+            CASE WHEN :sortOrder = 'song_file_size_asc' THEN size_bytes END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album_artist', 'song_album_artist_desc') THEN CASE WHEN album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album_artist', 'song_album_artist_desc') THEN album_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') THEN album_id END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') THEN CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') THEN CASE WHEN track_number > 0 THEN 0 ELSE 1 END END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') AND track_number > 0 THEN track_number END ASC,
+            CASE WHEN :sortOrder IN ('song_folder', 'song_folder_desc') THEN file_name_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('song_file_name', 'song_file_name_desc') THEN folder_sort_key END ASC,
+            title_sort_key ASC,
+            artist_sort_key ASC,
             id ASC
     """)
     fun getSongsPaginated(
@@ -777,39 +906,70 @@ interface MusicDao {
     @Query("""
         SELECT """ + SONG_LIST_PROJECTION + """
         FROM songs
-        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
+        LEFT JOIN song_engagements
+            ON CAST(songs.id AS TEXT) = song_engagements.song_id
+        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
             :filterMode = 0
             OR (
                 :filterMode = 1
-                AND source_type = 0
+                AND songs.source_type = 0
             )
             OR (
                 :filterMode = 2
-                AND source_type != 0
+                AND songs.source_type != 0
             )
         )
         ORDER BY
-            CASE WHEN :sortOrder = 'song_default_order' THEN track_number END ASC,
-            CASE WHEN :sortOrder = 'song_title_az' THEN title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_title_za' THEN title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_artist' THEN artist_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_artist_desc' THEN artist_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'song_album' THEN album_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'song_album_desc' THEN album_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc')
-                THEN CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END END ASC,
-            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc')
-                THEN CASE WHEN track_number > 0 THEN 0 ELSE 1 END END ASC,
-            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc') AND track_number > 0
-                THEN track_number END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc') THEN CASE WHEN artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_album', 'song_album_desc') THEN CASE WHEN album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_album_artist', 'song_album_artist_desc') THEN CASE WHEN album_artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_year', 'song_year_asc') THEN CASE WHEN year <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_folder', 'song_folder_desc') THEN CASE WHEN folder_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_file_name', 'song_file_name_desc') THEN CASE WHEN file_name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_file_size', 'song_file_size_asc') THEN CASE WHEN size_bytes <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_recently_played', 'song_recently_played_asc') THEN CASE WHEN COALESCE(song_engagements.last_played_timestamp, 0) <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'song_default_order' THEN title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_title_az' THEN title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_title_za' THEN title_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_artist' THEN artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_artist_desc' THEN artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_album' THEN album_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_album_desc' THEN album_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_album_artist' THEN album_artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_album_artist_desc' THEN album_artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_most_played' THEN COALESCE(song_engagements.play_count, 0) END DESC,
+            CASE WHEN :sortOrder = 'song_most_played_asc' THEN COALESCE(song_engagements.play_count, 0) END ASC,
+            CASE WHEN :sortOrder = 'song_most_played' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END DESC,
+            CASE WHEN :sortOrder = 'song_most_played_asc' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END ASC,
+            CASE WHEN :sortOrder = 'song_recently_played' THEN COALESCE(song_engagements.last_played_timestamp, 0) END DESC,
+            CASE WHEN :sortOrder = 'song_recently_played_asc' THEN COALESCE(song_engagements.last_played_timestamp, 0) END ASC,
             CASE WHEN :sortOrder = 'song_date_added' THEN date_added END DESC,
             CASE WHEN :sortOrder = 'song_date_added_asc' THEN date_added END ASC,
             CASE WHEN :sortOrder = 'song_date_modified' THEN CASE WHEN media_store_date_modified > 0 THEN media_store_date_modified ELSE date_added / 1000 END END DESC,
             CASE WHEN :sortOrder = 'song_date_modified_asc' THEN CASE WHEN media_store_date_modified > 0 THEN media_store_date_modified ELSE date_added / 1000 END END ASC,
             CASE WHEN :sortOrder = 'song_duration' THEN duration END DESC,
             CASE WHEN :sortOrder = 'song_duration_asc' THEN duration END ASC,
-            title COLLATE NOCASE ASC,
+            CASE WHEN :sortOrder = 'song_year' THEN year END DESC,
+            CASE WHEN :sortOrder = 'song_year_asc' THEN year END ASC,
+            CASE WHEN :sortOrder = 'song_folder' THEN folder_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_folder_desc' THEN folder_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_file_name' THEN file_name_sort_key END ASC,
+            CASE WHEN :sortOrder = 'song_file_name_desc' THEN file_name_sort_key END DESC,
+            CASE WHEN :sortOrder = 'song_favorites_first' THEN is_favorite END DESC,
+            CASE WHEN :sortOrder = 'song_favorites_last' THEN is_favorite END ASC,
+            CASE WHEN :sortOrder = 'song_file_size' THEN size_bytes END DESC,
+            CASE WHEN :sortOrder = 'song_file_size_asc' THEN size_bytes END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album_artist', 'song_album_artist_desc') THEN CASE WHEN album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album_artist', 'song_album_artist_desc') THEN album_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') THEN album_id END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') THEN CASE WHEN COALESCE(disc_number, 0) <= 0 THEN 1 ELSE disc_number END END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') THEN CASE WHEN track_number > 0 THEN 0 ELSE 1 END END ASC,
+            CASE WHEN :sortOrder IN ('song_artist', 'song_artist_desc', 'song_album', 'song_album_desc', 'song_album_artist', 'song_album_artist_desc') AND track_number > 0 THEN track_number END ASC,
+            CASE WHEN :sortOrder IN ('song_folder', 'song_folder_desc') THEN file_name_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('song_file_name', 'song_file_name_desc') THEN folder_sort_key END ASC,
+            title_sort_key ASC,
+            artist_sort_key ASC,
             id ASC
         LIMIT :limit OFFSET :offset
     """)
@@ -829,6 +989,8 @@ interface MusicDao {
     @Query("""
         SELECT songs.* FROM songs
         INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
+        LEFT JOIN song_engagements
+            ON CAST(songs.id AS TEXT) = song_engagements.song_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
             :filterMode = 0
@@ -842,21 +1004,54 @@ interface MusicDao {
             )
         )
         ORDER BY
-            CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_artist_desc' THEN songs.artist_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_album' THEN songs.album_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_album_desc' THEN songs.album_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc')
-                THEN CASE WHEN COALESCE(songs.disc_number, 0) <= 0 THEN 1 ELSE songs.disc_number END END ASC,
-            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc')
-                THEN CASE WHEN songs.track_number > 0 THEN 0 ELSE 1 END END ASC,
-            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc') AND songs.track_number > 0
-                THEN songs.track_number END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc') THEN CASE WHEN songs.artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc') THEN CASE WHEN songs.album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN songs.album_artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_year', 'liked_year_asc') THEN CASE WHEN songs.year <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_folder', 'liked_folder_desc') THEN CASE WHEN songs.folder_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_file_name', 'liked_file_name_desc') THEN CASE WHEN songs.file_name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_file_size', 'liked_file_size_asc') THEN CASE WHEN songs.size_bytes <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_recently_played', 'liked_recently_played_asc') THEN CASE WHEN COALESCE(song_engagements.last_played_timestamp, 0) <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_artist_desc' THEN songs.artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_album' THEN songs.album_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_album_desc' THEN songs.album_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_album_artist' THEN songs.album_artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_album_artist_desc' THEN songs.album_artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_most_played' THEN COALESCE(song_engagements.play_count, 0) END DESC,
+            CASE WHEN :sortOrder = 'liked_most_played_asc' THEN COALESCE(song_engagements.play_count, 0) END ASC,
+            CASE WHEN :sortOrder = 'liked_most_played' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END DESC,
+            CASE WHEN :sortOrder = 'liked_most_played_asc' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END ASC,
+            CASE WHEN :sortOrder = 'liked_recently_played' THEN COALESCE(song_engagements.last_played_timestamp, 0) END DESC,
+            CASE WHEN :sortOrder = 'liked_recently_played_asc' THEN COALESCE(song_engagements.last_played_timestamp, 0) END ASC,
             CASE WHEN :sortOrder = 'liked_date_liked' THEN favorites.timestamp END DESC,
             CASE WHEN :sortOrder = 'liked_date_liked_asc' THEN favorites.timestamp END ASC,
-            songs.title COLLATE NOCASE ASC,
+            CASE WHEN :sortOrder = 'liked_date_added' THEN songs.date_added END DESC,
+            CASE WHEN :sortOrder = 'liked_date_added_asc' THEN songs.date_added END ASC,
+            CASE WHEN :sortOrder = 'liked_date_modified' THEN CASE WHEN songs.media_store_date_modified > 0 THEN songs.media_store_date_modified ELSE songs.date_added / 1000 END END DESC,
+            CASE WHEN :sortOrder = 'liked_date_modified_asc' THEN CASE WHEN songs.media_store_date_modified > 0 THEN songs.media_store_date_modified ELSE songs.date_added / 1000 END END ASC,
+            CASE WHEN :sortOrder = 'liked_duration' THEN songs.duration END DESC,
+            CASE WHEN :sortOrder = 'liked_duration_asc' THEN songs.duration END ASC,
+            CASE WHEN :sortOrder = 'liked_year' THEN songs.year END DESC,
+            CASE WHEN :sortOrder = 'liked_year_asc' THEN songs.year END ASC,
+            CASE WHEN :sortOrder = 'liked_folder' THEN songs.folder_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_folder_desc' THEN songs.folder_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_file_name' THEN songs.file_name_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_file_name_desc' THEN songs.file_name_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_file_size' THEN songs.size_bytes END DESC,
+            CASE WHEN :sortOrder = 'liked_file_size_asc' THEN songs.size_bytes END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN songs.album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN songs.album_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN songs.album_id END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN COALESCE(songs.disc_number, 0) <= 0 THEN 1 ELSE songs.disc_number END END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN songs.track_number > 0 THEN 0 ELSE 1 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') AND songs.track_number > 0 THEN songs.track_number END ASC,
+            CASE WHEN :sortOrder IN ('liked_folder', 'liked_folder_desc') THEN songs.file_name_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('liked_file_name', 'liked_file_name_desc') THEN songs.folder_sort_key END ASC,
+            songs.title_sort_key ASC,
+            songs.artist_sort_key ASC,
             songs.id ASC
     """)
     fun getFavoriteSongsPaginated(
@@ -884,7 +1079,7 @@ interface MusicDao {
                 AND songs.source_type != 0
             )
         )
-        ORDER BY songs.title COLLATE NOCASE ASC
+        ORDER BY songs.title_sort_key ASC, songs.id ASC
     """)
     suspend fun getFavoriteSongsList(
         allowedParentDirs: List<String>,
@@ -896,6 +1091,8 @@ interface MusicDao {
         SELECT """ + SONG_LIST_PROJECTION + """
         FROM songs
         INNER JOIN favorites ON songs.id = favorites.songId AND favorites.isFavorite = 1
+        LEFT JOIN song_engagements
+            ON CAST(songs.id AS TEXT) = song_engagements.song_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
         AND (
             :filterMode = 0
@@ -909,21 +1106,54 @@ interface MusicDao {
             )
         )
         ORDER BY
-            CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_artist_desc' THEN songs.artist_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'liked_album' THEN songs.album_name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'liked_album_desc' THEN songs.album_name END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc')
-                THEN CASE WHEN COALESCE(songs.disc_number, 0) <= 0 THEN 1 ELSE songs.disc_number END END ASC,
-            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc')
-                THEN CASE WHEN songs.track_number > 0 THEN 0 ELSE 1 END END ASC,
-            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc') AND songs.track_number > 0
-                THEN songs.track_number END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc') THEN CASE WHEN songs.artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_album', 'liked_album_desc') THEN CASE WHEN songs.album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN songs.album_artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_year', 'liked_year_asc') THEN CASE WHEN songs.year <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_folder', 'liked_folder_desc') THEN CASE WHEN songs.folder_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_file_name', 'liked_file_name_desc') THEN CASE WHEN songs.file_name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_file_size', 'liked_file_size_asc') THEN CASE WHEN songs.size_bytes <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_recently_played', 'liked_recently_played_asc') THEN CASE WHEN COALESCE(song_engagements.last_played_timestamp, 0) <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'liked_title_az' THEN songs.title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_title_za' THEN songs.title_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_artist' THEN songs.artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_artist_desc' THEN songs.artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_album' THEN songs.album_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_album_desc' THEN songs.album_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_album_artist' THEN songs.album_artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_album_artist_desc' THEN songs.album_artist_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_most_played' THEN COALESCE(song_engagements.play_count, 0) END DESC,
+            CASE WHEN :sortOrder = 'liked_most_played_asc' THEN COALESCE(song_engagements.play_count, 0) END ASC,
+            CASE WHEN :sortOrder = 'liked_most_played' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END DESC,
+            CASE WHEN :sortOrder = 'liked_most_played_asc' THEN COALESCE(song_engagements.total_play_duration_ms, 0) END ASC,
+            CASE WHEN :sortOrder = 'liked_recently_played' THEN COALESCE(song_engagements.last_played_timestamp, 0) END DESC,
+            CASE WHEN :sortOrder = 'liked_recently_played_asc' THEN COALESCE(song_engagements.last_played_timestamp, 0) END ASC,
             CASE WHEN :sortOrder = 'liked_date_liked' THEN favorites.timestamp END DESC,
             CASE WHEN :sortOrder = 'liked_date_liked_asc' THEN favorites.timestamp END ASC,
-            songs.title COLLATE NOCASE ASC,
+            CASE WHEN :sortOrder = 'liked_date_added' THEN songs.date_added END DESC,
+            CASE WHEN :sortOrder = 'liked_date_added_asc' THEN songs.date_added END ASC,
+            CASE WHEN :sortOrder = 'liked_date_modified' THEN CASE WHEN songs.media_store_date_modified > 0 THEN songs.media_store_date_modified ELSE songs.date_added / 1000 END END DESC,
+            CASE WHEN :sortOrder = 'liked_date_modified_asc' THEN CASE WHEN songs.media_store_date_modified > 0 THEN songs.media_store_date_modified ELSE songs.date_added / 1000 END END ASC,
+            CASE WHEN :sortOrder = 'liked_duration' THEN songs.duration END DESC,
+            CASE WHEN :sortOrder = 'liked_duration_asc' THEN songs.duration END ASC,
+            CASE WHEN :sortOrder = 'liked_year' THEN songs.year END DESC,
+            CASE WHEN :sortOrder = 'liked_year_asc' THEN songs.year END ASC,
+            CASE WHEN :sortOrder = 'liked_folder' THEN songs.folder_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_folder_desc' THEN songs.folder_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_file_name' THEN songs.file_name_sort_key END ASC,
+            CASE WHEN :sortOrder = 'liked_file_name_desc' THEN songs.file_name_sort_key END DESC,
+            CASE WHEN :sortOrder = 'liked_file_size' THEN songs.size_bytes END DESC,
+            CASE WHEN :sortOrder = 'liked_file_size_asc' THEN songs.size_bytes END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN songs.album_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN songs.album_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN songs.album_id END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN COALESCE(songs.disc_number, 0) <= 0 THEN 1 ELSE songs.disc_number END END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') THEN CASE WHEN songs.track_number > 0 THEN 0 ELSE 1 END END ASC,
+            CASE WHEN :sortOrder IN ('liked_artist', 'liked_artist_desc', 'liked_album', 'liked_album_desc', 'liked_album_artist', 'liked_album_artist_desc') AND songs.track_number > 0 THEN songs.track_number END ASC,
+            CASE WHEN :sortOrder IN ('liked_folder', 'liked_folder_desc') THEN songs.file_name_sort_key END ASC,
+            CASE WHEN :sortOrder IN ('liked_file_name', 'liked_file_name_desc') THEN songs.folder_sort_key END ASC,
+            songs.title_sort_key ASC,
+            songs.artist_sort_key ASC,
             songs.id ASC
         LIMIT :limit OFFSET :offset
     """)
@@ -962,17 +1192,42 @@ interface MusicDao {
     ): Flow<Int>
 
     /**
-     * Returns a PagingSource for search results, enabling efficient pagination for large result sets.
+     * PagingSource variant of the relevance-ranked search, for large result sets.
      */
     @Query("""
         SELECT songs.* FROM songs
-        INNER JOIN songs_fts ON songs_fts.rowid = songs.id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND songs_fts MATCH :matchQuery
-        ORDER BY songs.title ASC
+        AND (songs.title_search_text LIKE '%' || :token1 || '%' OR songs.artist_search_text LIKE '%' || :token1 || '%')
+        AND (songs.title_search_text LIKE '%' || :token2 || '%' OR songs.artist_search_text LIKE '%' || :token2 || '%')
+        AND (songs.title_search_text LIKE '%' || :token3 || '%' OR songs.artist_search_text LIKE '%' || :token3 || '%')
+        AND (songs.title_search_text LIKE '%' || :token4 || '%' OR songs.artist_search_text LIKE '%' || :token4 || '%')
+        AND (songs.title_search_text LIKE '%' || :token5 || '%' OR songs.artist_search_text LIKE '%' || :token5 || '%')
+        AND (songs.title_search_text LIKE '%' || :token6 || '%' OR songs.artist_search_text LIKE '%' || :token6 || '%')
+        ORDER BY
+            CASE
+                WHEN songs.title_search_text = :phrase THEN 0
+                WHEN songs.title_search_text LIKE :phrase || '%' THEN 1
+                WHEN songs.artist_search_text = :phrase THEN 2
+                WHEN songs.artist_search_text LIKE :phrase || '%' THEN 3
+                WHEN songs.title_search_text LIKE '% ' || :phrase || '%' THEN 4
+                WHEN songs.title_search_text LIKE '%' || :phrase || '%' THEN 5
+                WHEN songs.artist_search_text LIKE '% ' || :phrase || '%' THEN 6
+                WHEN songs.artist_search_text LIKE '%' || :phrase || '%' THEN 7
+                ELSE 8
+            END ASC,
+            LENGTH(songs.title_search_text) ASC,
+            songs.title_sort_key ASC,
+            songs.artist_sort_key ASC,
+            songs.id ASC
     """)
-    fun searchSongsPaginatedMatch(
-        matchQuery: String,
+    fun searchSongsPaginatedRanked(
+        phrase: String,
+        token1: String,
+        token2: String,
+        token3: String,
+        token4: String,
+        token5: String,
+        token6: String,
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean
     ): PagingSource<Int, SongEntity>
@@ -981,71 +1236,46 @@ interface MusicDao {
         query: String,
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean
-    ): PagingSource<Int, SongEntity> = searchSongsPaginatedMatch(
-        matchQuery = buildSongSearchMatchQuery(query),
-        allowedParentDirs = allowedParentDirs,
-        applyDirectoryFilter = applyDirectoryFilter
-    )
+    ): PagingSource<Int, SongEntity> {
+        val (phrase, tokens) = searchTokens(query)
+        return searchSongsPaginatedRanked(
+            phrase = phrase,
+            token1 = tokens[0],
+            token2 = tokens[1],
+            token3 = tokens[2],
+            token4 = tokens[3],
+            token5 = tokens[4],
+            token6 = tokens[5],
+            allowedParentDirs = allowedParentDirs,
+            applyDirectoryFilter = applyDirectoryFilter
+        )
+    }
 
     /**
-     * Search songs with a result limit for non-paginated contexts (FTS).
+     * Relevance-ranked search with a result cap for non-paginated contexts. Ranking happens
+     * in SQL before the cap, so exact and prefix matches can never be pushed out by an
+     * alphabetical tail.
      */
-    @Query("""
-        SELECT songs.* FROM songs
-        INNER JOIN songs_fts ON songs_fts.rowid = songs.id
-        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND songs_fts MATCH :matchQuery
-        ORDER BY songs.title ASC
-        LIMIT :limit
-    """)
-    fun searchSongsLimitedMatch(
-        matchQuery: String,
-        allowedParentDirs: List<String>,
-        applyDirectoryFilter: Boolean,
-        limit: Int
-    ): Flow<List<SongEntity>>
-
-    /**
-     * LIKE-based fallback search for songs that FTS tokenization may miss.
-     */
-    @Query("""
-        SELECT * FROM songs
-        WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
-        AND (title LIKE '%' || :query || '%' OR artist_name LIKE '%' || :query || '%')
-        ORDER BY title ASC
-        LIMIT :limit
-    """)
-    fun searchSongsLimitedLike(
-        query: String,
-        allowedParentDirs: List<String>,
-        applyDirectoryFilter: Boolean,
-        limit: Int
-    ): Flow<List<SongEntity>>
-
     fun searchSongsLimited(
         query: String,
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean,
         limit: Int
     ): Flow<List<SongEntity>> {
-        val ftsFlow = searchSongsLimitedMatch(
-            matchQuery = buildSongSearchMatchQuery(query),
+        val (phrase, tokens) = searchTokens(query)
+        if (phrase.isBlank()) return flowOf(emptyList())
+        return searchSongsRanked(
+            phrase = phrase,
+            token1 = tokens[0],
+            token2 = tokens[1],
+            token3 = tokens[2],
+            token4 = tokens[3],
+            token5 = tokens[4],
+            token6 = tokens[5],
             allowedParentDirs = allowedParentDirs,
             applyDirectoryFilter = applyDirectoryFilter,
             limit = limit
         )
-        val likeFlow = searchSongsLimitedLike(
-            query = query.trim(),
-            allowedParentDirs = allowedParentDirs,
-            applyDirectoryFilter = applyDirectoryFilter,
-            limit = limit
-        )
-        return ftsFlow.combine(likeFlow) { ftsResults, likeResults ->
-            val seen = LinkedHashMap<Long, SongEntity>(ftsResults.size + likeResults.size)
-            ftsResults.forEach { seen.putIfAbsent(it.id, it) }
-            likeResults.forEach { seen.putIfAbsent(it.id, it) }
-            seen.values.toList().take(limit)
-        }
     }
 
     @Query("""
@@ -1058,7 +1288,12 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.title_sort_key AS title_sort_key,
+            albums.artist_sort_key AS artist_sort_key,
+            albums.album_artist_sort_key AS album_artist_sort_key,
+            albums.title_search_text AS title_search_text,
+            albums.artist_search_text AS artist_search_text
         FROM songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1081,9 +1316,12 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
+            albums.year,
+            albums.title_sort_key,
+            albums.artist_sort_key,
+            albums.album_artist_sort_key
         HAVING COUNT(songs.id) >= :minTracks
-        ORDER BY albums.title ASC
+        ORDER BY albums.title_sort_key ASC, albums.artist_sort_key ASC, albums.id ASC
     """)
     fun getAlbums(
         allowedParentDirs: List<String>,
@@ -1102,7 +1340,12 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.title_sort_key AS title_sort_key,
+            albums.artist_sort_key AS artist_sort_key,
+            albums.album_artist_sort_key AS album_artist_sort_key,
+            albums.title_search_text AS title_search_text,
+            albums.artist_search_text AS artist_search_text
         FROM songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1125,20 +1368,29 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
+            albums.year,
+            albums.title_sort_key,
+            albums.artist_sort_key,
+            albums.album_artist_sort_key
         HAVING COUNT(songs.id) >= :minTracks
         ORDER BY
-            CASE WHEN :sortOrder = 'album_title_az' THEN albums.title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'album_title_za' THEN albums.title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'album_artist' THEN COALESCE(NULLIF(TRIM(albums.album_artist), ''), albums.artist_name) END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'album_artist_desc' THEN COALESCE(NULLIF(TRIM(albums.album_artist), ''), albums.artist_name) END COLLATE NOCASE DESC,
+            CASE WHEN :sortOrder IN ('album_title_az', 'album_title_za') THEN CASE WHEN albums.title_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('album_artist', 'album_artist_desc') THEN CASE WHEN albums.album_artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('album_release_year', 'album_release_year_asc') THEN CASE WHEN albums.year <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'album_title_az' THEN albums.title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'album_title_za' THEN albums.title_sort_key END DESC,
+            CASE WHEN :sortOrder = 'album_artist' THEN albums.album_artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'album_artist_desc' THEN albums.album_artist_sort_key END DESC,
+            CASE WHEN :sortOrder IN ('album_artist', 'album_artist_desc') THEN CASE WHEN albums.title_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('album_artist', 'album_artist_desc') THEN albums.title_sort_key END ASC,
             CASE WHEN :sortOrder = 'album_release_year' THEN albums.year END DESC,
             CASE WHEN :sortOrder = 'album_release_year_asc' THEN albums.year END ASC,
             CASE WHEN :sortOrder = 'album_date_added' THEN albums.date_added END DESC,
-            CASE WHEN :sortOrder = 'album_size_asc' THEN song_count END ASC,
+            CASE WHEN :sortOrder = 'album_date_added_asc' THEN albums.date_added END ASC,
             CASE WHEN :sortOrder = 'album_size_desc' THEN song_count END DESC,
-            albums.title COLLATE NOCASE ASC,
-            albums.artist_name COLLATE NOCASE ASC,
+            CASE WHEN :sortOrder = 'album_size_asc' THEN song_count END ASC,
+            albums.title_sort_key ASC,
+            albums.artist_sort_key ASC,
             albums.id ASC
     """)
     fun getAlbumsPaginated(
@@ -1159,7 +1411,12 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.title_sort_key AS title_sort_key,
+            albums.artist_sort_key AS artist_sort_key,
+            albums.album_artist_sort_key AS album_artist_sort_key,
+            albums.title_search_text AS title_search_text,
+            albums.artist_search_text AS artist_search_text
         FROM songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1182,20 +1439,29 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
+            albums.year,
+            albums.title_sort_key,
+            albums.artist_sort_key,
+            albums.album_artist_sort_key
         HAVING COUNT(songs.id) >= :minTracks
         ORDER BY
-            CASE WHEN :sortOrder = 'album_title_az' THEN albums.title END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'album_title_za' THEN albums.title END COLLATE NOCASE DESC,
-            CASE WHEN :sortOrder = 'album_artist' THEN COALESCE(NULLIF(TRIM(albums.album_artist), ''), albums.artist_name) END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'album_artist_desc' THEN COALESCE(NULLIF(TRIM(albums.album_artist), ''), albums.artist_name) END COLLATE NOCASE DESC,
+            CASE WHEN :sortOrder IN ('album_title_az', 'album_title_za') THEN CASE WHEN albums.title_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('album_artist', 'album_artist_desc') THEN CASE WHEN albums.album_artist_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('album_release_year', 'album_release_year_asc') THEN CASE WHEN albums.year <= 0 THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'album_title_az' THEN albums.title_sort_key END ASC,
+            CASE WHEN :sortOrder = 'album_title_za' THEN albums.title_sort_key END DESC,
+            CASE WHEN :sortOrder = 'album_artist' THEN albums.album_artist_sort_key END ASC,
+            CASE WHEN :sortOrder = 'album_artist_desc' THEN albums.album_artist_sort_key END DESC,
+            CASE WHEN :sortOrder IN ('album_artist', 'album_artist_desc') THEN CASE WHEN albums.title_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder IN ('album_artist', 'album_artist_desc') THEN albums.title_sort_key END ASC,
             CASE WHEN :sortOrder = 'album_release_year' THEN albums.year END DESC,
             CASE WHEN :sortOrder = 'album_release_year_asc' THEN albums.year END ASC,
             CASE WHEN :sortOrder = 'album_date_added' THEN albums.date_added END DESC,
-            CASE WHEN :sortOrder = 'album_size_asc' THEN song_count END ASC,
+            CASE WHEN :sortOrder = 'album_date_added_asc' THEN albums.date_added END ASC,
             CASE WHEN :sortOrder = 'album_size_desc' THEN song_count END DESC,
-            albums.title COLLATE NOCASE ASC,
-            albums.artist_name COLLATE NOCASE ASC,
+            CASE WHEN :sortOrder = 'album_size_asc' THEN song_count END ASC,
+            albums.title_sort_key ASC,
+            albums.artist_sort_key ASC,
             albums.id ASC
         LIMIT :limit OFFSET :offset
     """)
@@ -1223,7 +1489,12 @@ interface MusicDao {
                 WHERE songs.album_id = albums.id
             ) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.title_sort_key AS title_sort_key,
+            albums.artist_sort_key AS artist_sort_key,
+            albums.album_artist_sort_key AS album_artist_sort_key,
+            albums.title_search_text AS title_search_text,
+            albums.artist_search_text AS artist_search_text
         FROM albums
         WHERE albums.id = :albumId
         LIMIT 1
@@ -1244,11 +1515,24 @@ interface MusicDao {
                 WHERE songs.album_id = albums.id
             ) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.title_sort_key AS title_sort_key,
+            albums.artist_sort_key AS artist_sort_key,
+            albums.album_artist_sort_key AS album_artist_sort_key,
+            albums.title_search_text AS title_search_text,
+            albums.artist_search_text AS artist_search_text
         FROM albums
-        WHERE albums.title LIKE '%' || :query || '%'
+        WHERE albums.title_search_text LIKE '%' || :query || '%'
         AND song_count >= :minTracks
-        ORDER BY albums.title ASC
+        ORDER BY
+            CASE
+                WHEN albums.title_search_text = :query THEN 0
+                WHEN albums.title_search_text LIKE :query || '%' THEN 1
+                WHEN albums.title_search_text LIKE '% ' || :query || '%' THEN 2
+                ELSE 3
+            END ASC,
+            albums.title_sort_key ASC,
+            albums.id ASC
     """)
     fun searchAlbums(query: String, minTracks: Int = 1): Flow<List<AlbumEntity>>
 
@@ -1265,7 +1549,12 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.title_sort_key AS title_sort_key,
+            albums.artist_sort_key AS artist_sort_key,
+            albums.album_artist_sort_key AS album_artist_sort_key,
+            albums.title_search_text AS title_search_text,
+            albums.artist_search_text AS artist_search_text
         FROM songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
@@ -1277,9 +1566,12 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
+            albums.year,
+            albums.title_sort_key,
+            albums.artist_sort_key,
+            albums.album_artist_sort_key
         HAVING COUNT(songs.id) >= :minTracks
-        ORDER BY albums.title ASC
+        ORDER BY albums.title_sort_key ASC, albums.artist_sort_key ASC, albums.id ASC
     """)
     suspend fun getAllAlbumsList(
         allowedParentDirs: List<String>,
@@ -1297,7 +1589,12 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.title_sort_key AS title_sort_key,
+            albums.artist_sort_key AS artist_sort_key,
+            albums.album_artist_sort_key AS album_artist_sort_key,
+            albums.title_search_text AS title_search_text,
+            albums.artist_search_text AS artist_search_text
         FROM albums
         LEFT JOIN songs ON albums.id = songs.album_id
         WHERE albums.artist_id = :artistId
@@ -1309,8 +1606,11 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
-        ORDER BY albums.title ASC
+            albums.year,
+            albums.title_sort_key,
+            albums.artist_sort_key,
+            albums.album_artist_sort_key
+        ORDER BY albums.title_sort_key ASC, albums.artist_sort_key ASC, albums.id ASC
     """)
     fun getAlbumsByArtistId(artistId: Long): Flow<List<AlbumEntity>>
 
@@ -1324,11 +1624,16 @@ interface MusicDao {
             albums.album_art_uri_string AS album_art_uri_string,
             COUNT(songs.id) AS song_count,
             albums.date_added AS date_added,
-            albums.year AS year
+            albums.year AS year,
+            albums.title_sort_key AS title_sort_key,
+            albums.artist_sort_key AS artist_sort_key,
+            albums.album_artist_sort_key AS album_artist_sort_key,
+            albums.title_search_text AS title_search_text,
+            albums.artist_search_text AS artist_search_text
         FROM songs
         INNER JOIN albums ON albums.id = songs.album_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND (albums.title LIKE '%' || :query || '%' OR albums.artist_name LIKE '%' || :query || '%')
+        AND (albums.title_search_text LIKE '%' || :query || '%' OR albums.artist_search_text LIKE '%' || :query || '%')
         GROUP BY
             albums.id,
             albums.title,
@@ -1337,9 +1642,23 @@ interface MusicDao {
             albums.album_artist,
             albums.album_art_uri_string,
             albums.date_added,
-            albums.year
+            albums.year,
+            albums.title_sort_key,
+            albums.artist_sort_key,
+            albums.album_artist_sort_key
         HAVING COUNT(songs.id) >= :minTracks
-        ORDER BY albums.title ASC
+        ORDER BY
+            CASE
+                WHEN albums.title_search_text = :query THEN 0
+                WHEN albums.title_search_text LIKE :query || '%' THEN 1
+                WHEN albums.artist_search_text = :query THEN 2
+                WHEN albums.artist_search_text LIKE :query || '%' THEN 3
+                WHEN albums.title_search_text LIKE '% ' || :query || '%' THEN 4
+                WHEN albums.title_search_text LIKE '%' || :query || '%' THEN 5
+                ELSE 6
+            END ASC,
+            albums.title_sort_key ASC,
+            albums.id ASC
     """)
     fun searchAlbums(
         query: String,
@@ -1352,7 +1671,7 @@ interface MusicDao {
         SELECT DISTINCT artists.* FROM artists
         INNER JOIN songs ON artists.id = songs.artist_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        ORDER BY artists.name ASC
+        ORDER BY artists.name_sort_key ASC, artists.id ASC
     """)
     fun getArtists(
         allowedParentDirs: List<String>,
@@ -1360,7 +1679,7 @@ interface MusicDao {
     ): Flow<List<ArtistEntity>>
 
     @Query("""
-        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
+        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri, artists.name_sort_key, artists.name_search_text,
                COUNT(DISTINCT songs.id) AS track_count
         FROM songs
         INNER JOIN song_artist_cross_ref ON song_artist_cross_ref.song_id = songs.id
@@ -1379,11 +1698,12 @@ interface MusicDao {
         )
         GROUP BY artists.id
         ORDER BY
-            CASE WHEN :sortOrder = 'artist_name_az' THEN artists.name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'artist_name_za' THEN artists.name END COLLATE NOCASE DESC,
+            CASE WHEN :sortOrder IN ('artist_name_az', 'artist_name_za') THEN CASE WHEN artists.name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'artist_name_az' THEN artists.name_sort_key END ASC,
+            CASE WHEN :sortOrder = 'artist_name_za' THEN artists.name_sort_key END DESC,
             CASE WHEN :sortOrder = 'artist_num_songs_desc' THEN track_count END DESC,
             CASE WHEN :sortOrder = 'artist_num_songs_asc' THEN track_count END ASC,
-            artists.name COLLATE NOCASE ASC,
+            artists.name_sort_key ASC,
             artists.id ASC
     """)
     fun getArtistsPaginated(
@@ -1401,7 +1721,7 @@ interface MusicDao {
      * track-artist query so toggling the preference only swaps which query backs the tab.
      */
     @Query("""
-        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
+        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri, artists.name_sort_key, artists.name_search_text,
                COUNT(DISTINCT songs.id) AS track_count
         FROM songs
         INNER JOIN artists ON artists.id = songs.album_artist_id
@@ -1419,11 +1739,12 @@ interface MusicDao {
         )
         GROUP BY artists.id
         ORDER BY
-            CASE WHEN :sortOrder = 'artist_name_az' THEN artists.name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'artist_name_za' THEN artists.name END COLLATE NOCASE DESC,
+            CASE WHEN :sortOrder IN ('artist_name_az', 'artist_name_za') THEN CASE WHEN artists.name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'artist_name_az' THEN artists.name_sort_key END ASC,
+            CASE WHEN :sortOrder = 'artist_name_za' THEN artists.name_sort_key END DESC,
             CASE WHEN :sortOrder = 'artist_num_songs_desc' THEN track_count END DESC,
             CASE WHEN :sortOrder = 'artist_num_songs_asc' THEN track_count END ASC,
-            artists.name COLLATE NOCASE ASC,
+            artists.name_sort_key ASC,
             artists.id ASC
     """)
     fun getArtistsPaginatedByAlbumArtist(
@@ -1434,7 +1755,7 @@ interface MusicDao {
     ): PagingSource<Int, ArtistEntity>
 
     @Query("""
-        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
+        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri, artists.name_sort_key, artists.name_search_text,
                COUNT(DISTINCT songs.id) AS track_count
         FROM songs
         INNER JOIN song_artist_cross_ref ON song_artist_cross_ref.song_id = songs.id
@@ -1453,11 +1774,12 @@ interface MusicDao {
         )
         GROUP BY artists.id
         ORDER BY
-            CASE WHEN :sortOrder = 'artist_name_az' THEN artists.name END COLLATE NOCASE ASC,
-            CASE WHEN :sortOrder = 'artist_name_za' THEN artists.name END COLLATE NOCASE DESC,
+            CASE WHEN :sortOrder IN ('artist_name_az', 'artist_name_za') THEN CASE WHEN artists.name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'artist_name_az' THEN artists.name_sort_key END ASC,
+            CASE WHEN :sortOrder = 'artist_name_za' THEN artists.name_sort_key END DESC,
             CASE WHEN :sortOrder = 'artist_num_songs_desc' THEN track_count END DESC,
             CASE WHEN :sortOrder = 'artist_num_songs_asc' THEN track_count END ASC,
-            artists.name COLLATE NOCASE ASC,
+            artists.name_sort_key ASC,
             artists.id ASC
         LIMIT :limit OFFSET :offset
     """)
@@ -1473,13 +1795,25 @@ interface MusicDao {
     /**
      * Unfiltered list of all artists (including those only reachable via cross-refs).
      */
-    @Query("SELECT * FROM artists ORDER BY name ASC")
+    @Query("SELECT * FROM artists ORDER BY name_sort_key ASC, id ASC")
     fun getAllArtistsRaw(): Flow<List<ArtistEntity>>
 
     @Query("SELECT * FROM artists WHERE id = :artistId")
     fun getArtistById(artistId: Long): Flow<ArtistEntity?>
 
-    @Query("SELECT * FROM artists WHERE name LIKE '%' || :query || '%' ORDER BY name ASC")
+    @Query("""
+        SELECT * FROM artists
+        WHERE name_search_text LIKE '%' || :query || '%'
+        ORDER BY
+            CASE
+                WHEN name_search_text = :query THEN 0
+                WHEN name_search_text LIKE :query || '%' THEN 1
+                WHEN name_search_text LIKE '% ' || :query || '%' THEN 2
+                ELSE 3
+            END ASC,
+            name_sort_key ASC,
+            id ASC
+    """)
     fun searchArtists(query: String): Flow<List<ArtistEntity>>
 
     @Query("SELECT COUNT(*) FROM artists")
@@ -1489,7 +1823,7 @@ interface MusicDao {
         SELECT DISTINCT artists.* FROM artists
         INNER JOIN songs ON artists.id = songs.artist_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        ORDER BY artists.name ASC
+        ORDER BY artists.name_sort_key ASC, artists.id ASC
     """)
     suspend fun getAllArtistsList(
         allowedParentDirs: List<String>,
@@ -1499,19 +1833,27 @@ interface MusicDao {
     /**
      * Unfiltered list of all artists (one-shot).
      */
-    @Query("SELECT * FROM artists ORDER BY name ASC")
+    @Query("SELECT * FROM artists ORDER BY name_sort_key ASC, id ASC")
     suspend fun getAllArtistsListRaw(): List<ArtistEntity>
 
     @Query("""
-        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
+        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri, artists.name_sort_key, artists.name_search_text,
                COUNT(DISTINCT songs.id) AS track_count
         FROM songs
         INNER JOIN song_artist_cross_ref ON song_artist_cross_ref.song_id = songs.id
         INNER JOIN artists ON artists.id = song_artist_cross_ref.artist_id
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND artists.name LIKE '%' || :query || '%'
+        AND artists.name_search_text LIKE '%' || :query || '%'
         GROUP BY artists.id
-        ORDER BY artists.name ASC
+        ORDER BY
+            CASE
+                WHEN artists.name_search_text = :query THEN 0
+                WHEN artists.name_search_text LIKE :query || '%' THEN 1
+                WHEN artists.name_search_text LIKE '% ' || :query || '%' THEN 2
+                ELSE 3
+            END ASC,
+            artists.name_sort_key ASC,
+            artists.id ASC
     """)
     fun searchArtists(
         query: String,
@@ -1574,7 +1916,7 @@ interface MusicDao {
         SELECT * FROM songs
         WHERE (:applyDirectoryFilter = 0 OR id < 0 OR parent_directory_path IN (:allowedParentDirs))
         AND (genre LIKE :pattern OR instr(genre, char(0)) > 0)
-        ORDER BY title ASC
+        ORDER BY title_sort_key ASC, artist_sort_key ASC, id ASC
     """)
     fun getSongsWithGenreLike(
         pattern: String,
@@ -1597,7 +1939,7 @@ interface MusicDao {
             OR genre LIKE '%unknown%'
             OR instr(genre, char(0)) > 0
         )
-        ORDER BY title ASC
+        ORDER BY title_sort_key ASC, artist_sort_key ASC, id ASC
     """)
     fun getUnknownGenreSongCandidates(
         noGenreCharacters: String,
@@ -1664,7 +2006,18 @@ interface MusicDao {
             title_user_edited = 1,
             artist_user_edited = 1,
             album_user_edited = 1,
-            genre_user_edited = 1
+            genre_user_edited = 1,
+            title_sort_key = :titleSortKey,
+            artist_sort_key = :artistSortKey,
+            album_sort_key = :albumSortKey,
+            album_artist_sort_key = CASE
+                WHEN TRIM(COALESCE(album_artist, '')) = ''
+                    OR LOWER(TRIM(album_artist)) IN ('<unknown>', 'unknown', 'unknown artist')
+                THEN :artistSortKey
+                ELSE album_artist_sort_key
+            END,
+            title_search_text = :titleSearchText,
+            artist_search_text = :artistSearchText
         WHERE id = :songId
     """)
     suspend fun updateSongMetadata(
@@ -1676,7 +2029,12 @@ interface MusicDao {
         album: String,
         genre: String?,
         trackNumber: Int,
-        discNumber: Int?
+        discNumber: Int?,
+        titleSortKey: String,
+        artistSortKey: String,
+        albumSortKey: String,
+        titleSearchText: String,
+        artistSearchText: String
     )
 
     @Transaction
@@ -1706,7 +2064,12 @@ interface MusicDao {
             album = album,
             genre = genre,
             trackNumber = trackNumber,
-            discNumber = discNumber
+            discNumber = discNumber,
+            titleSortKey = NaturalSort.key(title),
+            artistSortKey = NaturalSort.key(artist),
+            albumSortKey = NaturalSort.key(album),
+            titleSearchText = NaturalSort.searchText(title),
+            artistSearchText = NaturalSort.searchText(artist)
         )
 
         deleteCrossRefsForSong(songId)
@@ -1744,6 +2107,36 @@ interface MusicDao {
                 ELSE album_name
             END,
             year = CASE WHEN year <= 0 THEN :year ELSE year END,
+            title_sort_key = CASE
+                WHEN TRIM(title) = '' OR LOWER(title) = 'unknown title' THEN :titleSortKey
+                ELSE title_sort_key
+            END,
+            artist_sort_key = CASE
+                WHEN TRIM(artist_name) = '' OR LOWER(artist_name) = 'unknown artist'
+                THEN :artistSortKey
+                ELSE artist_sort_key
+            END,
+            album_sort_key = CASE
+                WHEN TRIM(album_name) = '' OR LOWER(album_name) = 'unknown album'
+                THEN :albumSortKey
+                ELSE album_sort_key
+            END,
+            album_artist_sort_key = CASE
+                WHEN (TRIM(COALESCE(album_artist, '')) = ''
+                    OR LOWER(TRIM(album_artist)) IN ('<unknown>', 'unknown', 'unknown artist'))
+                    AND (TRIM(artist_name) = '' OR LOWER(artist_name) = 'unknown artist')
+                THEN :artistSortKey
+                ELSE album_artist_sort_key
+            END,
+            title_search_text = CASE
+                WHEN TRIM(title) = '' OR LOWER(title) = 'unknown title' THEN :titleSearchText
+                ELSE title_search_text
+            END,
+            artist_search_text = CASE
+                WHEN TRIM(artist_name) = '' OR LOWER(artist_name) = 'unknown artist'
+                THEN :artistSearchText
+                ELSE artist_search_text
+            END,
             mb_recording_id = :recordingId,
             mb_release_id = :releaseId,
             mb_artist_id = :artistId
@@ -1758,7 +2151,12 @@ interface MusicDao {
         year: Int,
         recordingId: String,
         releaseId: String?,
-        artistId: String?
+        artistId: String?,
+        titleSortKey: String,
+        artistSortKey: String,
+        albumSortKey: String,
+        titleSearchText: String,
+        artistSearchText: String
     )
 
     @Query("UPDATE songs SET lyrics = :lyrics WHERE id = :songId")
@@ -1816,7 +2214,7 @@ interface MusicDao {
         SELECT artists.* FROM artists
         INNER JOIN song_artist_cross_ref ON artists.id = song_artist_cross_ref.artist_id
         WHERE song_artist_cross_ref.song_id = :songId
-        ORDER BY song_artist_cross_ref.is_primary DESC, artists.name ASC
+        ORDER BY song_artist_cross_ref.is_primary DESC, artists.name_sort_key ASC, artists.id ASC
     """)
     fun getArtistsForSong(songId: Long): Flow<List<ArtistEntity>>
 
@@ -1827,7 +2225,7 @@ interface MusicDao {
         SELECT artists.* FROM artists
         INNER JOIN song_artist_cross_ref ON artists.id = song_artist_cross_ref.artist_id
         WHERE song_artist_cross_ref.song_id = :songId
-        ORDER BY song_artist_cross_ref.is_primary DESC, artists.name ASC
+        ORDER BY song_artist_cross_ref.is_primary DESC, artists.name_sort_key ASC, artists.id ASC
     """)
     suspend fun getArtistsForSongList(songId: Long): List<ArtistEntity>
 
@@ -1838,7 +2236,15 @@ interface MusicDao {
         SELECT songs.* FROM songs
         INNER JOIN song_artist_cross_ref ON songs.id = song_artist_cross_ref.song_id
         WHERE song_artist_cross_ref.artist_id = :artistId
-        ORDER BY songs.title ASC
+        ORDER BY
+            CASE WHEN songs.album_sort_key = char(65535) THEN 1 ELSE 0 END ASC,
+            songs.album_sort_key ASC,
+            songs.album_id ASC,
+            CASE WHEN COALESCE(songs.disc_number, 0) <= 0 THEN 1 ELSE songs.disc_number END ASC,
+            CASE WHEN songs.track_number > 0 THEN 0 ELSE 1 END ASC,
+            CASE WHEN songs.track_number > 0 THEN songs.track_number END ASC,
+            songs.title_sort_key ASC,
+            songs.id ASC
     """)
     fun getSongsForArtist(artistId: Long): Flow<List<SongEntity>>
 
@@ -1851,7 +2257,7 @@ interface MusicDao {
     @Query("""
         SELECT * FROM songs
         WHERE album_artist_id = :artistId
-        ORDER BY title ASC
+        ORDER BY title_sort_key ASC, artist_sort_key ASC, id ASC
     """)
     fun getSongsForArtistByAlbumArtist(artistId: Long): Flow<List<SongEntity>>
 
@@ -1862,7 +2268,15 @@ interface MusicDao {
         SELECT songs.* FROM songs
         INNER JOIN song_artist_cross_ref ON songs.id = song_artist_cross_ref.song_id
         WHERE song_artist_cross_ref.artist_id = :artistId
-        ORDER BY songs.title ASC
+        ORDER BY
+            CASE WHEN songs.album_sort_key = char(65535) THEN 1 ELSE 0 END ASC,
+            songs.album_sort_key ASC,
+            songs.album_id ASC,
+            CASE WHEN COALESCE(songs.disc_number, 0) <= 0 THEN 1 ELSE songs.disc_number END ASC,
+            CASE WHEN songs.track_number > 0 THEN 0 ELSE 1 END ASC,
+            CASE WHEN songs.track_number > 0 THEN songs.track_number END ASC,
+            songs.title_sort_key ASC,
+            songs.id ASC
     """)
     suspend fun getSongsForArtistList(artistId: Long): List<SongEntity>
 
@@ -1893,12 +2307,12 @@ interface MusicDao {
      * Get all artists with their song counts computed from the junction table.
      */
     @Query("""
-        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
+        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri, artists.name_sort_key, artists.name_search_text,
                COUNT(DISTINCT song_artist_cross_ref.song_id) AS track_count
         FROM artists
         LEFT JOIN song_artist_cross_ref ON artists.id = song_artist_cross_ref.artist_id
         GROUP BY artists.id
-        ORDER BY artists.name ASC
+        ORDER BY artists.name_sort_key ASC, artists.id ASC
     """)
     fun getArtistsWithSongCounts(): Flow<List<ArtistEntity>>
 
@@ -1906,7 +2320,7 @@ interface MusicDao {
      * Get all artists with song counts, filtered by allowed directories.
      */
     @Query("""
-        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri,
+        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri, artists.name_sort_key, artists.name_search_text,
                COUNT(DISTINCT songs.id) AS track_count
         FROM songs
         INNER JOIN song_artist_cross_ref ON song_artist_cross_ref.song_id = songs.id
@@ -1924,7 +2338,7 @@ interface MusicDao {
             )
         )
         GROUP BY artists.id
-        ORDER BY artists.name ASC
+        ORDER BY artists.name_sort_key ASC, artists.id ASC
     """)
     fun getArtistsWithSongCountsFiltered(
         allowedParentDirs: List<String>,

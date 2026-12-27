@@ -136,6 +136,7 @@ constructor(
         val FOLDER_SONGS_SORT_OPTION = stringPreferencesKey("folder_songs_sort_option")
         val GENRES_SORT_OPTION = stringPreferencesKey("genres_sort_option")
         val LIKED_SONGS_SORT_OPTION = stringPreferencesKey("liked_songs_sort_option")
+        val GENRE_SONGS_SORT_OPTION = stringPreferencesKey("genre_songs_sort_option")
 
         val LAST_LIBRARY_TAB_INDEX =
                 intPreferencesKey("last_library_tab_index")
@@ -156,6 +157,8 @@ constructor(
         val LIBRARY_TABS_ORDER = stringPreferencesKey("library_tabs_order")
         val LIBRARY_TABS_FOLDERS_MIGRATED = booleanPreferencesKey("library_tabs_folders_migrated")
         val LIBRARY_TABS_GENRES_MIGRATED = booleanPreferencesKey("library_tabs_genres_migrated")
+        val LIBRARY_TABS_FOLDERS_SECOND_MIGRATED =
+                booleanPreferencesKey("library_tabs_folders_second_migrated")
         val IS_FOLDER_FILTER_ACTIVE = booleanPreferencesKey("is_folder_filter_active")
         val IS_FOLDERS_PLAYLIST_VIEW = booleanPreferencesKey("is_folders_playlist_view")
         val HIDE_LOCAL_MEDIA = booleanPreferencesKey("hide_local_media")
@@ -233,6 +236,7 @@ constructor(
         val LAST_APPLIED_DIRECTORY_RULES_VERSION =
             intPreferencesKey("last_applied_directory_rules_version")
         val METADATA_CHARSET_REPAIR_VERSION = intPreferencesKey("metadata_charset_repair_version")
+        val FILE_SIZE_BACKFILL_VERSION = intPreferencesKey("file_size_backfill_version")
 
         val LYRICS_SYNC_OFFSETS = stringPreferencesKey("lyrics_sync_offsets_json")
 
@@ -710,6 +714,19 @@ constructor(
 
     suspend fun setMetadataCharsetRepairVersion(version: Int) {
         dataStore.edit { it[PreferencesKeys.METADATA_CHARSET_REPAIR_VERSION] = version }
+    }
+
+    /**
+     * Version of the file-size backfill the stored library was synced with. Rows scanned
+     * before `size_bytes` existed carry 0 (unknown); bumping
+     * `SyncWorker.CURRENT_FILE_SIZE_BACKFILL_VERSION` makes the next sync re-read MediaStore
+     * once without a timestamp cutoff so every local row gains its real size.
+     */
+    suspend fun getFileSizeBackfillVersion(): Int =
+        dataStore.data.first()[PreferencesKeys.FILE_SIZE_BACKFILL_VERSION] ?: 0
+
+    suspend fun setFileSizeBackfillVersion(version: Int) {
+        dataStore.edit { it[PreferencesKeys.FILE_SIZE_BACKFILL_VERSION] = version }
     }
 
     suspend fun setLastSyncTimestamp(timestamp: Long) {
@@ -1944,6 +1961,16 @@ constructor(
                         .storageKey
             }.distinctUntilChanged()
 
+    val genreSongsSortOptionFlow: Flow<String> =
+            dataStore.data.map { preferences ->
+                SortOption.fromStorageKey(
+                                preferences[PreferencesKeys.GENRE_SONGS_SORT_OPTION],
+                                SortOption.GENRE_SONGS,
+                                SortOption.GenreSongArtist
+                        )
+                        .storageKey
+            }.distinctUntilChanged()
+
     suspend fun setSongsSortOption(optionKey: String) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.SONGS_SORT_OPTION] = optionKey
@@ -1990,6 +2017,12 @@ constructor(
     suspend fun setLikedSongsSortOption(optionKey: String) {
         dataStore.edit { preferences ->
             preferences[PreferencesKeys.LIKED_SONGS_SORT_OPTION] = optionKey
+        }
+    }
+
+    suspend fun setGenreSongsSortOption(optionKey: String) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.GENRE_SONGS_SORT_OPTION] = optionKey
         }
     }
 
@@ -2061,6 +2094,12 @@ constructor(
                     PreferencesKeys.GENRES_SORT_OPTION,
                     SortOption.GENRES,
                     SortOption.GenreNameAZ
+            )
+            migrateSortPreference(
+                    preferences,
+                    PreferencesKeys.GENRE_SONGS_SORT_OPTION,
+                    SortOption.GENRE_SONGS,
+                    SortOption.GenreSongArtist
             )
         }
     }
@@ -2440,6 +2479,45 @@ constructor(
             if (order.isNotEmpty() && "GENRES" !in order) {
                 order.add("GENRES")
                 preferences[PreferencesKeys.LIBRARY_TABS_ORDER] = json.encodeToString(order)
+            }
+        }
+    }
+
+    /**
+     * One-shot move of Folders to second place for users still on the old default order.
+     *
+     * A saved order that differs in any way is a user choice (reordered or tabs hidden) and is
+     * left exactly as it is. With no saved order the new enum default already applies. When the
+     * old default is replaced, the remembered last-tab index is remapped to the same tab.
+     */
+    suspend fun migrateFoldersTabSecond() {
+        dataStore.edit { preferences ->
+            if (preferences[PreferencesKeys.LIBRARY_TABS_FOLDERS_SECOND_MIGRATED] == true) {
+                return@edit
+            }
+            preferences[PreferencesKeys.LIBRARY_TABS_FOLDERS_SECOND_MIGRATED] = true
+
+            val orderJson = preferences[PreferencesKeys.LIBRARY_TABS_ORDER] ?: return@edit
+            val order = runCatching {
+                json.decodeFromString<List<String>>(orderJson)
+            }.getOrNull() ?: return@edit
+
+            val oldDefault = listOf(
+                "SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED", "GENRES"
+            )
+            if (order != oldDefault) return@edit
+
+            val newDefault = listOf(
+                "SONGS", "FOLDERS", "ALBUMS", "ARTIST", "PLAYLISTS", "LIKED", "GENRES"
+            )
+            preferences[PreferencesKeys.LIBRARY_TABS_ORDER] = json.encodeToString(newDefault)
+
+            val lastIndex = preferences[PreferencesKeys.LAST_LIBRARY_TAB_INDEX] ?: 0
+            val lastTab = oldDefault.getOrNull(
+                ((lastIndex % oldDefault.size) + oldDefault.size) % oldDefault.size
+            )
+            if (lastTab != null) {
+                preferences[PreferencesKeys.LAST_LIBRARY_TAB_INDEX] = newDefault.indexOf(lastTab)
             }
         }
     }

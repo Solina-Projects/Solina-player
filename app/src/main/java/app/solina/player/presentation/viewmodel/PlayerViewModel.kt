@@ -49,6 +49,7 @@ import app.solina.player.data.model.LyricsSourcePreference
 import app.solina.player.data.model.SearchFilterType
 import app.solina.player.data.model.Song
 import app.solina.player.data.model.SortOption
+import app.solina.player.presentation.library.QueueSortMode
 import app.solina.player.data.model.toLibraryTabIdOrNull
 import app.solina.player.data.provider.SharedArtworkContentProvider
 import app.solina.player.data.preferences.CarouselStyle
@@ -1599,6 +1600,7 @@ class PlayerViewModel @Inject constructor(
             viewModelScope.launch {
                 userPreferencesRepository.migrateTabOrder()
                 userPreferencesRepository.migrateGenresTab()
+                userPreferencesRepository.migrateFoldersTabSecond()
             }
 
             viewModelScope.launch {
@@ -3358,6 +3360,30 @@ class PlayerViewModel @Inject constructor(
 
     fun cycleRepeatMode() {
         playbackStateHolder.cycleRepeatMode()
+    }
+
+    /** Sorts the now-playing queue; the playing track keeps playing from its new place. */
+    fun sortQueue(mode: QueueSortMode) {
+        cancelPendingFullQueuePlayback()
+        playbackStateHolder.sortQueue(
+            currentSongs = _playerUiState.value.currentPlaybackQueue.toList(),
+            mode = mode,
+            updateQueueCallback = { newQueue ->
+                _playerUiState.update { it.copy(currentPlaybackQueue = newQueue.toPlaybackQueue()) }
+            }
+        )
+    }
+
+    /** Draws a fresh shuffled queue order, whether shuffle is on or off. */
+    fun shuffleQueueAgain() {
+        cancelPendingFullQueuePlayback()
+        playbackStateHolder.shuffleQueueAgain(
+            currentSongs = _playerUiState.value.currentPlaybackQueue.toList(),
+            currentSong = playbackStateHolder.stablePlayerState.value.currentSong,
+            updateQueueCallback = { newQueue ->
+                _playerUiState.update { it.copy(currentPlaybackQueue = newQueue.toPlaybackQueue()) }
+            }
+        )
     }
 
     private suspend fun setFavoriteStatusEverywhere(songId: String, isFavorite: Boolean) {

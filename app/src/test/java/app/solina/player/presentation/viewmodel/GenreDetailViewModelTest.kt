@@ -2,11 +2,15 @@ package app.solina.player.presentation.viewmodel
 
 import androidx.lifecycle.SavedStateHandle
 import app.solina.player.MainCoroutineExtension
+import app.solina.player.data.DailyMixManager
 import app.solina.player.data.model.Genre
+import app.solina.player.data.model.SortOption
+import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.data.repository.MusicRepository
 import app.solina.player.di.DispatcherProvider
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.coEvery
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -96,11 +100,22 @@ class GenreDetailViewModelTest {
         verify { musicRepository.getMusicByGenre("Unknown") }
     }
 
+    private val userPreferencesRepository = mockk<UserPreferencesRepository>(relaxed = true) {
+        every { genreSongsSortOptionFlow } returns flowOf(SortOption.GenreSongArtist.storageKey)
+        coEvery { setGenreSongsSortOption(any()) } returns Unit
+    }
+
+    private val dailyMixManager = mockk<DailyMixManager>(relaxed = true) {
+        coEvery { getAllEngagementStats() } returns emptyMap()
+    }
+
     private fun createViewModel(genreArgument: String) = GenreDetailViewModel(
         musicRepository = musicRepository,
         savedStateHandle = SavedStateHandle(
             mapOf("genreId" to URLEncoder.encode(genreArgument, "UTF-8"))
         ),
-        dispatchers = dispatchers
+        dispatchers = dispatchers,
+        userPreferencesRepository = userPreferencesRepository,
+        dailyMixManager = dailyMixManager
     )
 }

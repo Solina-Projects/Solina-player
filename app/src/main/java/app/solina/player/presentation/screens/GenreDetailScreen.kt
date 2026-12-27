@@ -64,7 +64,8 @@ import app.solina.player.presentation.components.AutoScrollingTextOnDemand
 import app.solina.player.presentation.components.EditMultipleSongsSheet
 import app.solina.player.presentation.components.ExpressiveTopBarContent
 import app.solina.player.presentation.components.ExpressiveScrollBar
-import app.solina.player.presentation.components.GenreSortBottomSheet
+import app.solina.player.data.model.SortOption
+import app.solina.player.presentation.components.LibrarySortBottomSheet
 import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.MultiSelectionBottomSheet
@@ -82,7 +83,6 @@ import app.solina.player.presentation.selection.rememberDragToSelectState
 import app.solina.player.presentation.viewmodel.CloudDownloadsViewModel
 import app.solina.player.presentation.viewmodel.GenreDetailListItem
 import app.solina.player.presentation.viewmodel.GenreDetailViewModel
-import app.solina.player.presentation.viewmodel.SortOption
 import app.solina.player.presentation.viewmodel.SectionData
 import app.solina.player.presentation.viewmodel.AlbumData
 import app.solina.player.presentation.viewmodel.PlayerViewModel
@@ -530,43 +530,70 @@ fun GenreDetailScreen(
             }
 
             if (showSortSheet) {
-                GenreSortBottomSheet(
+                LibrarySortBottomSheet(
+                    title = stringResource(R.string.presentation_batch_g_genre_sort_title),
+                    options = remember { SortOption.GENRE_SONGS.toImmutableList() },
+                    selectedOption = uiState.sortOption,
                     onDismiss = { showSortSheet = false },
-                    currentSort = uiState.sortOption,
-                    onSortSelected = {
-                        viewModel.updateSortOption(it)
+                    onOptionSelected = { option ->
+                        viewModel.updateSortOption(option)
                         showSortSheet = false
                     },
-                    onShuffle = {
-                        if (uiState.songs.isNotEmpty()) {
-                            playerViewModel.showAndPlaySong(uiState.sortedSongs.random(), uiState.sortedSongs, genreShuffleLabel)
-                            showSortSheet = false
-                        }
+                    onDirectionToggle = { option ->
+                        viewModel.updateSortOption(option)
                     },
-                    headerContent = if (isUnknownGenre) {
-                        {
+                    extraContent = {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(
                                 onClick = {
-                                    showSortSheet = false
-                                    showQuickFillDialog = true
+                                    if (uiState.songs.isNotEmpty()) {
+                                        playerViewModel.showAndPlaySong(
+                                            uiState.sortedSongs.random(),
+                                            uiState.sortedSongs,
+                                            genreShuffleLabel
+                                        )
+                                        showSortSheet = false
+                                    }
                                 },
                                 modifier = Modifier.fillMaxWidth().height(56.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    contentColor = MaterialTheme.colorScheme.onPrimary
                                 ),
                                 shape = racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape(16.dp, 60)
                             ) {
-                                Icon(Icons.Rounded.AutoFixHigh, contentDescription = null)
+                                Icon(Icons.Rounded.Shuffle, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = stringResource(R.string.genre_quick_fill),
+                                    text = stringResource(R.string.presentation_batch_g_genre_sort_shuffle),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold
                                 )
                             }
+                            if (isUnknownGenre) {
+                                Button(
+                                    onClick = {
+                                        showSortSheet = false
+                                        showQuickFillDialog = true
+                                    },
+                                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    ),
+                                    shape = racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape(16.dp, 60)
+                                ) {
+                                    Icon(Icons.Rounded.AutoFixHigh, contentDescription = null)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text(
+                                        text = stringResource(R.string.genre_quick_fill),
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
                         }
-                    } else null
+                    }
                 )
             }
 
@@ -799,32 +826,29 @@ private fun genreFastScrollLabel(
     return null
 }
 
-private fun GenreDetailListItem.fastScrollLabel(sortOption: SortOption): String? =
-    when (sortOption) {
-        SortOption.ARTIST -> when (this) {
+private fun GenreDetailListItem.fastScrollLabel(sortOption: SortOption): String? {
+    val song = (this as? GenreDetailListItem.SongItem)?.song
+    return when {
+        sortOption.methodKey.endsWith("_artist") -> when (this) {
             is GenreDetailListItem.ArtistHeader -> extractFastScrollGlyph(artistName)
-            is GenreDetailListItem.AlbumHeader -> extractFastScrollGlyph(album.songs.firstOrNull()?.artist)
-            is GenreDetailListItem.SongItem -> extractFastScrollGlyph(song.artist)
+            is GenreDetailListItem.AlbumHeader ->
+                extractFastScrollGlyph(album.songs.firstOrNull()?.artist)
+            is GenreDetailListItem.SongItem -> extractFastScrollGlyph(song?.artist)
             is GenreDetailListItem.Spacer,
             is GenreDetailListItem.Divider -> null
         }
-
-        SortOption.ALBUM -> when (this) {
-            is GenreDetailListItem.ArtistHeader -> null
+        sortOption.methodKey.endsWith("_album") -> when (this) {
             is GenreDetailListItem.AlbumHeader -> extractFastScrollGlyph(album.name)
-            is GenreDetailListItem.SongItem -> extractFastScrollGlyph(song.album)
-            is GenreDetailListItem.Spacer,
-            is GenreDetailListItem.Divider -> null
+            is GenreDetailListItem.SongItem -> extractFastScrollGlyph(song?.album)
+            else -> null
         }
-
-        SortOption.TITLE -> when (this) {
-            is GenreDetailListItem.ArtistHeader -> null
-            is GenreDetailListItem.AlbumHeader -> null
-            is GenreDetailListItem.SongItem -> extractFastScrollGlyph(song.title)
-            is GenreDetailListItem.Spacer,
-            is GenreDetailListItem.Divider -> null
-        }
+        sortOption.methodKey.endsWith("_folder") ->
+            extractFastScrollGlyph(song?.path?.substringBeforeLast('/')?.substringAfterLast('/'))
+        sortOption.methodKey.endsWith("file_name") ->
+            extractFastScrollGlyph(song?.path?.substringAfterLast('/'))
+        else -> extractFastScrollGlyph(song?.title)
     }
+}
 
 @Composable
 fun GenreCollapsibleTopBar(

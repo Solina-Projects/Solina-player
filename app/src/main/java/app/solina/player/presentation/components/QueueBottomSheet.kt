@@ -55,7 +55,10 @@ import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Check
@@ -147,6 +150,7 @@ import androidx.media3.common.util.UnstableApi
 import app.solina.player.R
 import app.solina.player.data.model.Song
 import app.solina.player.presentation.components.AutoScrollingText
+import app.solina.player.presentation.library.QueueSortMode
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.components.subcomps.PlayingEqIcon
 import app.solina.player.presentation.components.player.AnimatedPlaybackControls
@@ -275,6 +279,7 @@ fun QueueBottomSheet(
     var showTimerOptions by rememberSaveable { mutableStateOf(false) }
     var showSpeedSheet by rememberSaveable { mutableStateOf(false) }
     var showClearQueueDialog by remember { mutableStateOf(false) }
+    var showQueueSortDialog by remember { mutableStateOf(false) }
     var isFabExpanded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(isVisible) {
@@ -1049,6 +1054,16 @@ fun QueueBottomSheet(
                                 )
                             }
                             QueueToolbarMenuButton(
+                                text = stringResource(R.string.queue_sort_title),
+                                icon = Icons.Rounded.SortByAlpha,
+                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                onClick = {
+                                    isFabExpanded = false
+                                    showQueueSortDialog = true
+                                }
+                            )
+                            QueueToolbarMenuButton(
                                 text = stringResource(R.string.presentation_batch_e_action_clear_queue),
                                 icon = Icons.Filled.ClearAll,
                                 containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -1176,6 +1191,20 @@ fun QueueBottomSheet(
             )
         }
 
+        if (showQueueSortDialog) {
+            QueueSortDialog(
+                onDismiss = { showQueueSortDialog = false },
+                onSort = { mode ->
+                    showQueueSortDialog = false
+                    viewModel.sortQueue(mode)
+                },
+                onShuffleAgain = {
+                    showQueueSortDialog = false
+                    viewModel.shuffleQueueAgain()
+                }
+            )
+        }
+
         if (showClearQueueDialog) {
             AlertDialog(
                 onDismissRequest = { showClearQueueDialog = false },
@@ -1250,6 +1279,69 @@ internal fun QueueToolbarMenuButton(
             )
         }
     }
+}
+
+/** Sort choices for the now-playing queue: title, artist, album, duration, shuffle again. */
+@Composable
+internal fun QueueSortDialog(
+    onDismiss: () -> Unit,
+    onSort: (QueueSortMode) -> Unit,
+    onShuffleAgain: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.queue_sort_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                QueueToolbarMenuButton(
+                    text = stringResource(R.string.sort_method_title),
+                    icon = Icons.Rounded.SortByAlpha,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    onClick = { onSort(QueueSortMode.Title) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                QueueToolbarMenuButton(
+                    text = stringResource(R.string.sort_method_artist),
+                    icon = Icons.Rounded.Person,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    onClick = { onSort(QueueSortMode.Artist) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                QueueToolbarMenuButton(
+                    text = stringResource(R.string.sort_method_album),
+                    icon = Icons.Rounded.Album,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    onClick = { onSort(QueueSortMode.Album) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                QueueToolbarMenuButton(
+                    text = stringResource(R.string.sort_method_duration),
+                    icon = Icons.Rounded.Timer,
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    onClick = { onSort(QueueSortMode.Duration) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                QueueToolbarMenuButton(
+                    text = stringResource(R.string.queue_sort_shuffle_again),
+                    icon = Icons.Rounded.Shuffle,
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    onClick = onShuffleAgain,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel), maxLines = 1)
+            }
+        }
+    )
 }
 
 @Composable

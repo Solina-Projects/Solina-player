@@ -18,79 +18,32 @@ enum class LibraryTabId(
     Songs(
         stableKey = "SONGS",
         labelRes = R.string.library_tab_songs,
-        sortOptions = listOf(
-            SortOption.SongTitleAZ,
-            SortOption.SongTitleZA,
-            SortOption.SongArtist,
-            SortOption.SongArtistDesc,
-            SortOption.SongAlbum,
-            SortOption.SongAlbumDesc,
-            SortOption.SongDateAdded,
-            SortOption.SongDateAddedAsc,
-            SortOption.SongDateModified,
-            SortOption.SongDateModifiedAsc,
-            SortOption.SongDuration,
-            SortOption.SongDurationAsc
-        )
-    ),
-    Albums(
-        stableKey = "ALBUMS",
-        labelRes = R.string.library_tab_albums,
-        sortOptions = listOf(
-            SortOption.AlbumTitleAZ,
-            SortOption.AlbumTitleZA,
-            SortOption.AlbumArtist,
-            SortOption.AlbumArtistDesc,
-            SortOption.AlbumReleaseYear,
-            SortOption.AlbumReleaseYearAsc,
-            SortOption.AlbumDateAdded
-        )
-    ),
-    Artists(
-        stableKey = "ARTIST",
-        labelRes = R.string.library_tab_artists,
-        sortOptions = listOf(
-            SortOption.ArtistNameAZ,
-            SortOption.ArtistNameZA,
-            SortOption.ArtistNumSongsDesc,
-            SortOption.ArtistNumSongsAsc
-        )
-    ),
-    Playlists(
-        stableKey = "PLAYLISTS",
-        labelRes = R.string.library_tab_playlists,
-        sortOptions = listOf(
-            SortOption.PlaylistNameAZ,
-            SortOption.PlaylistNameZA,
-            SortOption.PlaylistDateCreated,
-            SortOption.PlaylistDateCreatedAsc
-        )
+        sortOptions = SortOption.SONGS
     ),
     Folders(
         stableKey = "FOLDERS",
         labelRes = R.string.library_tab_folders,
-        sortOptions = listOf(
-            SortOption.FolderNameAZ,
-            SortOption.FolderNameZA,
-            SortOption.FolderSongCountAsc,
-            SortOption.FolderSongCountDesc,
-            SortOption.FolderSubdirCountAsc,
-            SortOption.FolderSubdirCountDesc
-        )
+        sortOptions = SortOption.FOLDERS
+    ),
+    Albums(
+        stableKey = "ALBUMS",
+        labelRes = R.string.library_tab_albums,
+        sortOptions = SortOption.ALBUMS
+    ),
+    Artists(
+        stableKey = "ARTIST",
+        labelRes = R.string.library_tab_artists,
+        sortOptions = SortOption.ARTISTS
+    ),
+    Playlists(
+        stableKey = "PLAYLISTS",
+        labelRes = R.string.library_tab_playlists,
+        sortOptions = SortOption.PLAYLISTS
     ),
     Liked(
         stableKey = "LIKED",
         labelRes = R.string.library_tab_liked,
-        sortOptions = listOf(
-            SortOption.LikedSongTitleAZ,
-            SortOption.LikedSongTitleZA,
-            SortOption.LikedSongArtist,
-            SortOption.LikedSongArtistDesc,
-            SortOption.LikedSongAlbum,
-            SortOption.LikedSongAlbumDesc,
-            SortOption.LikedSongDateLiked,
-            SortOption.LikedSongDateLikedAsc
-        )
+        sortOptions = SortOption.LIKED
     ),
     Genres(
         stableKey = "GENRES",
@@ -109,6 +62,13 @@ internal fun decodeLibraryTabOrder(orderJson: String?): List<LibraryTabId> {
     val storedKeys = orderJson?.let {
         runCatching { Json.decodeFromString<List<String>>(it) }.getOrNull()
     } ?: emptyList()
+
+    // An untouched old default (with or without the later Genres backfill) becomes the new
+    // default with Folders second. Any other stored order is the user's own and is kept.
+    val oldDefaultKeys = listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED", "GENRES")
+    if (storedKeys == oldDefaultKeys || storedKeys == oldDefaultKeys.dropLast(1)) {
+        return LibraryTabId.defaultOrder
+    }
 
     val ordered = LinkedHashSet<LibraryTabId>()
     storedKeys.mapNotNull { LibraryTabId.fromStableKey(it) }.forEach { ordered.add(it) }

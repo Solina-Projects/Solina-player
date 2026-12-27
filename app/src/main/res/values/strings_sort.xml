@@ -15,4 +15,13 @@
     <string name="sort_method_date_created">Date Created</string>
     <string name="sort_method_date_liked">Date Liked</string>
     <string name="sort_method_subfolder_count">Subfolder Count</string>
+    <string name="sort_method_most_played">Most Played</string>
+    <string name="sort_method_recently_played">Recently Played</string>
+    <string name="sort_method_year">Year</string>
+    <string name="sort_method_folder">Folder</string>
+    <string name="sort_method_file_name">File Name</string>
+    <string name="sort_method_favorites_first">Favorites First</string>
+    <string name="sort_method_file_size">File Size</string>
+    <string name="queue_sort_title">Sort Queue</string>
+    <string name="queue_sort_shuffle_again">Shuffle Again</string>
 </resources>

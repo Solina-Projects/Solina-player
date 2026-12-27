@@ -47,6 +47,21 @@ class LibraryGenresSortTest {
         )
     }
 
+    @Test
+    fun `name sort is natural for numbers and Persian`() {
+        val natural = listOf(
+            genre("10", "Genre 10", songCount = 1),
+            genre("2", "Genre 2", songCount = 1),
+            genre("fa2", "پاپ", songCount = 1),
+            genre("fa1", "آواز", songCount = 1)
+        )
+
+        assertEquals(
+            listOf("Genre 2", "Genre 10", "آواز", "پاپ"),
+            sortGenresList(natural, SortOption.GenreNameAZ).map { it.name }
+        )
+    }
+
     private fun genre(id: String, name: String, songCount: Int) =
         Genre(id = id, name = name, songCount = songCount)
 }

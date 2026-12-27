@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ClearAll
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.SortByAlpha
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material3.AlertDialog
@@ -82,6 +83,7 @@ import app.solina.player.presentation.components.ExpressiveScrollBar
 import app.solina.player.presentation.components.QueueControlsToolbar
 import app.solina.player.presentation.components.QueueHeader
 import app.solina.player.presentation.components.QueuePlaylistSongItem
+import app.solina.player.presentation.components.QueueSortDialog
 import app.solina.player.presentation.components.QueueToolbarMenuButton
 import app.solina.player.presentation.components.SaveQueueAsPlaylistSheet
 import app.solina.player.presentation.components.TimerOptionsBottomSheet
@@ -172,6 +174,7 @@ fun EmbeddedQueuePane(
     var showTimerOptions by rememberSaveable { mutableStateOf(false) }
     var showSpeedSheet by rememberSaveable { mutableStateOf(false) }
     var showClearQueueDialog by rememberSaveable { mutableStateOf(false) }
+    var showQueueSortDialog by rememberSaveable { mutableStateOf(false) }
     var showSavePlaylistSheet by rememberSaveable { mutableStateOf(false) }
 
     val queueUndoBarState by remember(playerViewModel) {
@@ -749,6 +752,16 @@ fun EmbeddedQueuePane(
                                     )
                                 }
                                 QueueToolbarMenuButton(
+                                    text = stringResource(R.string.queue_sort_title),
+                                    icon = Icons.Rounded.SortByAlpha,
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    onClick = {
+                                        isFabExpanded = false
+                                        showQueueSortDialog = true
+                                    }
+                                )
+                                QueueToolbarMenuButton(
                                     text = stringResource(R.string.presentation_batch_e_action_clear_queue),
                                     icon = Icons.Filled.ClearAll,
                                     containerColor = MaterialTheme.colorScheme.errorContainer,
@@ -796,6 +809,20 @@ fun EmbeddedQueuePane(
                 speed = playbackSpeed.value,
                 onSpeedChange = settingsViewModel::setPlaybackSpeed,
                 onDismiss = { showSpeedSheet = false }
+            )
+        }
+
+        if (showQueueSortDialog) {
+            QueueSortDialog(
+                onDismiss = { showQueueSortDialog = false },
+                onSort = { mode ->
+                    showQueueSortDialog = false
+                    playerViewModel.sortQueue(mode)
+                },
+                onShuffleAgain = {
+                    showQueueSortDialog = false
+                    playerViewModel.shuffleQueueAgain()
+                }
             )
         }
 

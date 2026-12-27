@@ -14,6 +14,7 @@ import app.solina.player.data.model.LibraryTabId
 import app.solina.player.data.model.MusicFolder
 import app.solina.player.data.model.Song
 import app.solina.player.data.model.SortOption
+import app.solina.player.utils.NaturalSort
 import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.data.repository.MusicRepository
 import kotlinx.collections.immutable.ImmutableList
@@ -44,10 +45,10 @@ internal const val UNKNOWN_GENRE_ID = "unknown"
  */
 internal fun sortGenresList(genres: List<Genre>, sortOption: SortOption): List<Genre> {
     val (unknown, known) = genres.partition { it.id == UNKNOWN_GENRE_ID }
-    val byName = compareBy<Genre> { it.name.lowercase(Locale.ROOT) }.thenBy { it.id }
+    val byName = compareBy<Genre> { NaturalSort.key(it.name) }.thenBy { it.id }
     val sorted = when (sortOption) {
         SortOption.GenreNameZA -> known.sortedWith(
-            compareByDescending<Genre> { it.name.lowercase(Locale.ROOT) }.thenBy { it.id }
+            compareByDescending<Genre> { NaturalSort.key(it.name) }.thenBy { it.id }
         )
         SortOption.GenreSongCountDesc -> known.sortedWith(
             compareByDescending<Genre> { it.songCount }.then(byName)
@@ -98,7 +99,7 @@ class LibraryStateHolder @Inject constructor(
     private val _isLoadingCategories = MutableStateFlow(false)
     val isLoadingCategories = _isLoadingCategories.asStateFlow()
 
-    private val _currentSongSortOption = MutableStateFlow<SortOption>(SortOption.SongDefaultOrder)
+    private val _currentSongSortOption = MutableStateFlow<SortOption>(SortOption.SongTitleAZ)
     val currentSongSortOption = _currentSongSortOption.asStateFlow()
 
     private val _currentStorageFilter = MutableStateFlow(app.solina.player.data.model.StorageFilter.ALL)
@@ -444,109 +445,106 @@ class LibraryStateHolder @Inject constructor(
     }
 
     private fun sortAlbumsList(albums: Iterable<Album>, sortOption: SortOption): List<Album> {
+        val titleTieBreak = compareBy<Album> { NaturalSort.key(it.title) }
+            .thenBy { NaturalSort.key(it.artist) }
+            .thenBy { it.id }
+        fun unknownBucket(value: String): Int =
+            if (NaturalSort.isUnknown(value)) 1 else 0
         return when (sortOption) {
             SortOption.AlbumTitleAZ -> albums.sortedWith(
-                compareBy<Album> { it.title.lowercase() }
-                    .thenBy { it.artist.lowercase() }
-                    .thenBy { it.id }
+                compareBy<Album> { unknownBucket(it.title) }.then(titleTieBreak)
             )
             SortOption.AlbumTitleZA -> albums.sortedWith(
-                compareByDescending<Album> { it.title.lowercase() }
-                    .thenBy { it.artist.lowercase() }
+                compareBy<Album> { unknownBucket(it.title) }
+                    .thenByDescending { NaturalSort.key(it.title) }
+                    .thenBy { NaturalSort.key(it.artist) }
                     .thenBy { it.id }
             )
             SortOption.AlbumArtist -> albums.sortedWith(
-                compareBy<Album> { it.artist.lowercase() }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
+                compareBy<Album> {
+                    unknownBucket(it.albumArtist?.takeIf { name -> name.isNotBlank() } ?: it.artist)
+                }.thenBy {
+                    NaturalSort.albumArtistKey(it.albumArtist, it.artist)
+                }.then(titleTieBreak)
             )
             SortOption.AlbumArtistDesc -> albums.sortedWith(
-                compareByDescending<Album> { it.artist.lowercase() }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
+                compareBy<Album> {
+                    unknownBucket(it.albumArtist?.takeIf { name -> name.isNotBlank() } ?: it.artist)
+                }.thenByDescending {
+                    NaturalSort.albumArtistKey(it.albumArtist, it.artist)
+                }.then(titleTieBreak)
             )
             SortOption.AlbumReleaseYear -> albums.sortedWith(
-                compareByDescending<Album> { it.year }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
+                compareBy<Album> { if (it.year <= 0) 1 else 0 }
+                    .thenByDescending { it.year }
+                    .then(titleTieBreak)
             )
             SortOption.AlbumReleaseYearAsc -> albums.sortedWith(
-                compareBy<Album> { it.year }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
+                compareBy<Album> { if (it.year <= 0) 1 else 0 }
+                    .thenBy { it.year }
+                    .then(titleTieBreak)
             )
             SortOption.AlbumDateAdded -> albums.sortedWith(
-                compareByDescending<Album> { it.dateAdded }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
+                compareByDescending<Album> { it.dateAdded }.then(titleTieBreak)
+            )
+            SortOption.AlbumDateAddedAsc -> albums.sortedWith(
+                compareBy<Album> { it.dateAdded }.then(titleTieBreak)
             )
             SortOption.AlbumSizeAsc -> albums.sortedWith(
-                compareBy<Album> { it.songCount }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
+                compareBy<Album> { it.songCount }.then(titleTieBreak)
             )
             SortOption.AlbumSizeDesc -> albums.sortedWith(
-                compareByDescending<Album> { it.songCount }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
+                compareByDescending<Album> { it.songCount }.then(titleTieBreak)
             )
             else -> albums.toList()
         }
     }
 
     private fun sortArtistsList(artists: Iterable<Artist>, sortOption: SortOption): List<Artist> {
+        val nameTieBreak = compareBy<Artist> { NaturalSort.key(it.name) }.thenBy { it.id }
+        fun unknownBucket(artist: Artist): Int =
+            if (NaturalSort.isUnknown(artist.name)) 1 else 0
         return when (sortOption) {
             SortOption.ArtistNameAZ -> artists.sortedWith(
-                compareBy<Artist> { it.name.lowercase() }
-                    .thenBy { it.id }
+                compareBy<Artist> { unknownBucket(it) }.then(nameTieBreak)
             )
             SortOption.ArtistNameZA -> artists.sortedWith(
-                compareByDescending<Artist> { it.name.lowercase() }
+                compareBy<Artist> { unknownBucket(it) }
+                    .thenByDescending { NaturalSort.key(it.name) }
                     .thenBy { it.id }
             )
             SortOption.ArtistNumSongsDesc -> artists.sortedWith(
-                compareByDescending<Artist> { it.songCount }
-                    .thenBy { it.name.lowercase() }
-                    .thenBy { it.id }
+                compareByDescending<Artist> { it.songCount }.then(nameTieBreak)
             )
             SortOption.ArtistNumSongsAsc -> artists.sortedWith(
-                compareBy<Artist> { it.songCount }
-                    .thenBy { it.name.lowercase() }
-                    .thenBy { it.id }
+                compareBy<Artist> { it.songCount }.then(nameTieBreak)
             )
             else -> artists.toList()
         }
     }
 
     private fun sortFoldersList(folders: Iterable<MusicFolder>, sortOption: SortOption): List<MusicFolder> {
+        val nameTieBreak = compareBy<MusicFolder> { NaturalSort.key(it.name) }
+            .thenBy { NaturalSort.key(it.path) }
+            .thenBy { it.path }
         return when (sortOption) {
-            SortOption.FolderNameAZ -> folders.sortedWith(
-                compareBy<MusicFolder> { it.name.lowercase() }
-                    .thenBy { it.path }
-            )
+            SortOption.FolderNameAZ -> folders.sortedWith(nameTieBreak)
             SortOption.FolderNameZA -> folders.sortedWith(
-                compareByDescending<MusicFolder> { it.name.lowercase() }
+                compareByDescending<MusicFolder> { NaturalSort.key(it.name) }
+                    .thenBy { NaturalSort.key(it.path) }
                     .thenBy { it.path }
             )
             SortOption.FolderSongCountAsc -> folders.sortedWith(
-                compareBy<MusicFolder> { it.totalSongCount }
-                    .thenBy { it.name.lowercase() }
-                    .thenBy { it.path }
+                compareBy<MusicFolder> { it.totalSongCount }.then(nameTieBreak)
             )
             SortOption.FolderSongCountDesc -> folders.sortedWith(
-                compareByDescending<MusicFolder> { it.totalSongCount }
-                    .thenBy { it.name.lowercase() }
-                    .thenBy { it.path }
+                compareByDescending<MusicFolder> { it.totalSongCount }.then(nameTieBreak)
             )
             SortOption.FolderSubdirCountAsc -> folders.sortedWith(
-                compareBy<MusicFolder> { it.totalSubFolderCount }
-                    .thenBy { it.name.lowercase() }
-                    .thenBy { it.path }
+                compareBy<MusicFolder> { it.totalSubFolderCount }.then(nameTieBreak)
             )
             SortOption.FolderSubdirCountDesc -> folders.sortedWith(
-                compareByDescending<MusicFolder> { it.totalSubFolderCount }
-                    .thenBy { it.name.lowercase() }
-                    .thenBy { it.path }
+                compareByDescending<MusicFolder> { it.totalSubFolderCount }.then(nameTieBreak)
             )
             else -> folders.toList()
         }

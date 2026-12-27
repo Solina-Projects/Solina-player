@@ -316,7 +316,17 @@ private fun LibrarySheetSortSection(
                         .selectable(
                             selected = isSelected,
                             onClick = {
-                                onOptionSelected(option.resolveForDirection(selectedDirection))
+                                // A newly chosen method starts in its natural direction
+                                // (newest/longest/largest first, names A-Z). Only tapping
+                                // the already-selected method keeps its flipped direction;
+                                // the direction card above is how that direction changes.
+                                onOptionSelected(
+                                    if (isSelected) {
+                                        resolvedSelectedOption ?: option
+                                    } else {
+                                        option.methodOption()
+                                    }
+                                )
                             },
                             role = Role.RadioButton
                         )

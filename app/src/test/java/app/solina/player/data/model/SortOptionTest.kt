@@ -163,7 +163,59 @@ class SortOptionTest {
         )
     }
 
+    @Test
+    fun `switching method starts in its natural default direction`() {
+        // Newest/longest/most first for time and count methods, A-Z for names: the
+        // representative a sheet selects on a method tap is methodOption().
+        assertEquals(SortDirection.Descending, SortOption.SongDateAddedAsc.methodOption().direction)
+        assertEquals(SortDirection.Descending, SortOption.SongDateModifiedAsc.methodOption().direction)
+        assertEquals(SortDirection.Descending, SortOption.SongDurationAsc.methodOption().direction)
+        assertEquals(SortDirection.Descending, SortOption.SongMostPlayedAsc.methodOption().direction)
+        assertEquals(SortDirection.Descending, SortOption.SongRecentlyPlayedAsc.methodOption().direction)
+        assertEquals(SortDirection.Descending, SortOption.SongYearAsc.methodOption().direction)
+        assertEquals(SortDirection.Descending, SortOption.SongFileSizeAsc.methodOption().direction)
+        assertEquals(SortDirection.Descending, SortOption.SongFavoritesLast.methodOption().direction)
+        assertEquals(SortDirection.Ascending, SortOption.SongTitleZA.methodOption().direction)
+        assertEquals(SortDirection.Ascending, SortOption.SongFolderDesc.methodOption().direction)
+        assertEquals(SortDirection.Ascending, SortOption.SongFileNameDesc.methodOption().direction)
+        assertEquals(SortDirection.Descending, SortOption.AlbumDateAddedAsc.methodOption().direction)
+        assertEquals(SortDirection.Descending, SortOption.PlaylistMostSongs.flipDirection().methodOption().direction)
+        assertEquals(SortDirection.Descending, SortOption.PlaylistRecentlyPlayedAsc.methodOption().direction)
+        assertEquals(SortDirection.Ascending, SortOption.GenreSongArtistDesc.methodOption().direction)
+    }
+
+    @Test
+    fun `album date added flips between newest and oldest first`() {
+        assertEquals(SortOption.AlbumDateAddedAsc, SortOption.AlbumDateAdded.flipDirection())
+        assertEquals(SortOption.AlbumDateAdded, SortOption.AlbumDateAddedAsc.flipDirection())
+    }
+
+    @Test
+    fun `new song methods exist in songs and liked with both directions`() {
+        val songMethods = SortOption.SONGS.map { it.methodKey }.toSet()
+        val likedMethods = SortOption.LIKED.map { it.methodKey }.toSet()
+        assertTrue(songMethods.containsAll(listOf(
+            "song_most_played", "song_recently_played", "song_year", "song_album_artist",
+            "song_folder", "song_file_name", "song_favorites_first", "song_file_size"
+        )))
+        assertTrue(likedMethods.containsAll(listOf(
+            "liked_most_played", "liked_recently_played", "liked_year", "liked_album_artist",
+            "liked_folder", "liked_file_name", "liked_file_size"
+        )))
+        // Every method with a direction offers both directions.
+        allOptions.filter { it.direction != null }
+            .groupBy { it.methodKey }
+            .forEach { (methodKey, options) ->
+                assertEquals(
+                    setOf(SortDirection.Ascending, SortDirection.Descending),
+                    options.map { it.direction }.toSet(),
+                    "$methodKey does not offer both directions"
+                )
+            }
+    }
+
     private val allOptions: List<SortOption>
         get() = SortOption.SONGS + SortOption.ALBUMS + SortOption.ARTISTS +
-            SortOption.PLAYLISTS + SortOption.FOLDERS + SortOption.FOLDER_SONGS + SortOption.LIKED
+            SortOption.PLAYLISTS + SortOption.FOLDERS + SortOption.FOLDER_SONGS +
+            SortOption.LIKED + SortOption.GENRES + SortOption.GENRE_SONGS
 }

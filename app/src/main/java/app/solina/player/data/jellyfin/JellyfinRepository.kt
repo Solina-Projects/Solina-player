@@ -708,6 +708,7 @@ class JellyfinRepository @Inject constructor(
                     mimeType = jellyfinSong.mimeType,
                     bitrate = jellyfinSong.bitRate?.let { it * 1000 },
                     sampleRate = null,
+                    sizeBytes = jellyfinSong.sizeBytes,
                     sourceType = SourceType.JELLYFIN
                 )
             )

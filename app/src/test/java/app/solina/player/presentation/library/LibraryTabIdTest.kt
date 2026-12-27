@@ -32,13 +32,29 @@ class LibraryTabIdTest {
     }
 
     @Test
-    fun `decodeLibraryTabOrder restores Genres at the end of an order saved before it existed`() {
-        val legacyKeys = listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED")
+    fun `decodeLibraryTabOrder migrates the untouched old default to Folders second`() {
+        val oldDefault = listOf("SONGS", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS", "LIKED", "GENRES")
+        val oldDefaultBeforeGenres = oldDefault.dropLast(1)
 
-        val order = decodeLibraryTabOrder(Json.encodeToString(legacyKeys))
+        assertEquals(
+            LibraryTabId.defaultOrder,
+            decodeLibraryTabOrder(Json.encodeToString(oldDefault))
+        )
+        assertEquals(
+            LibraryTabId.defaultOrder,
+            decodeLibraryTabOrder(Json.encodeToString(oldDefaultBeforeGenres))
+        )
+        assertEquals(LibraryTabId.Songs, LibraryTabId.defaultOrder[0])
+        assertEquals(LibraryTabId.Folders, LibraryTabId.defaultOrder[1])
+    }
 
-        assertEquals(legacyKeys, order.dropLast(1).map { it.stableKey })
-        assertEquals(LibraryTabId.Genres, order.last())
+    @Test
+    fun `decodeLibraryTabOrder keeps a custom order untouched`() {
+        val customKeys = listOf("LIKED", "SONGS", "GENRES", "ALBUMS", "ARTIST", "PLAYLISTS", "FOLDERS")
+
+        val order = decodeLibraryTabOrder(Json.encodeToString(customKeys))
+
+        assertEquals(customKeys, order.map { it.stableKey })
     }
 
     @Test

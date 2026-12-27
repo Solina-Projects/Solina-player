@@ -10,6 +10,7 @@ import app.solina.player.data.model.Song
 import app.solina.player.data.navidrome.NavidromeSongUri
 import app.solina.player.utils.GenreParser
 import app.solina.player.utils.LocalArtworkUri
+import app.solina.player.utils.NaturalSort
 import app.solina.player.utils.normalizeMetadataText
 import app.solina.player.utils.normalizeMetadataTextOrEmpty
 import org.json.JSONArray
@@ -46,7 +47,14 @@ object SourceType {
         Index(value = ["source_type"], unique = false),
         Index(value = ["album_artist_id"], unique = false),
         Index(value = ["parent_directory_path", "source_type", "album_id"], unique = false),
-        Index(value = ["parent_directory_path", "source_type", "id"], unique = false)
+        Index(value = ["parent_directory_path", "source_type", "id"], unique = false),
+        Index(value = ["title_sort_key"], unique = false),
+        Index(value = ["artist_sort_key"], unique = false),
+        Index(value = ["album_sort_key"], unique = false),
+        Index(value = ["album_artist_sort_key"], unique = false),
+        Index(value = ["folder_sort_key"], unique = false),
+        Index(value = ["file_name_sort_key"], unique = false),
+        Index(value = ["size_bytes"], unique = false)
     ],
     foreignKeys = [
         ForeignKey(
@@ -97,7 +105,41 @@ data class SongEntity(
     @ColumnInfo(name = "genre_user_edited", defaultValue = "0") val genreUserEdited: Boolean = false,
     @ColumnInfo(name = "mb_recording_id") val mbRecordingId: String? = null,
     @ColumnInfo(name = "mb_release_id") val mbReleaseId: String? = null,
-    @ColumnInfo(name = "mb_artist_id") val mbArtistId: String? = null
+    @ColumnInfo(name = "mb_artist_id") val mbArtistId: String? = null,
+    @ColumnInfo(name = "size_bytes", defaultValue = "0") val sizeBytes: Long = 0L,
+    @ColumnInfo(name = "title_sort_key", defaultValue = "''")
+    val titleSortKey: String = NaturalSort.key(title),
+    @ColumnInfo(name = "artist_sort_key", defaultValue = "''")
+    val artistSortKey: String = NaturalSort.key(artistName),
+    @ColumnInfo(name = "album_sort_key", defaultValue = "''")
+    val albumSortKey: String = NaturalSort.key(albumName),
+    @ColumnInfo(name = "album_artist_sort_key", defaultValue = "''")
+    val albumArtistSortKey: String = NaturalSort.albumArtistKey(albumArtist, artistName),
+    @ColumnInfo(name = "folder_sort_key", defaultValue = "''")
+    val folderSortKey: String = NaturalSort.folderKey(parentDirectoryPath),
+    @ColumnInfo(name = "file_name_sort_key", defaultValue = "''")
+    val fileNameSortKey: String = NaturalSort.fileNameKey(filePath),
+    @ColumnInfo(name = "title_search_text", defaultValue = "''")
+    val titleSearchText: String = NaturalSort.searchText(title),
+    @ColumnInfo(name = "artist_search_text", defaultValue = "''")
+    val artistSearchText: String = NaturalSort.searchText(artistName)
+)
+
+/**
+ * Recomputes every derived sort/search key from the row's current metadata.
+ *
+ * Constructor defaults cover newly built entities, but [copy] does not recompute defaults, so
+ * any copy that changes title/artist/album/path must pass through here before it is stored.
+ */
+fun SongEntity.withNaturalSortKeys(): SongEntity = copy(
+    titleSortKey = NaturalSort.key(title),
+    artistSortKey = NaturalSort.key(artistName),
+    albumSortKey = NaturalSort.key(albumName),
+    albumArtistSortKey = NaturalSort.albumArtistKey(albumArtist, artistName),
+    folderSortKey = NaturalSort.folderKey(parentDirectoryPath),
+    fileNameSortKey = NaturalSort.fileNameKey(filePath),
+    titleSearchText = NaturalSort.searchText(title),
+    artistSearchText = NaturalSort.searchText(artistName)
 )
 
 private fun SongEntity.toSongInternal(artists: List<ArtistRef>): Song {
@@ -133,6 +175,7 @@ private fun SongEntity.toSongInternal(artists: List<ArtistRef>): Song {
             this.dateAdded
         },
         year = this.year,
+        sizeBytes = this.sizeBytes,
         navidromeId = NavidromeSongUri.parseId(this.contentUriString),
         jellyfinId = if (this.contentUriString.startsWith("jellyfin://")) {
             this.contentUriString.removePrefix("jellyfin://")
@@ -225,6 +268,7 @@ fun Song.toEntity(filePathFromMediaStore: String, parentDirFromMediaStore: Strin
         parentDirectoryPath = parentDirFromMediaStore,
         dateAdded = this.dateAdded,
         year = this.year,
+        sizeBytes = this.sizeBytes,
         mimeType = this.mimeType,
         bitrate = this.bitrate,
         sampleRate = this.sampleRate,
@@ -262,6 +306,7 @@ fun Song.toEntityWithoutPaths(): SongEntity {
         parentDirectoryPath = "",
         dateAdded = this.dateAdded,
         year = this.year,
+        sizeBytes = this.sizeBytes,
         mimeType = this.mimeType,
         bitrate = this.bitrate,
         sampleRate = this.sampleRate,

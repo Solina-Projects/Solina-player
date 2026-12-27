@@ -77,7 +77,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.TabRowDefaults
@@ -822,29 +821,17 @@ fun LibraryScreen(
         }
     }
 
-    val primaryContainer = MaterialTheme.colorScheme.primaryContainer
-    val onPrimaryContainer = MaterialTheme.colorScheme.onPrimaryContainer
-    val gradientColorsDark = remember(primaryContainer) {
-        listOf(primaryContainer.copy(alpha = 0.5f), Color.Transparent).toImmutableList()
-    }
-    val gradientColorsLight = remember(onPrimaryContainer) {
-        listOf(onPrimaryContainer.copy(alpha = 0.2f), Color.Transparent).toImmutableList()
-    }
-
-    val gradientColors = if (dm) gradientColorsDark else gradientColorsLight
-
-    val gradientBrush = remember(gradientColors) {
-        Brush.verticalGradient(colors = gradientColors)
-    }
-
     val currentTabTitle = visibleCurrentTabId.displayTitle()
 
-    // Compact modern header (2026-12-27): soft gradient instead of the
-    // big pink block, rounded bottom edge, smaller title/tabs.
+    // Compact modern header: the gradient is derived from the current theme's colour
+    // scheme (primary/secondary containers), so it follows light/dark and the phone's
+    // dynamic/system colour instead of a fixed pink/red. Stronger in dark, softer in light.
+    val colorScheme = MaterialTheme.colorScheme
     val headerGradient = Brush.verticalGradient(
         colors = listOf(
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.38f),
-            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.18f)
+            colorScheme.primaryContainer.copy(alpha = if (dm) 0.55f else 0.42f),
+            colorScheme.secondaryContainer.copy(alpha = if (dm) 0.38f else 0.30f),
+            colorScheme.surfaceContainer.copy(alpha = 0.12f)
         )
     )
 
@@ -967,81 +954,34 @@ fun LibraryScreen(
                         }
                 }
                 if (!isCompactNavigation) {
-                    // Gliding pill (d3motion segmented-control): one
-                    // pill that glides between tabs with the row's
-                    // built-in spring, instead of each tab jumping its
-                    // own background. The tabs themselves paint no
-                    // background (paintBackground = false below).
-                    val showTabIndicator = true
-                    PrimaryScrollableTabRow(
-                        selectedTabIndex = currentTabIndex,
-                        modifier = Modifier.height(40.dp),
-                        containerColor = Color.Transparent,
-                        edgePadding = 8.dp,
-                        indicator = {
-                            if (showTabIndicator) {
-                                Box(
-                                    modifier = Modifier
-                                        .tabIndicatorOffset(
-                                            selectedTabIndex = currentTabIndex
-                                        )
-                                        .padding(2.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            // Container pair (see TabAnimation): a pale
-                                            // dynamic primary would make white tab text
-                                            // unreadable on this pill.
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        )
+                    // Draggable gliding pill (2026-12-27): selected tab bold and 10%
+                    // bigger on a pill that can be dragged between tabs; every tab
+                    // font 7% bigger than before. See LibraryTabRow.
+                    val tabLabels = tabTitles.map { rawId ->
+                        val tabId = rawId.toLibraryTabIdOrNull() ?: LibraryTabId.SONGS
+                        stringResource(tabId.titleRes)
+                            .uppercase(LocalLocale.current.platformLocale)
+                    }
+                    LibraryTabRow(
+                        labels = tabLabels,
+                        selectedIndex = currentTabIndex,
+                        onTabSelected = { index ->
+                            scope.launch {
+                                pagerState.animateScrollToPage(
+                                    targetPageForTabIndex(
+                                        currentPage = pagerState.currentPage,
+                                        targetTabIndex = index,
+                                        tabCount = tabTitles.size,
+                                        compactMode = isCompactNavigation
+                                    )
                                 )
                             }
                         },
-                        divider = {}
-                    ) {
-                        tabTitles.forEachIndexed { index, rawId ->
-                            val tabId = rawId.toLibraryTabIdOrNull() ?: LibraryTabId.SONGS
-                            TabAnimation(
-                                index = index,
-                                title = tabId.storageKey,
-                                selectedIndex = currentTabIndex,
-                                paintBackground = false,
-                                compact = true,
-                                onClick = {
-                                    scope.launch {
-                                        pagerState.animateScrollToPage(
-                                            targetPageForTabIndex(
-                                                currentPage = pagerState.currentPage,
-                                                targetTabIndex = index,
-                                                tabCount = tabTitles.size,
-                                                compactMode = isCompactNavigation
-                                            )
-                                        )
-                                    }
-                                }
-                            ) {
-                                Text(
-                                    text = stringResource(tabId.titleRes).uppercase(LocalLocale.current.platformLocale),
-                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.2.sp), // net -20% after section scale
-                                    fontWeight = if (currentTabIndex == index) FontWeight.Bold else FontWeight.Medium
-                                )
-                            }
-                        }
-                        Box(
-                            modifier = Modifier
-                                .width(40.dp)
-                                .height(36.dp)
-                                .clip(CircleShape)
-                                .clickable { showReorderTabsSheet = true },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                Icons.Default.Edit,
-                                contentDescription = stringResource(R.string.presentation_batch_d_reorder_tabs_cd),
-                                tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
+                        onEditTabsClick = { showReorderTabsSheet = true },
+                        editTabsContentDescription = stringResource(
+                            R.string.presentation_batch_d_reorder_tabs_cd
+                        )
+                    )
                 } else {
                     CompactLibraryPagerIndicator(
                         currentIndex = currentTabIndex,

@@ -46,6 +46,7 @@ import app.solina.player.ui.theme.GenreThemeUtils
 import app.solina.player.utils.DirectoryFilterUtils
 import app.solina.player.utils.GenreParser
 import app.solina.player.utils.LogUtils
+import app.solina.player.utils.NaturalSort
 import app.solina.player.utils.StorageType
 import app.solina.player.utils.StorageUtils
 import app.solina.player.utils.toHexString
@@ -96,7 +97,9 @@ class MusicRepositoryImpl @Inject constructor(
 
     companion object {
         /** Maximum number of search results to load at once to avoid memory issues with large libraries. */
-        private const val SEARCH_RESULTS_LIMIT = 100
+        // Ranked in SQL before this cap, so exact/prefix matches always survive; 500 keeps a
+        // one-letter query from materializing the whole library into the search list.
+        private const val SEARCH_RESULTS_LIMIT = 500
         private const val UNKNOWN_GENRE_NAME = "Unknown"
         private const val UNKNOWN_GENRE_ID = "unknown"
         /** Songs per by-id query, under SQLite's 999 bound-variable limit. */
@@ -565,14 +568,14 @@ class MusicRepositoryImpl @Inject constructor(
 
     override fun searchAlbums(query: String, minTracks: Int): Flow<List<Album>> {
         if (query.isBlank()) return flowOf(emptyList())
-        return musicDao.searchAlbums(query, emptyList(), false, minTracks).map { entities ->
+        return musicDao.searchAlbums(NaturalSort.searchText(query), emptyList(), false, minTracks).map { entities ->
             entities.map { it.toAlbum() }
         }.flowOn(Dispatchers.IO)
     }
 
     override fun searchArtists(query: String): Flow<List<Artist>> {
         if (query.isBlank()) return flowOf(emptyList())
-        return musicDao.searchArtists(query, emptyList(), false).map { entities ->
+        return musicDao.searchArtists(NaturalSort.searchText(query), emptyList(), false).map { entities ->
             entities.map { it.toArtist() }
         }.withFolderArtwork().flowOn(Dispatchers.IO)
     }
@@ -581,8 +584,20 @@ class MusicRepositoryImpl @Inject constructor(
         if (query.isBlank()) return emptyList()
         return playlistPreferencesRepository.userPlaylistsFlow.first()
             .filter { playlist ->
-                playlist.name.contains(query, ignoreCase = true)
+                NaturalSort.searchText(playlist.name).contains(NaturalSort.searchText(query))
             }
+            .sortedWith(
+                compareBy<Playlist> {
+                    val name = NaturalSort.searchText(it.name)
+                    val phrase = NaturalSort.searchText(query)
+                    when {
+                        name == phrase -> 0
+                        name.startsWith(phrase) -> 1
+                        name.contains(" $phrase") -> 2
+                        else -> 3
+                    }
+                }.thenBy { NaturalSort.key(it.name) }.thenBy { it.id }
+            )
     }
 
     override fun searchAll(query: String, filterType: SearchFilterType): Flow<List<SearchResultItem>> {

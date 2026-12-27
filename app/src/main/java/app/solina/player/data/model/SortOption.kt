@@ -121,6 +121,135 @@ sealed class SortOption(
         direction = SortDirection.Ascending
     )
 
+    object SongAlbumArtist : SortOption(
+        storageKey = "song_album_artist",
+        displayName = "Album Artist",
+        methodLabel = "Album Artist",
+        methodLabelRes = R.string.sort_method_album_artist,
+        methodKey = "song_album_artist",
+        direction = SortDirection.Ascending
+    )
+    object SongAlbumArtistDesc : SortOption(
+        storageKey = "song_album_artist_desc",
+        displayName = "Album Artist (Z-A)",
+        methodLabel = "Album Artist",
+        methodLabelRes = R.string.sort_method_album_artist,
+        methodKey = "song_album_artist",
+        direction = SortDirection.Descending
+    )
+    object SongMostPlayed : SortOption(
+        storageKey = "song_most_played",
+        displayName = "Most Played",
+        methodLabel = "Most Played",
+        methodLabelRes = R.string.sort_method_most_played,
+        methodKey = "song_most_played",
+        direction = SortDirection.Descending
+    )
+    object SongMostPlayedAsc : SortOption(
+        storageKey = "song_most_played_asc",
+        displayName = "Least Played",
+        methodLabel = "Most Played",
+        methodLabelRes = R.string.sort_method_most_played,
+        methodKey = "song_most_played",
+        direction = SortDirection.Ascending
+    )
+    object SongRecentlyPlayed : SortOption(
+        storageKey = "song_recently_played",
+        displayName = "Recently Played",
+        methodLabel = "Recently Played",
+        methodLabelRes = R.string.sort_method_recently_played,
+        methodKey = "song_recently_played",
+        direction = SortDirection.Descending
+    )
+    object SongRecentlyPlayedAsc : SortOption(
+        storageKey = "song_recently_played_asc",
+        displayName = "Least Recently Played",
+        methodLabel = "Recently Played",
+        methodLabelRes = R.string.sort_method_recently_played,
+        methodKey = "song_recently_played",
+        direction = SortDirection.Ascending
+    )
+    object SongYear : SortOption(
+        storageKey = "song_year",
+        displayName = "Year (Newest First)",
+        methodLabel = "Year",
+        methodLabelRes = R.string.sort_method_year,
+        methodKey = "song_year",
+        direction = SortDirection.Descending
+    )
+    object SongYearAsc : SortOption(
+        storageKey = "song_year_asc",
+        displayName = "Year (Oldest First)",
+        methodLabel = "Year",
+        methodLabelRes = R.string.sort_method_year,
+        methodKey = "song_year",
+        direction = SortDirection.Ascending
+    )
+    object SongFolder : SortOption(
+        storageKey = "song_folder",
+        displayName = "Folder",
+        methodLabel = "Folder",
+        methodLabelRes = R.string.sort_method_folder,
+        methodKey = "song_folder",
+        direction = SortDirection.Ascending
+    )
+    object SongFolderDesc : SortOption(
+        storageKey = "song_folder_desc",
+        displayName = "Folder (Z-A)",
+        methodLabel = "Folder",
+        methodLabelRes = R.string.sort_method_folder,
+        methodKey = "song_folder",
+        direction = SortDirection.Descending
+    )
+    object SongFileName : SortOption(
+        storageKey = "song_file_name",
+        displayName = "File Name",
+        methodLabel = "File Name",
+        methodLabelRes = R.string.sort_method_file_name,
+        methodKey = "song_file_name",
+        direction = SortDirection.Ascending
+    )
+    object SongFileNameDesc : SortOption(
+        storageKey = "song_file_name_desc",
+        displayName = "File Name (Z-A)",
+        methodLabel = "File Name",
+        methodLabelRes = R.string.sort_method_file_name,
+        methodKey = "song_file_name",
+        direction = SortDirection.Descending
+    )
+    object SongFavoritesFirst : SortOption(
+        storageKey = "song_favorites_first",
+        displayName = "Favorites First",
+        methodLabel = "Favorites First",
+        methodLabelRes = R.string.sort_method_favorites_first,
+        methodKey = "song_favorites_first",
+        direction = SortDirection.Descending
+    )
+    object SongFavoritesLast : SortOption(
+        storageKey = "song_favorites_last",
+        displayName = "Favorites Last",
+        methodLabel = "Favorites First",
+        methodLabelRes = R.string.sort_method_favorites_first,
+        methodKey = "song_favorites_first",
+        direction = SortDirection.Ascending
+    )
+    object SongFileSize : SortOption(
+        storageKey = "song_file_size",
+        displayName = "File Size (Largest First)",
+        methodLabel = "File Size",
+        methodLabelRes = R.string.sort_method_file_size,
+        methodKey = "song_file_size",
+        direction = SortDirection.Descending
+    )
+    object SongFileSizeAsc : SortOption(
+        storageKey = "song_file_size_asc",
+        displayName = "File Size (Smallest First)",
+        methodLabel = "File Size",
+        methodLabelRes = R.string.sort_method_file_size,
+        methodKey = "song_file_size",
+        direction = SortDirection.Ascending
+    )
+
     object AlbumTitleAZ : SortOption(
         storageKey = "album_title_az",
         displayName = "Title (A-Z)",
@@ -176,6 +305,14 @@ sealed class SortOption(
         methodLabelRes = R.string.sort_method_date_added,
         methodKey = "album_date_added",
         direction = SortDirection.Descending
+    )
+    object AlbumDateAddedAsc : SortOption(
+        storageKey = "album_date_added_asc",
+        displayName = "Date Added (Oldest First)",
+        methodLabel = "Date Added",
+        methodLabelRes = R.string.sort_method_date_added,
+        methodKey = "album_date_added",
+        direction = SortDirection.Ascending
     )
     object AlbumSizeAsc : SortOption(
         storageKey = "album_size_asc",
@@ -260,6 +397,55 @@ sealed class SortOption(
         direction = SortDirection.Ascending
     )
 
+    object PlaylistDateModified : SortOption(
+        storageKey = "playlist_date_modified",
+        displayName = "Date Modified",
+        methodLabel = "Date Modified",
+        methodLabelRes = R.string.sort_method_date_modified,
+        methodKey = "playlist_date_modified",
+        direction = SortDirection.Descending
+    )
+    object PlaylistDateModifiedAsc : SortOption(
+        storageKey = "playlist_date_modified_asc",
+        displayName = "Date Modified (Oldest First)",
+        methodLabel = "Date Modified",
+        methodLabelRes = R.string.sort_method_date_modified,
+        methodKey = "playlist_date_modified",
+        direction = SortDirection.Ascending
+    )
+    object PlaylistMostSongs : SortOption(
+        storageKey = "playlist_most_songs",
+        displayName = "Most Songs",
+        methodLabel = "Song Count",
+        methodLabelRes = R.string.sort_method_song_count,
+        methodKey = "playlist_song_count",
+        direction = SortDirection.Descending
+    )
+    object PlaylistFewestSongs : SortOption(
+        storageKey = "playlist_fewest_songs",
+        displayName = "Fewest Songs",
+        methodLabel = "Song Count",
+        methodLabelRes = R.string.sort_method_song_count,
+        methodKey = "playlist_song_count",
+        direction = SortDirection.Ascending
+    )
+    object PlaylistRecentlyPlayed : SortOption(
+        storageKey = "playlist_recently_played",
+        displayName = "Recently Played",
+        methodLabel = "Recently Played",
+        methodLabelRes = R.string.sort_method_recently_played,
+        methodKey = "playlist_recently_played",
+        direction = SortDirection.Descending
+    )
+    object PlaylistRecentlyPlayedAsc : SortOption(
+        storageKey = "playlist_recently_played_asc",
+        displayName = "Least Recently Played",
+        methodLabel = "Recently Played",
+        methodLabelRes = R.string.sort_method_recently_played,
+        methodKey = "playlist_recently_played",
+        direction = SortDirection.Ascending
+    )
+
     object LikedSongTitleAZ : SortOption(
         storageKey = "liked_title_az",
         displayName = "Title (A-Z)",
@@ -322,6 +508,167 @@ sealed class SortOption(
         methodLabel = "Date Liked",
         methodLabelRes = R.string.sort_method_date_liked,
         methodKey = "liked_date_liked",
+        direction = SortDirection.Ascending
+    )
+
+    object LikedSongAlbumArtist : SortOption(
+        storageKey = "liked_album_artist",
+        displayName = "Album Artist",
+        methodLabel = "Album Artist",
+        methodLabelRes = R.string.sort_method_album_artist,
+        methodKey = "liked_album_artist",
+        direction = SortDirection.Ascending
+    )
+    object LikedSongAlbumArtistDesc : SortOption(
+        storageKey = "liked_album_artist_desc",
+        displayName = "Album Artist (Z-A)",
+        methodLabel = "Album Artist",
+        methodLabelRes = R.string.sort_method_album_artist,
+        methodKey = "liked_album_artist",
+        direction = SortDirection.Descending
+    )
+    object LikedSongMostPlayed : SortOption(
+        storageKey = "liked_most_played",
+        displayName = "Most Played",
+        methodLabel = "Most Played",
+        methodLabelRes = R.string.sort_method_most_played,
+        methodKey = "liked_most_played",
+        direction = SortDirection.Descending
+    )
+    object LikedSongMostPlayedAsc : SortOption(
+        storageKey = "liked_most_played_asc",
+        displayName = "Least Played",
+        methodLabel = "Most Played",
+        methodLabelRes = R.string.sort_method_most_played,
+        methodKey = "liked_most_played",
+        direction = SortDirection.Ascending
+    )
+    object LikedSongRecentlyPlayed : SortOption(
+        storageKey = "liked_recently_played",
+        displayName = "Recently Played",
+        methodLabel = "Recently Played",
+        methodLabelRes = R.string.sort_method_recently_played,
+        methodKey = "liked_recently_played",
+        direction = SortDirection.Descending
+    )
+    object LikedSongRecentlyPlayedAsc : SortOption(
+        storageKey = "liked_recently_played_asc",
+        displayName = "Least Recently Played",
+        methodLabel = "Recently Played",
+        methodLabelRes = R.string.sort_method_recently_played,
+        methodKey = "liked_recently_played",
+        direction = SortDirection.Ascending
+    )
+    object LikedSongDateAdded : SortOption(
+        storageKey = "liked_date_added",
+        displayName = "Date Added",
+        methodLabel = "Date Added",
+        methodLabelRes = R.string.sort_method_date_added,
+        methodKey = "liked_date_added",
+        direction = SortDirection.Descending
+    )
+    object LikedSongDateAddedAsc : SortOption(
+        storageKey = "liked_date_added_asc",
+        displayName = "Date Added (Oldest First)",
+        methodLabel = "Date Added",
+        methodLabelRes = R.string.sort_method_date_added,
+        methodKey = "liked_date_added",
+        direction = SortDirection.Ascending
+    )
+    object LikedSongDateModified : SortOption(
+        storageKey = "liked_date_modified",
+        displayName = "Date Modified",
+        methodLabel = "Date Modified",
+        methodLabelRes = R.string.sort_method_date_modified,
+        methodKey = "liked_date_modified",
+        direction = SortDirection.Descending
+    )
+    object LikedSongDateModifiedAsc : SortOption(
+        storageKey = "liked_date_modified_asc",
+        displayName = "Date Modified (Oldest First)",
+        methodLabel = "Date Modified",
+        methodLabelRes = R.string.sort_method_date_modified,
+        methodKey = "liked_date_modified",
+        direction = SortDirection.Ascending
+    )
+    object LikedSongDuration : SortOption(
+        storageKey = "liked_duration",
+        displayName = "Duration",
+        methodLabel = "Duration",
+        methodLabelRes = R.string.sort_method_duration,
+        methodKey = "liked_duration",
+        direction = SortDirection.Descending
+    )
+    object LikedSongDurationAsc : SortOption(
+        storageKey = "liked_duration_asc",
+        displayName = "Duration (Shortest First)",
+        methodLabel = "Duration",
+        methodLabelRes = R.string.sort_method_duration,
+        methodKey = "liked_duration",
+        direction = SortDirection.Ascending
+    )
+    object LikedSongYear : SortOption(
+        storageKey = "liked_year",
+        displayName = "Year (Newest First)",
+        methodLabel = "Year",
+        methodLabelRes = R.string.sort_method_year,
+        methodKey = "liked_year",
+        direction = SortDirection.Descending
+    )
+    object LikedSongYearAsc : SortOption(
+        storageKey = "liked_year_asc",
+        displayName = "Year (Oldest First)",
+        methodLabel = "Year",
+        methodLabelRes = R.string.sort_method_year,
+        methodKey = "liked_year",
+        direction = SortDirection.Ascending
+    )
+    object LikedSongFolder : SortOption(
+        storageKey = "liked_folder",
+        displayName = "Folder",
+        methodLabel = "Folder",
+        methodLabelRes = R.string.sort_method_folder,
+        methodKey = "liked_folder",
+        direction = SortDirection.Ascending
+    )
+    object LikedSongFolderDesc : SortOption(
+        storageKey = "liked_folder_desc",
+        displayName = "Folder (Z-A)",
+        methodLabel = "Folder",
+        methodLabelRes = R.string.sort_method_folder,
+        methodKey = "liked_folder",
+        direction = SortDirection.Descending
+    )
+    object LikedSongFileName : SortOption(
+        storageKey = "liked_file_name",
+        displayName = "File Name",
+        methodLabel = "File Name",
+        methodLabelRes = R.string.sort_method_file_name,
+        methodKey = "liked_file_name",
+        direction = SortDirection.Ascending
+    )
+    object LikedSongFileNameDesc : SortOption(
+        storageKey = "liked_file_name_desc",
+        displayName = "File Name (Z-A)",
+        methodLabel = "File Name",
+        methodLabelRes = R.string.sort_method_file_name,
+        methodKey = "liked_file_name",
+        direction = SortDirection.Descending
+    )
+    object LikedSongFileSize : SortOption(
+        storageKey = "liked_file_size",
+        displayName = "File Size (Largest First)",
+        methodLabel = "File Size",
+        methodLabelRes = R.string.sort_method_file_size,
+        methodKey = "liked_file_size",
+        direction = SortDirection.Descending
+    )
+    object LikedSongFileSizeAsc : SortOption(
+        storageKey = "liked_file_size_asc",
+        displayName = "File Size (Smallest First)",
+        methodLabel = "File Size",
+        methodLabelRes = R.string.sort_method_file_size,
+        methodKey = "liked_file_size",
         direction = SortDirection.Ascending
     )
 
@@ -520,9 +867,239 @@ sealed class SortOption(
         direction = SortDirection.Ascending
     )
 
+    object GenreSongArtist : SortOption(
+        storageKey = "genre_song_artist",
+        displayName = "Artist",
+        methodLabel = "Artist",
+        methodLabelRes = R.string.sort_method_artist,
+        methodKey = "genre_song_artist",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongArtistDesc : SortOption(
+        storageKey = "genre_song_artist_desc",
+        displayName = "Artist (Z-A)",
+        methodLabel = "Artist",
+        methodLabelRes = R.string.sort_method_artist,
+        methodKey = "genre_song_artist",
+        direction = SortDirection.Descending
+    )
+    object GenreSongAlbum : SortOption(
+        storageKey = "genre_song_album",
+        displayName = "Album",
+        methodLabel = "Album",
+        methodLabelRes = R.string.sort_method_album,
+        methodKey = "genre_song_album",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongAlbumDesc : SortOption(
+        storageKey = "genre_song_album_desc",
+        displayName = "Album (Z-A)",
+        methodLabel = "Album",
+        methodLabelRes = R.string.sort_method_album,
+        methodKey = "genre_song_album",
+        direction = SortDirection.Descending
+    )
+    object GenreSongTitleAZ : SortOption(
+        storageKey = "genre_song_title_az",
+        displayName = "Title (A-Z)",
+        methodLabel = "Title",
+        methodLabelRes = R.string.sort_method_title,
+        methodKey = "genre_song_title",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongTitleZA : SortOption(
+        storageKey = "genre_song_title_za",
+        displayName = "Title (Z-A)",
+        methodLabel = "Title",
+        methodLabelRes = R.string.sort_method_title,
+        methodKey = "genre_song_title",
+        direction = SortDirection.Descending
+    )
+    object GenreSongAlbumArtist : SortOption(
+        storageKey = "genre_song_album_artist",
+        displayName = "Album Artist",
+        methodLabel = "Album Artist",
+        methodLabelRes = R.string.sort_method_album_artist,
+        methodKey = "genre_song_album_artist",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongAlbumArtistDesc : SortOption(
+        storageKey = "genre_song_album_artist_desc",
+        displayName = "Album Artist (Z-A)",
+        methodLabel = "Album Artist",
+        methodLabelRes = R.string.sort_method_album_artist,
+        methodKey = "genre_song_album_artist",
+        direction = SortDirection.Descending
+    )
+    object GenreSongMostPlayed : SortOption(
+        storageKey = "genre_song_most_played",
+        displayName = "Most Played",
+        methodLabel = "Most Played",
+        methodLabelRes = R.string.sort_method_most_played,
+        methodKey = "genre_song_most_played",
+        direction = SortDirection.Descending
+    )
+    object GenreSongMostPlayedAsc : SortOption(
+        storageKey = "genre_song_most_played_asc",
+        displayName = "Least Played",
+        methodLabel = "Most Played",
+        methodLabelRes = R.string.sort_method_most_played,
+        methodKey = "genre_song_most_played",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongRecentlyPlayed : SortOption(
+        storageKey = "genre_song_recently_played",
+        displayName = "Recently Played",
+        methodLabel = "Recently Played",
+        methodLabelRes = R.string.sort_method_recently_played,
+        methodKey = "genre_song_recently_played",
+        direction = SortDirection.Descending
+    )
+    object GenreSongRecentlyPlayedAsc : SortOption(
+        storageKey = "genre_song_recently_played_asc",
+        displayName = "Least Recently Played",
+        methodLabel = "Recently Played",
+        methodLabelRes = R.string.sort_method_recently_played,
+        methodKey = "genre_song_recently_played",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongDateAdded : SortOption(
+        storageKey = "genre_song_date_added",
+        displayName = "Date Added",
+        methodLabel = "Date Added",
+        methodLabelRes = R.string.sort_method_date_added,
+        methodKey = "genre_song_date_added",
+        direction = SortDirection.Descending
+    )
+    object GenreSongDateAddedAsc : SortOption(
+        storageKey = "genre_song_date_added_asc",
+        displayName = "Date Added (Oldest First)",
+        methodLabel = "Date Added",
+        methodLabelRes = R.string.sort_method_date_added,
+        methodKey = "genre_song_date_added",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongDateModified : SortOption(
+        storageKey = "genre_song_date_modified",
+        displayName = "Date Modified",
+        methodLabel = "Date Modified",
+        methodLabelRes = R.string.sort_method_date_modified,
+        methodKey = "genre_song_date_modified",
+        direction = SortDirection.Descending
+    )
+    object GenreSongDateModifiedAsc : SortOption(
+        storageKey = "genre_song_date_modified_asc",
+        displayName = "Date Modified (Oldest First)",
+        methodLabel = "Date Modified",
+        methodLabelRes = R.string.sort_method_date_modified,
+        methodKey = "genre_song_date_modified",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongDuration : SortOption(
+        storageKey = "genre_song_duration",
+        displayName = "Duration",
+        methodLabel = "Duration",
+        methodLabelRes = R.string.sort_method_duration,
+        methodKey = "genre_song_duration",
+        direction = SortDirection.Descending
+    )
+    object GenreSongDurationAsc : SortOption(
+        storageKey = "genre_song_duration_asc",
+        displayName = "Duration (Shortest First)",
+        methodLabel = "Duration",
+        methodLabelRes = R.string.sort_method_duration,
+        methodKey = "genre_song_duration",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongYear : SortOption(
+        storageKey = "genre_song_year",
+        displayName = "Year (Newest First)",
+        methodLabel = "Year",
+        methodLabelRes = R.string.sort_method_year,
+        methodKey = "genre_song_year",
+        direction = SortDirection.Descending
+    )
+    object GenreSongYearAsc : SortOption(
+        storageKey = "genre_song_year_asc",
+        displayName = "Year (Oldest First)",
+        methodLabel = "Year",
+        methodLabelRes = R.string.sort_method_year,
+        methodKey = "genre_song_year",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongFolder : SortOption(
+        storageKey = "genre_song_folder",
+        displayName = "Folder",
+        methodLabel = "Folder",
+        methodLabelRes = R.string.sort_method_folder,
+        methodKey = "genre_song_folder",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongFolderDesc : SortOption(
+        storageKey = "genre_song_folder_desc",
+        displayName = "Folder (Z-A)",
+        methodLabel = "Folder",
+        methodLabelRes = R.string.sort_method_folder,
+        methodKey = "genre_song_folder",
+        direction = SortDirection.Descending
+    )
+    object GenreSongFileName : SortOption(
+        storageKey = "genre_song_file_name",
+        displayName = "File Name",
+        methodLabel = "File Name",
+        methodLabelRes = R.string.sort_method_file_name,
+        methodKey = "genre_song_file_name",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongFileNameDesc : SortOption(
+        storageKey = "genre_song_file_name_desc",
+        displayName = "File Name (Z-A)",
+        methodLabel = "File Name",
+        methodLabelRes = R.string.sort_method_file_name,
+        methodKey = "genre_song_file_name",
+        direction = SortDirection.Descending
+    )
+    object GenreSongFavoritesFirst : SortOption(
+        storageKey = "genre_song_favorites_first",
+        displayName = "Favorites First",
+        methodLabel = "Favorites First",
+        methodLabelRes = R.string.sort_method_favorites_first,
+        methodKey = "genre_song_favorites_first",
+        direction = SortDirection.Descending
+    )
+    object GenreSongFavoritesLast : SortOption(
+        storageKey = "genre_song_favorites_last",
+        displayName = "Favorites Last",
+        methodLabel = "Favorites First",
+        methodLabelRes = R.string.sort_method_favorites_first,
+        methodKey = "genre_song_favorites_first",
+        direction = SortDirection.Ascending
+    )
+    object GenreSongFileSize : SortOption(
+        storageKey = "genre_song_file_size",
+        displayName = "File Size (Largest First)",
+        methodLabel = "File Size",
+        methodLabelRes = R.string.sort_method_file_size,
+        methodKey = "genre_song_file_size",
+        direction = SortDirection.Descending
+    )
+    object GenreSongFileSizeAsc : SortOption(
+        storageKey = "genre_song_file_size_asc",
+        displayName = "File Size (Smallest First)",
+        methodLabel = "File Size",
+        methodLabelRes = R.string.sort_method_file_size,
+        methodKey = "genre_song_file_size",
+        direction = SortDirection.Ascending
+    )
+
     val canFlipDirection: Boolean
         get() = direction != null && flipDirection().storageKey != storageKey
 
+    /**
+     * The option a method starts with when it is newly chosen. Lists above deliberately put
+     * that natural direction first for every method (newest/longest/largest first where that
+     * is the useful order, A-Z for names), so switching methods never inherits a direction.
+     */
     fun methodOption(): SortOption = defaultOptionByMethodKey[methodKey] ?: this
 
     fun resolveForDirection(targetDirection: SortDirection?): SortOption {
@@ -552,12 +1129,28 @@ sealed class SortOption(
                 SongArtistDesc,
                 SongAlbum,
                 SongAlbumDesc,
+                SongAlbumArtist,
+                SongAlbumArtistDesc,
+                SongMostPlayed,
+                SongMostPlayedAsc,
+                SongRecentlyPlayed,
+                SongRecentlyPlayedAsc,
                 SongDateAdded,
                 SongDateAddedAsc,
                 SongDateModified,
                 SongDateModifiedAsc,
                 SongDuration,
-                SongDurationAsc
+                SongDurationAsc,
+                SongYear,
+                SongYearAsc,
+                SongFolder,
+                SongFolderDesc,
+                SongFileName,
+                SongFileNameDesc,
+                SongFavoritesFirst,
+                SongFavoritesLast,
+                SongFileSize,
+                SongFileSizeAsc
             )
         }
 
@@ -570,8 +1163,9 @@ sealed class SortOption(
                 AlbumReleaseYear,
                 AlbumReleaseYearAsc,
                 AlbumDateAdded,
-                AlbumSizeAsc,
-                AlbumSizeDesc
+                AlbumDateAddedAsc,
+                AlbumSizeDesc,
+                AlbumSizeAsc
             )
         }
 
@@ -589,7 +1183,13 @@ sealed class SortOption(
                 PlaylistNameAZ,
                 PlaylistNameZA,
                 PlaylistDateCreated,
-                PlaylistDateCreatedAsc
+                PlaylistDateCreatedAsc,
+                PlaylistDateModified,
+                PlaylistDateModifiedAsc,
+                PlaylistMostSongs,
+                PlaylistFewestSongs,
+                PlaylistRecentlyPlayed,
+                PlaylistRecentlyPlayedAsc
             )
         }
 
@@ -597,10 +1197,10 @@ sealed class SortOption(
             listOf(
                 FolderNameAZ,
                 FolderNameZA,
-                FolderSongCountAsc,
                 FolderSongCountDesc,
-                FolderSubdirCountAsc,
-                FolderSubdirCountDesc
+                FolderSongCountAsc,
+                FolderSubdirCountDesc,
+                FolderSubdirCountAsc
             )
         }
 
@@ -625,14 +1225,34 @@ sealed class SortOption(
 
         val LIKED: List<SortOption> by lazy {
             listOf(
+                LikedSongDateLiked,
+                LikedSongDateLikedAsc,
                 LikedSongTitleAZ,
                 LikedSongTitleZA,
                 LikedSongArtist,
                 LikedSongArtistDesc,
                 LikedSongAlbum,
                 LikedSongAlbumDesc,
-                LikedSongDateLiked,
-                LikedSongDateLikedAsc
+                LikedSongAlbumArtist,
+                LikedSongAlbumArtistDesc,
+                LikedSongMostPlayed,
+                LikedSongMostPlayedAsc,
+                LikedSongRecentlyPlayed,
+                LikedSongRecentlyPlayedAsc,
+                LikedSongDateAdded,
+                LikedSongDateAddedAsc,
+                LikedSongDateModified,
+                LikedSongDateModifiedAsc,
+                LikedSongDuration,
+                LikedSongDurationAsc,
+                LikedSongYear,
+                LikedSongYearAsc,
+                LikedSongFolder,
+                LikedSongFolderDesc,
+                LikedSongFileName,
+                LikedSongFileNameDesc,
+                LikedSongFileSize,
+                LikedSongFileSizeAsc
             )
         }
 
@@ -645,8 +1265,42 @@ sealed class SortOption(
             )
         }
 
+        /** Songs inside one genre, using the same shared sheet and direction model. */
+        val GENRE_SONGS: List<SortOption> by lazy {
+            listOf(
+                GenreSongArtist,
+                GenreSongArtistDesc,
+                GenreSongAlbum,
+                GenreSongAlbumDesc,
+                GenreSongTitleAZ,
+                GenreSongTitleZA,
+                GenreSongAlbumArtist,
+                GenreSongAlbumArtistDesc,
+                GenreSongMostPlayed,
+                GenreSongMostPlayedAsc,
+                GenreSongRecentlyPlayed,
+                GenreSongRecentlyPlayedAsc,
+                GenreSongDateAdded,
+                GenreSongDateAddedAsc,
+                GenreSongDateModified,
+                GenreSongDateModifiedAsc,
+                GenreSongDuration,
+                GenreSongDurationAsc,
+                GenreSongYear,
+                GenreSongYearAsc,
+                GenreSongFolder,
+                GenreSongFolderDesc,
+                GenreSongFileName,
+                GenreSongFileNameDesc,
+                GenreSongFavoritesFirst,
+                GenreSongFavoritesLast,
+                GenreSongFileSize,
+                GenreSongFileSizeAsc
+            )
+        }
+
         private val ALL: List<SortOption> by lazy {
-            SONGS + ALBUMS + ARTISTS + PLAYLISTS + FOLDERS + FOLDER_SONGS + LIKED + GENRES
+            SONGS + ALBUMS + ARTISTS + PLAYLISTS + FOLDERS + FOLDER_SONGS + LIKED + GENRES + GENRE_SONGS
         }
 
         private val defaultOptionByMethodKey: Map<String, SortOption> by lazy {

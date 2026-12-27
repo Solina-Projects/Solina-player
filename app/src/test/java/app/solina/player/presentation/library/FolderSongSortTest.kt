@@ -177,6 +177,36 @@ class FolderSongSortTest {
         assertSame(songs, sortFolderSongs(songs, SortOption.FolderSongArtist))
     }
 
+    @Test
+    fun `title sort is natural across numbers symbols and Persian`() {
+        val songs = listOf(
+            song(id = "10", title = "Track 10"),
+            song(id = "2", title = "Track 2"),
+            song(id = "sym", title = "[Intro] Alpha"),
+            song(id = "fa2", title = "ب"),
+            song(id = "fa1", title = "الف")
+        )
+
+        assertEquals(
+            listOf("sym", "2", "10", "fa1", "fa2"),
+            ids(songs, SortOption.FolderSongTitleAZ)
+        )
+    }
+
+    @Test
+    fun `unknown artist and album sort last in both directions`() {
+        val songs = listOf(
+            song(id = "u", title = "A", artist = "<unknown>", album = "<unknown>"),
+            song(id = "b", title = "B", artist = "Beta", album = "Beta"),
+            song(id = "a", title = "C", artist = "Alpha", album = "Alpha")
+        )
+
+        assertEquals(listOf("a", "b", "u"), ids(songs, SortOption.FolderSongArtist))
+        assertEquals(listOf("b", "a", "u"), ids(songs, SortOption.FolderSongArtistDesc))
+        assertEquals(listOf("a", "b", "u"), ids(songs, SortOption.FolderSongAlbum))
+        assertEquals(listOf("b", "a", "u"), ids(songs, SortOption.FolderSongAlbumDesc))
+    }
+
     private fun ids(songs: List<Song>, option: SortOption): List<String> =
         sortFolderSongs(songs, option).map { it.id }
 

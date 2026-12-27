@@ -6,6 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import app.solina.player.data.model.Album
 import app.solina.player.utils.LocalArtworkUri
+import app.solina.player.utils.NaturalSort
 import app.solina.player.utils.normalizeMetadataTextOrEmpty
 
 @Entity(
@@ -14,7 +15,10 @@ import app.solina.player.utils.normalizeMetadataTextOrEmpty
         Index(value = ["title"], unique = false),
         Index(value = ["artist_id"], unique = false),
         Index(value = ["artist_name"], unique = false),
-        Index(value = ["album_artist"], unique = false)
+        Index(value = ["album_artist"], unique = false),
+        Index(value = ["title_sort_key"], unique = false),
+        Index(value = ["artist_sort_key"], unique = false),
+        Index(value = ["album_artist_sort_key"], unique = false)
     ]
 )
 data class AlbumEntity(
@@ -26,7 +30,17 @@ data class AlbumEntity(
     @ColumnInfo(name = "song_count") val songCount: Int,
     @ColumnInfo(name = "date_added") val dateAdded: Long,
     @ColumnInfo(name = "year") val year: Int,
-    @ColumnInfo(name = "album_artist") val albumArtist: String? = null
+    @ColumnInfo(name = "album_artist") val albumArtist: String? = null,
+    @ColumnInfo(name = "title_sort_key", defaultValue = "''")
+    val titleSortKey: String = NaturalSort.key(title),
+    @ColumnInfo(name = "artist_sort_key", defaultValue = "''")
+    val artistSortKey: String = NaturalSort.key(artistName),
+    @ColumnInfo(name = "album_artist_sort_key", defaultValue = "''")
+    val albumArtistSortKey: String = NaturalSort.albumArtistKey(albumArtist, artistName),
+    @ColumnInfo(name = "title_search_text", defaultValue = "''")
+    val titleSearchText: String = NaturalSort.searchText(title),
+    @ColumnInfo(name = "artist_search_text", defaultValue = "''")
+    val artistSearchText: String = NaturalSort.searchText(artistName)
 )
 
 fun AlbumEntity.toAlbum(): Album {

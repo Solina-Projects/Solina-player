@@ -15,4 +15,13 @@
     <string name="sort_method_date_created">تاریخ ساخت</string>
     <string name="sort_method_date_liked">تاریخ پسندیدن</string>
     <string name="sort_method_subfolder_count">تعداد زیرپوشه</string>
+    <string name="sort_method_most_played">پرپخش‌ترین</string>
+    <string name="sort_method_recently_played">اخیراً پخش‌شده</string>
+    <string name="sort_method_year">سال</string>
+    <string name="sort_method_folder">پوشه</string>
+    <string name="sort_method_file_name">نام فایل</string>
+    <string name="sort_method_favorites_first">علاقه‌مندی‌ها اول</string>
+    <string name="sort_method_file_size">حجم فایل</string>
+    <string name="queue_sort_title">مرتب‌سازی صف</string>
+    <string name="queue_sort_shuffle_again">تصادفی دوباره</string>
 </resources>

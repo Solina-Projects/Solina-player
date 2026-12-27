@@ -61,7 +61,8 @@ data class NavidromeSongEntity(
     @ColumnInfo(name = "mime_type") val mimeType: String?,
     val suffix: String?,
     val path: String,
-    @ColumnInfo(name = "date_added") val dateAdded: Long
+    @ColumnInfo(name = "date_added") val dateAdded: Long,
+    @ColumnInfo(name = "size_bytes", defaultValue = "0") val sizeBytes: Long = 0L
 )
 
 /**
@@ -87,6 +88,7 @@ fun NavidromeSongEntity.toSong(): Song {
         trackNumber = trackNumber,
         discNumber = CloudMusicUtils.normalizeDiscNumber(discNumber),
         dateAdded = dateAdded,
+        sizeBytes = sizeBytes,
         isFavorite = false,
         navidromeId = navidromeId
     )
@@ -119,6 +121,7 @@ fun NavidromeSong.toEntity(
         mimeType = resolvedMimeType,
         suffix = suffix,
         path = path,
-        dateAdded = dateAddedOr(nowMs)
+        dateAdded = dateAddedOr(nowMs),
+        sizeBytes = size?.takeIf { it > 0L } ?: 0L
     )
 }

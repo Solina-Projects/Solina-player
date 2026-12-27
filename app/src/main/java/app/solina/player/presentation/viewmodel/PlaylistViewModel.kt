@@ -17,6 +17,9 @@ import app.solina.player.data.playlist.M3uManager
 import app.solina.player.data.playlist.SmartPlaylistBuilder
 import app.solina.player.data.preferences.PlaylistPreferencesRepository
 import app.solina.player.data.repository.MusicRepository
+import app.solina.player.presentation.library.SongSortStats
+import app.solina.player.presentation.library.sortSongsByOption
+import app.solina.player.utils.NaturalSort
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -79,6 +82,9 @@ class PlaylistViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(PlaylistUiState())
     val uiState: StateFlow<PlaylistUiState> = _uiState.asStateFlow()
 
+    @Volatile
+    private var engagementStats: Map<String, DailyMixManager.SongEngagementStats> = emptyMap()
+
     private val _playlistCreationEvent = MutableSharedFlow<Boolean>(
         extraBufferCapacity = 1,
         onBufferOverflow = kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST
@@ -126,9 +132,15 @@ class PlaylistViewModel @Inject constructor(
             val initialSortOption = resolvePlaylistSortOption(initialSortOptionName)
             _uiState.update { it.copy(currentPlaylistSortOption = initialSortOption) }
 
+            engagementStats = dailyMixManager.getAllEngagementStats()
             playlistPreferencesRepository.userPlaylistsFlow.collect { playlists ->
                 val currentSortOption =
                     _uiState.value.currentPlaylistSortOption
+                if (currentSortOption == SortOption.PlaylistRecentlyPlayed ||
+                    currentSortOption == SortOption.PlaylistRecentlyPlayedAsc
+                ) {
+                    engagementStats = dailyMixManager.getAllEngagementStats()
+                }
                 val sortedPlaylists = sortPlaylistsList(playlists, currentSortOption)
                 _uiState.update { it.copy(playlists = sortedPlaylists.toImmutableList()) }
             }
@@ -176,9 +188,7 @@ class PlaylistViewModel @Inject constructor(
                         )
 
                         val folderSortOption = _uiState.value.currentPlaylistSongsSortOption
-                        val sortedFolderSongs = withContext(Dispatchers.Default) {
-                            applySortToSongs(songsList, folderSortOption)
-                        }
+                        val sortedFolderSongs = applySortToSongs(songsList, folderSortOption)
                         _uiState.update {
                             it.copy(
                                 currentPlaylistDetails = pseudoPlaylist,
@@ -213,9 +223,8 @@ class PlaylistViewModel @Inject constructor(
                         }
 
                         val orderedSongs = when (orderMode) {
-                            is PlaylistSongsOrderMode.Sorted -> withContext(Dispatchers.Default) {
+                            is PlaylistSongsOrderMode.Sorted ->
                                 applySortToSongs(songsList, orderMode.option)
-                            }
                             PlaylistSongsOrderMode.Manual -> songsList
                         }
 
@@ -677,6 +686,15 @@ class PlaylistViewModel @Inject constructor(
         _uiState.update { it.copy(playlists = sortedPlaylists.toImmutableList()) }
 
         viewModelScope.launch {
+            if (sortOption == SortOption.PlaylistRecentlyPlayed ||
+                sortOption == SortOption.PlaylistRecentlyPlayedAsc
+            ) {
+                engagementStats = dailyMixManager.getAllEngagementStats()
+                if (_uiState.value.currentPlaylistSortOption == sortOption) {
+                    val resorted = sortPlaylistsList(_uiState.value.playlists, sortOption)
+                    _uiState.update { it.copy(playlists = resorted.toImmutableList()) }
+                }
+            }
             playlistPreferencesRepository.setPlaylistsSortOption(sortOption.storageKey)
         }
     }
@@ -699,9 +717,7 @@ class PlaylistViewModel @Inject constructor(
 
         val currentSongs = _uiState.value.currentPlaylistSongs
         viewModelScope.launch {
-            val sortedSongs = withContext(Dispatchers.Default) {
-                sortSongsList(currentSongs, sortOption)
-            }
+            val sortedSongs = sortSongsList(currentSongs, sortOption)
 
             _uiState.update {
                 if (playlistId != it.currentPlaylistDetails?.id) {
@@ -751,7 +767,7 @@ class PlaylistViewModel @Inject constructor(
         return songs + subFolders.flatMap { it.collectAllSongs() }
     }
 
-    private fun applySortToSongs(songs: List<Song>, sortOption: SortOption): List<Song> {
+    private suspend fun applySortToSongs(songs: List<Song>, sortOption: SortOption): List<Song> {
         return sortSongsList(songs, sortOption)
     }
 
@@ -759,101 +775,87 @@ class PlaylistViewModel @Inject constructor(
         playlists: List<app.solina.player.data.model.Playlist>,
         sortOption: SortOption
     ): List<app.solina.player.data.model.Playlist> {
+        val nameTieBreak =
+            compareBy<app.solina.player.data.model.Playlist> { NaturalSort.key(it.name) }
+                .thenByDescending { it.lastModified }
+                .thenBy { it.id }
+        fun unknownBucket(playlist: app.solina.player.data.model.Playlist): Int =
+            if (NaturalSort.isUnknown(playlist.name)) 1 else 0
+        fun lastPlayed(playlist: app.solina.player.data.model.Playlist): Long =
+            playlist.songIds.maxOfOrNull { songId ->
+                engagementStats[songId]?.lastPlayedTimestamp ?: 0L
+            } ?: 0L
         return when (sortOption) {
             SortOption.PlaylistNameAZ -> playlists.sortedWith(
-                compareBy<app.solina.player.data.model.Playlist> { it.name.lowercase() }
-                    .thenByDescending { it.lastModified }
-                    .thenBy { it.id }
+                compareBy<app.solina.player.data.model.Playlist> { unknownBucket(it) }
+                    .then(nameTieBreak)
             )
             SortOption.PlaylistNameZA -> playlists.sortedWith(
-                compareByDescending<app.solina.player.data.model.Playlist> { it.name.lowercase() }
+                compareBy<app.solina.player.data.model.Playlist> { unknownBucket(it) }
+                    .thenByDescending { NaturalSort.key(it.name) }
                     .thenByDescending { it.lastModified }
                     .thenBy { it.id }
             )
+            // Date Created is honest now: it uses createdAt, not lastModified.
             SortOption.PlaylistDateCreated -> playlists.sortedWith(
-                compareByDescending<app.solina.player.data.model.Playlist> { it.lastModified }
-                    .thenBy { it.name.lowercase() }
-                    .thenBy { it.id }
+                compareByDescending<app.solina.player.data.model.Playlist> { it.createdAt }
+                    .then(nameTieBreak)
             )
             SortOption.PlaylistDateCreatedAsc -> playlists.sortedWith(
+                compareBy<app.solina.player.data.model.Playlist> { it.createdAt }
+                    .then(nameTieBreak)
+            )
+            SortOption.PlaylistDateModified -> playlists.sortedWith(
+                compareByDescending<app.solina.player.data.model.Playlist> { it.lastModified }
+                    .then(nameTieBreak)
+            )
+            SortOption.PlaylistDateModifiedAsc -> playlists.sortedWith(
                 compareBy<app.solina.player.data.model.Playlist> { it.lastModified }
-                    .thenBy { it.name.lowercase() }
-                    .thenBy { it.id }
+                    .then(nameTieBreak)
             )
-            else -> playlists.sortedWith(
-                compareBy<app.solina.player.data.model.Playlist> { it.name.lowercase() }
-                    .thenByDescending { it.lastModified }
-                    .thenBy { it.id }
+            SortOption.PlaylistMostSongs -> playlists.sortedWith(
+                compareByDescending<app.solina.player.data.model.Playlist> { it.songIds.size }
+                    .then(nameTieBreak)
             )
+            SortOption.PlaylistFewestSongs -> playlists.sortedWith(
+                compareBy<app.solina.player.data.model.Playlist> { it.songIds.size }
+                    .then(nameTieBreak)
+            )
+            SortOption.PlaylistRecentlyPlayed -> playlists.sortedWith(
+                compareBy<app.solina.player.data.model.Playlist> {
+                    if (lastPlayed(it) <= 0L) 1 else 0
+                }.thenByDescending { lastPlayed(it) }.then(nameTieBreak)
+            )
+            SortOption.PlaylistRecentlyPlayedAsc -> playlists.sortedWith(
+                compareBy<app.solina.player.data.model.Playlist> {
+                    if (lastPlayed(it) <= 0L) 1 else 0
+                }.thenBy { lastPlayed(it) }.then(nameTieBreak)
+            )
+            else -> playlists.sortedWith(nameTieBreak)
         }
     }
 
-    private fun sortSongsList(
+    private suspend fun sortSongsList(
         songs: List<Song>,
         sortOption: SortOption
     ): List<Song> {
-        return when (sortOption) {
-            SortOption.SongTitleAZ -> songs.sortedWith(
-                compareBy<Song> { it.title.lowercase() }
-                    .thenBy { it.artist.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongTitleZA -> songs.sortedWith(
-                compareByDescending<Song> { it.title.lowercase() }
-                    .thenBy { it.artist.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongArtist -> songs.sortedWith(
-                compareBy<Song> { it.artist.lowercase() }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongArtistDesc -> songs.sortedWith(
-                compareByDescending<Song> { it.artist.lowercase() }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongAlbum -> songs.sortedWith(
-                compareBy<Song> { it.album.lowercase() }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongAlbumDesc -> songs.sortedWith(
-                compareByDescending<Song> { it.album.lowercase() }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongDuration -> songs.sortedWith(
-                compareByDescending<Song> { it.duration }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongDurationAsc -> songs.sortedWith(
-                compareBy<Song> { it.duration }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongDateAdded -> songs.sortedWith(
-                compareByDescending<Song> { it.dateAdded }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongDateAddedAsc -> songs.sortedWith(
-                compareBy<Song> { it.dateAdded }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongDateModified -> songs.sortedWith(
-                compareByDescending<Song> { it.dateModified }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
-            )
-            SortOption.SongDateModifiedAsc -> songs.sortedWith(
-                compareBy<Song> { it.dateModified }
-                    .thenBy { it.title.lowercase() }
-                    .thenBy { it.id }
-            )
-            else -> songs
+        val needsStats = sortOption == SortOption.SongMostPlayed ||
+            sortOption == SortOption.SongMostPlayedAsc ||
+            sortOption == SortOption.SongRecentlyPlayed ||
+            sortOption == SortOption.SongRecentlyPlayedAsc
+        val stats = if (needsStats) {
+            dailyMixManager.getAllEngagementStats().mapValues { (_, value) ->
+                SongSortStats(
+                    playCount = value.playCount,
+                    totalPlayDurationMs = value.totalPlayDurationMs,
+                    lastPlayedTimestamp = value.lastPlayedTimestamp
+                )
+            }
+        } else {
+            emptyMap()
+        }
+        return withContext(Dispatchers.Default) {
+            sortSongsByOption(songs, sortOption, stats)
         }
     }
 

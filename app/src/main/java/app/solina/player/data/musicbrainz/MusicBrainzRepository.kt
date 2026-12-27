@@ -2,6 +2,7 @@ package app.solina.player.data.musicbrainz
 
 import app.solina.player.data.database.MusicDao
 import app.solina.player.data.model.Song
+import app.solina.player.utils.NaturalSort
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,12 @@ class MusicBrainzRepository @Inject constructor(
             year = match.year,
             recordingId = match.recordingId,
             releaseId = match.releaseId,
-            artistId = match.artistId
+            artistId = match.artistId,
+            titleSortKey = NaturalSort.key(match.title),
+            artistSortKey = NaturalSort.key(match.artist),
+            albumSortKey = NaturalSort.key(match.album),
+            titleSearchText = NaturalSort.searchText(match.title),
+            artistSearchText = NaturalSort.searchText(match.artist)
         )
     }
 }

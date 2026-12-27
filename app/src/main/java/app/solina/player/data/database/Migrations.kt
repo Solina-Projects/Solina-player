@@ -2,6 +2,7 @@ package app.solina.player.data.database
 
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import app.solina.player.utils.NaturalSort
 
 /**
  * Returns true if [table] already has a column named [column].
@@ -197,5 +198,176 @@ val MIGRATION_5_6 = object : Migration(5, 6) {
         db.execSQL(
             "CREATE INDEX `index_playlist_songs_song_id` ON `playlist_songs` (`song_id`)"
         )
+    }
+}
+
+
+/**
+ * v6 -> v7: natural sort keys, normalized search text, and stored file sizes.
+ *
+ * Every column is additive with a safe default, then existing rows are backfilled in Kotlin so
+ * Persian/Arabic titles order by the Persian alphabet immediately after the upgrade, before
+ * any rescan. `size_bytes` starts at 0 (unknown, sorted last) for existing rows; the next
+ * MediaStore/cloud sync fills it from MediaStore SIZE / the server's size field. No table is
+ * dropped or rebuilt, so favorites, playlists, engagements, and lyrics are untouched.
+ */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        val songTextColumns = listOf(
+            "title_sort_key",
+            "artist_sort_key",
+            "album_sort_key",
+            "album_artist_sort_key",
+            "folder_sort_key",
+            "file_name_sort_key",
+            "title_search_text",
+            "artist_search_text"
+        )
+        db.addColumnIfMissing("songs", "size_bytes", "`size_bytes` INTEGER NOT NULL DEFAULT 0")
+        songTextColumns.forEach { column ->
+            db.addColumnIfMissing("songs", column, "`$column` TEXT NOT NULL DEFAULT ''")
+        }
+        listOf(
+            "title_sort_key",
+            "artist_sort_key",
+            "album_artist_sort_key",
+            "title_search_text",
+            "artist_search_text"
+        ).forEach { column ->
+            db.addColumnIfMissing("albums", column, "`$column` TEXT NOT NULL DEFAULT ''")
+        }
+        db.addColumnIfMissing(
+            "artists",
+            "name_sort_key",
+            "`name_sort_key` TEXT NOT NULL DEFAULT ''"
+        )
+        db.addColumnIfMissing(
+            "artists",
+            "name_search_text",
+            "`name_search_text` TEXT NOT NULL DEFAULT ''"
+        )
+        db.addColumnIfMissing(
+            "navidrome_songs",
+            "size_bytes",
+            "`size_bytes` INTEGER NOT NULL DEFAULT 0"
+        )
+        db.addColumnIfMissing(
+            "jellyfin_songs",
+            "size_bytes",
+            "`size_bytes` INTEGER NOT NULL DEFAULT 0"
+        )
+
+        backfillSongSortKeys(db)
+        backfillAlbumSortKeys(db)
+        backfillArtistSortKeys(db)
+
+        listOf(
+            "title_sort_key",
+            "artist_sort_key",
+            "album_sort_key",
+            "album_artist_sort_key",
+            "folder_sort_key",
+            "file_name_sort_key",
+            "size_bytes"
+        ).forEach { column ->
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_songs_$column` ON `songs` (`$column`)"
+            )
+        }
+        listOf("title_sort_key", "artist_sort_key", "album_artist_sort_key").forEach { column ->
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_albums_$column` ON `albums` (`$column`)"
+            )
+        }
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_artists_name_sort_key` " +
+                "ON `artists` (`name_sort_key`)"
+        )
+    }
+
+    private fun backfillSongSortKeys(db: SupportSQLiteDatabase) {
+        val rows = mutableListOf<Array<Any?>>()
+        db.query(
+            "SELECT id, title, artist_name, album_name, album_artist, " +
+                "parent_directory_path, file_path FROM songs"
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val title = cursor.getString(1).orEmpty()
+                val artist = cursor.getString(2).orEmpty()
+                val album = cursor.getString(3).orEmpty()
+                val albumArtist = if (cursor.isNull(4)) null else cursor.getString(4)
+                val parent = cursor.getString(5).orEmpty()
+                val filePath = cursor.getString(6).orEmpty()
+                rows.add(
+                    arrayOf(
+                        NaturalSort.key(title),
+                        NaturalSort.key(artist),
+                        NaturalSort.key(album),
+                        NaturalSort.albumArtistKey(albumArtist, artist),
+                        NaturalSort.folderKey(parent),
+                        NaturalSort.fileNameKey(filePath),
+                        NaturalSort.searchText(title),
+                        NaturalSort.searchText(artist),
+                        cursor.getLong(0)
+                    )
+                )
+            }
+        }
+        rows.forEach { row ->
+            db.execSQL(
+                "UPDATE songs SET title_sort_key = ?, artist_sort_key = ?, " +
+                    "album_sort_key = ?, album_artist_sort_key = ?, folder_sort_key = ?, " +
+                    "file_name_sort_key = ?, title_search_text = ?, artist_search_text = ? " +
+                    "WHERE id = ?",
+                row
+            )
+        }
+    }
+
+    private fun backfillAlbumSortKeys(db: SupportSQLiteDatabase) {
+        val rows = mutableListOf<Array<Any?>>()
+        db.query("SELECT id, title, artist_name, album_artist FROM albums").use { cursor ->
+            while (cursor.moveToNext()) {
+                val title = cursor.getString(1).orEmpty()
+                val artist = cursor.getString(2).orEmpty()
+                val albumArtist = if (cursor.isNull(3)) null else cursor.getString(3)
+                rows.add(
+                    arrayOf(
+                        NaturalSort.key(title),
+                        NaturalSort.key(artist),
+                        NaturalSort.albumArtistKey(albumArtist, artist),
+                        NaturalSort.searchText(title),
+                        NaturalSort.searchText(artist),
+                        cursor.getLong(0)
+                    )
+                )
+            }
+        }
+        rows.forEach { row ->
+            db.execSQL(
+                "UPDATE albums SET title_sort_key = ?, artist_sort_key = ?, " +
+                    "album_artist_sort_key = ?, title_search_text = ?, " +
+                    "artist_search_text = ? WHERE id = ?",
+                row
+            )
+        }
+    }
+
+    private fun backfillArtistSortKeys(db: SupportSQLiteDatabase) {
+        val rows = mutableListOf<Array<Any?>>()
+        db.query("SELECT id, name FROM artists").use { cursor ->
+            while (cursor.moveToNext()) {
+                rows.add(
+                    arrayOf(
+                        NaturalSort.key(cursor.getString(1).orEmpty()),
+                        NaturalSort.searchText(cursor.getString(1).orEmpty()),
+                        cursor.getLong(0)
+                    )
+                )
+            }
+        }
+        rows.forEach { row ->
+            db.execSQL("UPDATE artists SET name_sort_key = ?, name_search_text = ? WHERE id = ?", row)
+        }
     }
 }

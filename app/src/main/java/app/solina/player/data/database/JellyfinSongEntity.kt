@@ -34,7 +34,8 @@ data class JellyfinSongEntity(
     val bitRate: Int?,
     @ColumnInfo(name = "mime_type") val mimeType: String?,
     val path: String,
-    @ColumnInfo(name = "date_added") val dateAdded: Long
+    @ColumnInfo(name = "date_added") val dateAdded: Long,
+    @ColumnInfo(name = "size_bytes", defaultValue = "0") val sizeBytes: Long = 0L
 )
 
 fun JellyfinSongEntity.toSong(): Song {
@@ -57,6 +58,7 @@ fun JellyfinSongEntity.toSong(): Song {
         trackNumber = trackNumber,
         discNumber = CloudMusicUtils.normalizeDiscNumber(discNumber),
         dateAdded = dateAdded,
+        sizeBytes = sizeBytes,
         isFavorite = false
     )
 }
@@ -80,6 +82,7 @@ fun JellyfinSong.toEntity(playlistId: String): JellyfinSongEntity {
         bitRate = bitRate,
         mimeType = resolvedMimeType,
         path = path,
-        dateAdded = System.currentTimeMillis()
+        dateAdded = System.currentTimeMillis(),
+        sizeBytes = size?.takeIf { it > 0L } ?: 0L
     )
 }

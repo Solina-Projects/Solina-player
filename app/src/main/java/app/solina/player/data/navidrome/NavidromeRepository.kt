@@ -852,6 +852,7 @@ class NavidromeRepository @Inject constructor(
                     mimeType = navidromeSong.mimeType,
                     bitrate = navidromeSong.bitRate?.let { it * 1000 },
                     sampleRate = null,
+                    sizeBytes = navidromeSong.sizeBytes,
                     sourceType = SourceType.NAVIDROME
                 )
             )

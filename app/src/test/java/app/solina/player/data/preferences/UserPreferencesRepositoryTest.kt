@@ -632,6 +632,50 @@ class UserPreferencesRepositoryTest {
         }
     }
 
+    @Test
+    fun `migrateFoldersTabSecond migrates only the untouched old default`() = runTest {
+        withRepository { repository ->
+            repository.saveLibraryTabsOrder(
+                """["SONGS","ALBUMS","ARTIST","PLAYLISTS","FOLDERS","LIKED","GENRES"]"""
+            )
+            repository.saveLastLibraryTabIndex(4) // FOLDERS in the old order
+            repository.migrateFoldersTabSecond()
+
+            assertEquals(
+                listOf("SONGS", "FOLDERS", "ALBUMS", "ARTIST", "PLAYLISTS", "LIKED", "GENRES"),
+                repository.storedLibraryTabsOrder()
+            )
+            // The remembered tab follows FOLDERS to its new place.
+            assertEquals(1, repository.lastLibraryTabIndexFlow.first())
+        }
+        withRepository { repository ->
+            val custom = """["LIKED","SONGS","GENRES","ALBUMS","ARTIST","PLAYLISTS","FOLDERS"]"""
+            repository.saveLibraryTabsOrder(custom)
+            repository.migrateFoldersTabSecond()
+
+            assertEquals(custom, repository.libraryTabsOrderFlow.first())
+        }
+        withRepository { repository ->
+            repository.migrateFoldersTabSecond()
+            assertNull(repository.libraryTabsOrderFlow.first())
+        }
+    }
+
+    @Test
+    fun `genre songs sort option defaults to artist and persists`() = runTest {
+        withRepository { repository ->
+            assertEquals(
+                SortOption.GenreSongArtist.storageKey,
+                repository.genreSongsSortOptionFlow.first()
+            )
+            repository.setGenreSongsSortOption(SortOption.GenreSongMostPlayed.storageKey)
+            assertEquals(
+                SortOption.GenreSongMostPlayed.storageKey,
+                repository.genreSongsSortOptionFlow.first()
+            )
+        }
+    }
+
     private suspend fun TestScope.withRepository(block: suspend (UserPreferencesRepository) -> Unit) {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {
