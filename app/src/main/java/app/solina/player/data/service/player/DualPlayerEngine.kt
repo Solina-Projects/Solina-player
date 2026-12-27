@@ -801,8 +801,7 @@ class DualPlayerEngine @Inject constructor(
                 android.media.AudioAttributes.USAGE_ALARM,
                 android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE,
                 android.media.AudioAttributes.USAGE_VOICE_COMMUNICATION,
-                android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_REQUEST ->
-                    config.isActive
+                android.media.AudioAttributes.USAGE_NOTIFICATION_COMMUNICATION_REQUEST -> true
                 else -> false
             }
         }

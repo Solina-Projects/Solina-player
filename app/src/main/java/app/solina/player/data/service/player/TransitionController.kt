@@ -142,7 +142,6 @@ class TransitionController @Inject constructor(
         // Same for the repeat-count hold (PS Music ideas).
         scope.launch {
             engine.repeatCountSuppressCrossfade
-                .distinctUntilChanged()
                 .drop(1)
                 .collect {
                     if (engine.isTransitionRunning()) return@collect
