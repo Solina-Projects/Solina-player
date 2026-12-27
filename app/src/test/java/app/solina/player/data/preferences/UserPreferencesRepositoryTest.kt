@@ -40,6 +40,26 @@ class UserPreferencesRepositoryTest {
 
 
     @Test
+    fun `last playback kind follows music and even short video playback`() = runTest {
+        withRepository { repository ->
+            assertNull(repository.lastPlaybackKindFlow.first())
+
+            repository.saveMusicResume("song", 12_000L)
+            assertEquals(LastPlaybackKind.MUSIC, repository.lastPlaybackKindFlow.first())
+            assertTrue(repository.lastPlaybackAtMsFlow.first() > 0L)
+
+            // This video is too short to replace the resume entry, but it
+            // was still played last and must own the floating bar.
+            repository.saveVideoProgress("short", 8_000L, 60_000L, "Short")
+            assertEquals(LastPlaybackKind.VIDEO, repository.lastPlaybackKindFlow.first())
+            assertNull(repository.videoResumeUriFlow.first())
+
+            repository.markLastPlaybackKind(LastPlaybackKind.MUSIC)
+            assertEquals(LastPlaybackKind.MUSIC, repository.lastPlaybackKindFlow.first())
+        }
+    }
+
+    @Test
     fun `keep screen awake while playing is opt-in and persists`() = runTest {
         val tempDir = Files.createTempDirectory("user-preferences-repository-test")
         try {

@@ -53,6 +53,7 @@ import app.solina.player.presentation.library.QueueSortMode
 import app.solina.player.data.model.toLibraryTabIdOrNull
 import app.solina.player.data.provider.SharedArtworkContentProvider
 import app.solina.player.data.preferences.CarouselStyle
+import app.solina.player.data.preferences.LastPlaybackKind
 import app.solina.player.data.preferences.LibraryNavigationMode
 import app.solina.player.data.preferences.NavBarStyle
 import app.solina.player.data.preferences.FullPlayerLoadingTweaks
@@ -1104,6 +1105,11 @@ class PlayerViewModel @Inject constructor(
         userPreferencesRepository.musicResumeAtMsFlow
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0L)
 
+    /** Most recently used playback surface, shared by Home and the floating bar. */
+    val lastPlaybackKind: StateFlow<LastPlaybackKind?> =
+        userPreferencesRepository.lastPlaybackKindFlow
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     /** Null until the first genre list arrives, so the Genres tab can tell loading from empty. */
     private val loadedGenres: StateFlow<ImmutableList<Genre>?> = libraryStateHolder.genres
         .stateIn(
@@ -1927,10 +1933,15 @@ class PlayerViewModel @Inject constructor(
      * new play, so it must not get a fresh resume timestamp. Without
      * this, every restart re-stamped the music resume with "now" and the
      * monitor's timestamp tie-break always picked the song over a more
-     * recently played video.
+     * recently played video. The restored song can also arrive after the
+     * first (empty) emission while the media controller connects, so a
+     * paused first appearance of the persisted resume song is seeded too.
      */
     private fun startMusicResumeSaver() {
         viewModelScope.launch {
+            val persistedResumeSongId =
+                userPreferencesRepository.musicResumeSongIdFlow.first()
+            var awaitingRestoredSong = persistedResumeSongId != null
             var lastSongId: String? = null
             var lastIsPlaying = false
             var lastSavedAtMs = 0L
@@ -1942,6 +1953,9 @@ class PlayerViewModel @Inject constructor(
                     seeded = true
                     lastSongId = songId
                     lastIsPlaying = isPlaying
+                    if (songId != null && songId != persistedResumeSongId) {
+                        awaitingRestoredSong = false
+                    }
                     return@collect
                 }
                 if (songId == null) {
@@ -1949,11 +1963,23 @@ class PlayerViewModel @Inject constructor(
                     lastIsPlaying = isPlaying
                     return@collect
                 }
+                if (awaitingRestoredSong) {
+                    awaitingRestoredSong = false
+                    if (songId == persistedResumeSongId && !isPlaying) {
+                        lastSongId = songId
+                        lastIsPlaying = false
+                        return@collect
+                    }
+                }
                 val now = System.currentTimeMillis()
                 val songChanged = songId != lastSongId
+                val justStarted = !lastIsPlaying && isPlaying
                 val justPaused = lastIsPlaying && !isPlaying
                 val dueForPeriodicSave = isPlaying && now - lastSavedAtMs >= 15_000L
-                if (songChanged || justPaused || dueForPeriodicSave) {
+                // justStarted also marks music as the last-used surface
+                // immediately; without it, resuming the same song after a
+                // video only became "last played" at pause/periodic save.
+                if (songChanged || justStarted || justPaused || dueForPeriodicSave) {
                     lastSavedAtMs = now
                     userPreferencesRepository.saveMusicResume(
                         songId,

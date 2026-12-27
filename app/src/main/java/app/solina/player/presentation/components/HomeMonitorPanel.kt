@@ -67,6 +67,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import app.solina.player.R
 import app.solina.player.data.model.Song
 import app.solina.player.data.model.VideoItem
+import app.solina.player.data.preferences.LastPlaybackKind
 import app.solina.player.data.preferences.SeekBarStyleNames
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
 import app.solina.player.presentation.viewmodel.PlayerViewModel
@@ -120,6 +121,7 @@ fun HomeMonitorPanel(
     lastPlayedPositionMs: Long,
     musicResumeAtMs: Long,
     videoResumeAtMs: Long,
+    lastPlaybackKind: LastPlaybackKind?,
     videoResumePositionMs: Long,
     onResumeLastPlayedSong: (Song, Long) -> Unit,
     onStepLastPlayedSong: (Song, Int) -> Unit,
@@ -156,7 +158,21 @@ fun HomeMonitorPanel(
         scopeMode == HomeMode.VIDEO && activeVideo != null -> MonitorMode.VIDEO
         scopeMode == HomeMode.AUDIO && monitorSong != null -> MonitorMode.MUSIC
         monitorSong != null && activeVideo != null ->
-            if (musicResumeAtMs >= videoResumeAtMs) MonitorMode.MUSIC else MonitorMode.VIDEO
+            if (
+                resolveFloatingPlaybackKind(
+                    hasMusic = true,
+                    hasVideo = true,
+                    isMusicPlaying = isMusicPlaying,
+                    isVideoPlaying = inlineIsPlaying,
+                    lastPlaybackKind = lastPlaybackKind,
+                    musicResumeAtMs = musicResumeAtMs,
+                    videoResumeAtMs = videoResumeAtMs
+                ) == LastPlaybackKind.VIDEO
+            ) {
+                MonitorMode.VIDEO
+            } else {
+                MonitorMode.MUSIC
+            }
         monitorSong != null -> MonitorMode.MUSIC
         activeVideo != null -> MonitorMode.VIDEO
         else -> MonitorMode.HERO

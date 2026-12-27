@@ -271,6 +271,7 @@ fun HomeScreen(
     val musicResumeSongId by playerViewModel.musicResumeSongId.collectAsStateWithLifecycle()
     val musicResumePositionMs by playerViewModel.musicResumePositionMs.collectAsStateWithLifecycle()
     val musicResumeAtMs by playerViewModel.musicResumeAtMs.collectAsStateWithLifecycle()
+    val lastPlaybackKind by playerViewModel.lastPlaybackKind.collectAsStateWithLifecycle()
     val allSongs by playerViewModel.allSongsFlow.collectAsStateWithLifecycle()
 
     val isSectionVisible: (HomeSectionId) -> Boolean = { id ->
@@ -781,6 +782,7 @@ fun HomeScreen(
                                 lastPlayedPositionMs = musicResumePositionMs,
                                 musicResumeAtMs = musicResumeAtMs,
                                 videoResumeAtMs = videoResumeAtMs,
+                                lastPlaybackKind = lastPlaybackKind,
                                 videoResumePositionMs = videoResumePositionMs,
                                 onResumeLastPlayedSong = { song, position ->
                                     resumeLastPlayedSong(song, position)

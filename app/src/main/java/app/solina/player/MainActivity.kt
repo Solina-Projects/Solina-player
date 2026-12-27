@@ -112,6 +112,7 @@ import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.rememberMultiplePermissionsState
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
+import app.solina.player.data.preferences.LastPlaybackKind
 import app.solina.player.data.preferences.AppearanceFontFamilies
 import app.solina.player.data.preferences.AppearancePreferences
 import app.solina.player.data.preferences.AppearanceSettings
@@ -145,6 +146,7 @@ import app.solina.player.presentation.components.LocalFloatingOverlayBottomClear
 import app.solina.player.presentation.components.MiniPlayerHeight
 import app.solina.player.presentation.components.PlayerBarJoinDp
 import app.solina.player.presentation.components.floatingMusicBarHeight
+import app.solina.player.presentation.components.resolveFloatingPlaybackKind
 import app.solina.player.presentation.components.PlayerInternalNavigationBar
 import app.solina.player.presentation.components.PlayerNavigationRail
 import app.solina.player.presentation.components.SmartMixHost
@@ -968,13 +970,12 @@ class MainActivity : ComponentActivity() {
                 .map { it.currentSong?.id != null }
                 .distinctUntilChanged()
         }.collectAsStateWithLifecycle(initialValue = false)
-        // Home monitor round 2 (2026-12-02): ONE now-playing
-        // bar in every section except Home — music takes the
-        // animated-EQ mini-player shape, video the small
-        // square video bar. Only one shows at a time:
-        // video playing > music playing > video paused
-        // (resume) > music paused. The full video player,
-        // the Recap story and the nav-bar radius screen
+        // ONE now-playing bar in every section except Home — music takes
+        // the animated-EQ mini-player shape, video the white-card bar with
+        // its live preview. Only one shows at a time. Actively playing
+        // media wins; when both are paused/stopped, whichever kind was
+        // played last stays on the bar and remains resumable. The full
+        // video player, the Recap story and the nav-bar radius screen
         // hide both bars.
         val routesWithHiddenMiniPlayer = remember {
             setOf(
@@ -992,25 +993,29 @@ class MainActivity : ComponentActivity() {
         }
         val videoResumeUri by userPreferencesRepository.videoResumeUriFlow
             .collectAsStateWithLifecycle(initialValue = null)
+        val lastPlaybackKind by userPreferencesRepository.lastPlaybackKindFlow
+            .collectAsStateWithLifecycle(initialValue = null)
+        val musicResumeAtMs by userPreferencesRepository.musicResumeAtMsFlow
+            .collectAsStateWithLifecycle(initialValue = 0L)
+        val videoResumeAtMs by userPreferencesRepository.videoResumeAtMsFlow
+            .collectAsStateWithLifecycle(initialValue = 0L)
         val isMusicPlaying by remember(playerViewModel) {
             playerViewModel.stablePlayerState
                 .map { it.isPlaying }
                 .distinctUntilChanged()
         }.collectAsStateWithLifecycle(initialValue = false)
         val videoHasContent = currentVideoItem != null || videoResumeUri != null
-        val showVideoNowPlaying = when {
-            !videoHasContent -> false
-            isVideoPlaying -> true
-            isMusicPlaying -> false
-            else -> true
-        }
-        val showMusicNowPlaying = when {
-            !showPlayerContentInitially -> false
-            isVideoPlaying -> false
-            isMusicPlaying -> true
-            videoHasContent -> false
-            else -> true
-        }
+        val floatingPlaybackKind = resolveFloatingPlaybackKind(
+            hasMusic = showPlayerContentInitially,
+            hasVideo = videoHasContent,
+            isMusicPlaying = isMusicPlaying,
+            isVideoPlaying = isVideoPlaying,
+            lastPlaybackKind = lastPlaybackKind,
+            musicResumeAtMs = musicResumeAtMs,
+            videoResumeAtMs = videoResumeAtMs
+        )
+        val showVideoNowPlaying = floatingPlaybackKind == LastPlaybackKind.VIDEO
+        val showMusicNowPlaying = floatingPlaybackKind == LastPlaybackKind.MUSIC
         val hideMusicMiniPlayer = shouldHideMiniPlayer || !showMusicNowPlaying
         val musicMiniPlayerVisible = showPlayerContentInitially && !hideMusicMiniPlayer
 

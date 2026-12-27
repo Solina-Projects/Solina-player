@@ -26,6 +26,7 @@ import app.solina.player.data.model.ExternalVideoSubtitle
 import app.solina.player.data.model.VideoItem
 import app.solina.player.data.model.VideoPlaybackSettings
 import app.solina.player.data.model.VideoProgressEntry
+import app.solina.player.data.preferences.LastPlaybackKind
 import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.data.repository.VideoRepository
 import app.solina.player.data.service.VideoPlaybackService
@@ -67,6 +68,17 @@ class VideoPlaybackHolder @Inject constructor(
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /**
+     * Records video as the last-used playback surface. Called when playback
+     * is requested/starts and when the queue advances, not merely when a
+     * resume position happens to be saved.
+     */
+    private fun markVideoAsLastPlayed() {
+        scope.launch {
+            userPreferencesRepository.markLastPlaybackKind(LastPlaybackKind.VIDEO)
+        }
+    }
 
     private var exoPlayer: ExoPlayer? = null
     private var playerDecoderMode: String? = null
@@ -270,6 +282,7 @@ class VideoPlaybackHolder @Inject constructor(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _isPlaying.value = isPlaying
             if (isPlaying) {
+                markVideoAsLastPlayed()
                 startPolling()
                 if (_backgroundPlaybackEnabled.value) {
                     startBackgroundServiceIfNeeded()
@@ -300,6 +313,9 @@ class VideoPlaybackHolder @Inject constructor(
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val uri = mediaItem?.localConfiguration?.uri?.toString() ?: return
+            // Queue auto-advance/skip can change the item without an
+            // isPlaying transition; it is still the newest playback.
+            if (exoPlayer?.isPlaying == true) markVideoAsLastPlayed()
             // A video that finished on its own and moved to the next queue item must
             // not stay "half-watched": clear its saved progress (position 0 removes it).
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) {
@@ -800,6 +816,7 @@ class VideoPlaybackHolder @Inject constructor(
      * current index (the old retry collapsed the queue to a single item).
      */
     private fun rebuildAndResume(forceSoftware: Boolean) {
+        markVideoAsLastPlayed()
         val uri = _currentVideo.value?.contentUriString
             ?: _playbackError.value?.uri?.takeIf { it.isNotBlank() }
             ?: return
@@ -847,6 +864,7 @@ class VideoPlaybackHolder @Inject constructor(
     }
 
     fun play(contentUriString: String, startPositionMs: Long = 0L) {
+        markVideoAsLastPlayed()
         val current = exoPlayer
         _playbackError.value = null
         if (current != null && current.currentMediaItem?.localConfiguration?.uri?.toString() == contentUriString) {
@@ -906,6 +924,7 @@ class VideoPlaybackHolder @Inject constructor(
             play(contentUriStrings.first(), startPositionMs)
             return
         }
+        markVideoAsLastPlayed()
         val wantedIndex = startIndex.coerceIn(0, contentUriStrings.lastIndex)
         val wantedUri = contentUriStrings[wantedIndex]
         val current = exoPlayer
@@ -1214,12 +1233,18 @@ class VideoPlaybackHolder @Inject constructor(
 
     fun togglePlayPause() {
         val player = exoPlayer ?: return
-        if (player.isPlaying) player.pause() else player.play()
+        if (player.isPlaying) {
+            player.pause()
+        } else {
+            markVideoAsLastPlayed()
+            player.play()
+        }
     }
 
     fun seekToNext() {
         val player = exoPlayer ?: return
         if (player.mediaItemCount > 1) {
+            markVideoAsLastPlayed()
             player.seekToNext()
             return
         }
@@ -1231,6 +1256,7 @@ class VideoPlaybackHolder @Inject constructor(
     fun seekToPrevious() {
         val player = exoPlayer ?: return
         if (player.mediaItemCount > 1) {
+            markVideoAsLastPlayed()
             player.seekToPrevious()
             return
         }
@@ -1259,6 +1285,7 @@ class VideoPlaybackHolder @Inject constructor(
     fun playQueueIndex(index: Int) {
         val player = exoPlayer ?: return
         if (index in 0 until player.mediaItemCount) {
+            markVideoAsLastPlayed()
             player.seekTo(index, 0L)
             player.play()
         }
@@ -1296,6 +1323,7 @@ class VideoPlaybackHolder @Inject constructor(
     }
 
     fun resume() {
+        if (exoPlayer != null) markVideoAsLastPlayed()
         exoPlayer?.play()
     }
 

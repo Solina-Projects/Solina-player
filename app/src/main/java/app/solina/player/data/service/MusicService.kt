@@ -49,6 +49,7 @@ import app.solina.player.data.navidrome.NavidromeSongUri
 import app.solina.player.data.model.PlaybackQueueItemSnapshot
 import app.solina.player.data.model.PlaybackQueueSnapshot
 import app.solina.player.data.model.Song
+import app.solina.player.data.preferences.LastPlaybackKind
 import app.solina.player.data.preferences.EqualizerPreferencesRepository
 import app.solina.player.data.preferences.PreviousButtonBehavior
 import app.solina.player.data.preferences.ThemePreferencesRepository
@@ -1129,6 +1130,11 @@ class MusicService : MediaSessionService() {
             syncLocalListeningStatsFromPlayer(player)
 
             if (isPlaying) {
+                // Covers notification/widget/external starts while the UI
+                // ViewModel does not exist yet.
+                serviceScope.launch {
+                    userPreferencesRepository.markLastPlaybackKind(LastPlaybackKind.MUSIC)
+                }
                 reportNavidromePlayback("playing")
                 startNavidromePlaybackReporting()
             } else {
@@ -1254,6 +1260,11 @@ class MusicService : MediaSessionService() {
                 mapOf("reason" to reason.toString())
             }
             mediaItem?.let(::grantArtworkUriPermissionsToConnectedControllers)
+            if (engine.masterPlayer.isPlaying) {
+                serviceScope.launch {
+                    userPreferencesRepository.markLastPlaybackKind(LastPlaybackKind.MUSIC)
+                }
+            }
             syncLocalListeningStatsFromPlayer(mediaSession?.player ?: engine.masterPlayer, forceNewSession = true)
             if (isNavidromeMediaItem(mediaItem)) {
                 reportNavidromePlayback("starting")

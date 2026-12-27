@@ -450,7 +450,7 @@ fun EnhancedSongListItem(
                      PlayingEqIcon(
                          modifier = Modifier
                              .padding(start = 8.dp)
-                             .size(width = 18.dp, height = 16.dp),
+                             .size(width = 20.dp, height = 20.dp),
                          color = contentColor,
                          isPlaying = isPlaying
                      )

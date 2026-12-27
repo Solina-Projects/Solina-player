@@ -129,6 +129,29 @@ fun VideoMiniPlayerBar(
         onDispose { report.value(false) }
     }
 
+    // The bar can show a persisted resume item while the holder's player
+    // is released or still contains another video. In that state Play
+    // must load the shown URI at its saved position; toggling the holder
+    // would resume the wrong item or do nothing.
+    val needsResumeLoad = holder.playerOrNull == null ||
+        currentVideo?.contentUriString != uri
+
+    fun playPause() {
+        if (needsResumeLoad) {
+            holder.play(uri, resumePositionMs)
+        } else {
+            holder.togglePlayPause()
+        }
+    }
+
+    fun seek(positionMs: Long) {
+        if (needsResumeLoad) {
+            holder.play(uri, positionMs)
+        } else {
+            holder.seekTo(positionMs)
+        }
+    }
+
     fun openFullPlayer() {
         val startPos = if (currentVideo != null) holder.positionMs.value else resumePositionMs
         navController.navigateSafely(
@@ -230,20 +253,8 @@ fun VideoMiniPlayerBar(
                     isPlaying = isPlaying,
                     onPrevious = { stepNeighbour(-1) },
                     onNext = { stepNeighbour(1) },
-                    onPlayPause = {
-                        if (holder.playerOrNull == null) {
-                            holder.play(uri, resumePositionMs)
-                        } else {
-                            holder.togglePlayPause()
-                        }
-                    },
-                    onSeek = { positionMs ->
-                        if (holder.playerOrNull == null) {
-                            holder.play(uri, positionMs)
-                        } else {
-                            holder.seekTo(positionMs)
-                        }
-                    }
+                    onPlayPause = { playPause() },
+                    onSeek = { positionMs -> seek(positionMs) }
                 )
             } else {
             Row(
@@ -373,11 +384,7 @@ fun VideoMiniPlayerBar(
                                     indication = miniPlayerIndication
                                 ) {
                                     hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    if (holder.playerOrNull == null) {
-                                        holder.play(uri, resumePositionMs)
-                                    } else {
-                                        holder.togglePlayPause()
-                                    }
+                                    playPause()
                                 },
                             contentAlignment = Alignment.Center
                         ) {

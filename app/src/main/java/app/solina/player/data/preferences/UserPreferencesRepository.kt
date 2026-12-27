@@ -291,6 +291,11 @@ constructor(
         val MUSIC_RESUME_SONG_ID = stringPreferencesKey("music_resume_song_id")
         val MUSIC_RESUME_POSITION_MS = longPreferencesKey("music_resume_position_ms")
         val MUSIC_RESUME_AT_MS = longPreferencesKey("music_resume_at_ms")
+        // The media kind used most recently. This drives the floating bar
+        // when both players are paused; resume timestamps alone cannot do
+        // it because short/finished videos do not always get a resume row.
+        val LAST_PLAYBACK_KIND = stringPreferencesKey("last_playback_kind")
+        val LAST_PLAYBACK_AT_MS = longPreferencesKey("last_playback_at_ms")
         val VIDEO_BACKGROUND_PLAYBACK = booleanPreferencesKey("video_background_playback")
         val VIDEO_NIGHT_LIGHT = booleanPreferencesKey("video_night_light")
         val VIDEO_BRIGHTNESS = intPreferencesKey("video_brightness")
@@ -1039,9 +1044,12 @@ constructor(
 
     suspend fun saveMusicResume(songId: String, positionMs: Long) {
         dataStore.edit { preferences ->
+            val now = System.currentTimeMillis()
             preferences[PreferencesKeys.MUSIC_RESUME_SONG_ID] = songId
             preferences[PreferencesKeys.MUSIC_RESUME_POSITION_MS] = positionMs.coerceAtLeast(0L)
-            preferences[PreferencesKeys.MUSIC_RESUME_AT_MS] = System.currentTimeMillis()
+            preferences[PreferencesKeys.MUSIC_RESUME_AT_MS] = now
+            preferences[PreferencesKeys.LAST_PLAYBACK_KIND] = LastPlaybackKind.MUSIC.storageKey
+            preferences[PreferencesKeys.LAST_PLAYBACK_AT_MS] = now
         }
     }
 
@@ -1050,6 +1058,25 @@ constructor(
             preferences.remove(PreferencesKeys.MUSIC_RESUME_SONG_ID)
             preferences.remove(PreferencesKeys.MUSIC_RESUME_POSITION_MS)
             preferences.remove(PreferencesKeys.MUSIC_RESUME_AT_MS)
+        }
+    }
+
+    /** Most recently used playback surface, for the floating bar/Home monitor. */
+    val lastPlaybackKindFlow: Flow<LastPlaybackKind?> =
+        dataStore.data.map { preferences ->
+            LastPlaybackKind.fromStorageKey(preferences[PreferencesKeys.LAST_PLAYBACK_KIND])
+        }.distinctUntilChanged()
+
+    /** When [lastPlaybackKindFlow] was last marked (epoch ms, 0 = never). */
+    val lastPlaybackAtMsFlow: Flow<Long> =
+        dataStore.data.map { preferences ->
+            preferences[PreferencesKeys.LAST_PLAYBACK_AT_MS] ?: 0L
+        }.distinctUntilChanged()
+
+    suspend fun markLastPlaybackKind(kind: LastPlaybackKind) {
+        dataStore.edit { preferences ->
+            preferences[PreferencesKeys.LAST_PLAYBACK_KIND] = kind.storageKey
+            preferences[PreferencesKeys.LAST_PLAYBACK_AT_MS] = System.currentTimeMillis()
         }
     }
 
@@ -1300,6 +1327,14 @@ constructor(
 
     suspend fun saveVideoProgress(uri: String, positionMs: Long, durationMs: Long, resumeTitle: String? = null) {
         dataStore.edit { preferences ->
+            // A titled save comes from actual video playback. Mark it as
+            // the last-used surface even when this position does not
+            // qualify for the separate resume entry below (short videos,
+            // the first seconds, or a finished video).
+            if (resumeTitle != null) {
+                preferences[PreferencesKeys.LAST_PLAYBACK_KIND] = LastPlaybackKind.VIDEO.storageKey
+                preferences[PreferencesKeys.LAST_PLAYBACK_AT_MS] = System.currentTimeMillis()
+            }
             val current = runCatching {
                 json.decodeFromString<List<VideoProgressEntry>>(
                     preferences[PreferencesKeys.VIDEO_PROGRESS_MAP_JSON] ?: "[]"
