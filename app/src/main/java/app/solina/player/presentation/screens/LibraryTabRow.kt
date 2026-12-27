@@ -37,7 +37,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.foundation.gestures.changedToUpOrCanceled
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -229,7 +228,7 @@ internal fun LibraryTabRow(
                                             val change = event.changes
                                                 .firstOrNull { it.id == down.id }
                                                 ?: break
-                                            if (change.changedToUpOrCanceled()) break
+                                            if (!change.pressed) break
                                             val dx =
                                                 change.position.x - change.previousPosition.x
                                             totalDrag += dx
