@@ -1066,7 +1066,7 @@ fun LibraryScreen(
         ) {
             Column(
                 modifier = Modifier
-                    .background(color = headerContainerColor)
+                    .background(brush = headerGradient)
                     .fillMaxSize()
             ) {
                 Surface(

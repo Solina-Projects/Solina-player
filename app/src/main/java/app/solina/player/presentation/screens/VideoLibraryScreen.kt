@@ -245,9 +245,9 @@ fun VideoLibraryScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (video.formatLabel != null) {
+                                video.formatLabel?.let { formatLabel ->
                                     Text(
-                                        text = video.formatLabel,
+                                        text = formatLabel,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,

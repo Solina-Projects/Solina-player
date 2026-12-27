@@ -1007,9 +1007,9 @@ private fun VideoFileRow(
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (video.formatLabel != null) {
+                video.formatLabel?.let { formatLabel ->
                     Text(
-                        text = video.formatLabel,
+                        text = formatLabel,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = MaterialTheme.typography.bodySmall.fontSize * listFontScale
                         ),

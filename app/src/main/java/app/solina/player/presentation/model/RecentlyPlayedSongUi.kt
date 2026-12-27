@@ -141,7 +141,7 @@ private fun StatsTimeRange?.resolveBounds(
             start to safeNow
         }
         StatsTimeRange.WEEK -> {
-            val startOfWeek = zonedNow.toLocalDate().with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.SATURDAY) // Persian week)
+            val startOfWeek = zonedNow.toLocalDate().with(TemporalAdjusters.previousOrSame(java.time.DayOfWeek.SATURDAY)) // Persian week
             val start = startOfWeek.atStartOfDay(zoneId).toInstant().toEpochMilli()
             start to safeNow
         }
