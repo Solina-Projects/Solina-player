@@ -122,15 +122,14 @@ class FolderSongSortTest {
     }
 
     @Test
-    fun `duration defaults to longest first and ascending flips it`() {
+    fun `removed duration option falls back to title ascending`() {
         val songs = listOf(
-            song(id = "short", title = "Short", duration = 5_000L),
-            song(id = "long", title = "Long", duration = 50_000L),
-            song(id = "mid", title = "Mid", duration = 20_000L)
+            song(id = "z", title = "Zulu", duration = 5_000L),
+            song(id = "a", title = "Alpha", duration = 50_000L)
         )
 
-        assertEquals(listOf("long", "mid", "short"), ids(songs, SortOption.FolderSongDuration))
-        assertEquals(listOf("short", "mid", "long"), ids(songs, SortOption.FolderSongDurationAsc))
+        assertEquals(listOf("a", "z"), ids(songs, SortOption.FolderSongDuration))
+        assertEquals(listOf("a", "z"), ids(songs, SortOption.FolderSongDurationAsc))
     }
 
     @Test
@@ -141,8 +140,6 @@ class FolderSongSortTest {
             song(id = "c", title = "Charlie", duration = 10_000L, dateAdded = 1L)
         )
 
-        assertEquals(listOf("a", "b", "c"), ids(songs, SortOption.FolderSongDuration))
-        assertEquals(listOf("a", "b", "c"), ids(songs, SortOption.FolderSongDurationAsc))
         assertEquals(listOf("a", "b", "c"), ids(songs, SortOption.FolderSongDateAdded))
         assertEquals(listOf("a", "b", "c"), ids(songs, SortOption.FolderSongDateModified))
     }

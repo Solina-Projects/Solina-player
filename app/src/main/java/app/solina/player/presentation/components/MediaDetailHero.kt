@@ -65,6 +65,7 @@ import androidx.compose.foundation.gestures.scrollable
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
@@ -83,6 +84,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
@@ -232,6 +234,7 @@ fun rememberDetailHeroDock(
 ): DetailHeroDock {
     val dock = remember { DetailHeroDock { heroTopPx() } }
     val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
     val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val subtitleLineHeight = MaterialTheme.typography.labelLarge.lineHeight
@@ -243,7 +246,16 @@ fun rememberDetailHeroDock(
         val column = titleLine + if (hasBarSubtitle) subtitleLineHeight.toPx() else 0f
         dock.dockStartHeroTopPx = dockStartHeroTopPx
         dock.heroStartPx = heroStartPadding.toPx()
-        dock.dockStartPx = collapsedTitleStartPadding.toPx()
+        // Physical x of the collapsed bar's title slot: the start padding is on the
+        // left in LTR and on the right in RTL. The floating layer places the title
+        // with absoluteOffset (physical), so this must already be physical — feeding
+        // physical coordinates to the direction-aware offset double-mirrored the
+        // docked title in RTL.
+        dock.dockStartPx = if (layoutDirection == LayoutDirection.Ltr) {
+            collapsedTitleStartPadding.toPx()
+        } else {
+            (screenWidth - collapsedTitleStartPadding).toPx()
+        }
         dock.dockCenterYPx = statusBarTop.toPx() + (collapsedBarHeight.toPx() - column) / 2f + titleLine / 2f
         dock.dockMaxWidthPx = (screenWidth - collapsedTitleStartPadding - collapsedTitleEndPadding).toPx()
         dock.dockScale = collapsedTitleFontSize.toPx() / heroFontSize.toPx()
@@ -487,7 +499,7 @@ fun BoxScope.DetailHeroFloatingLayer(
         Box(
             modifier = Modifier
                 .width(with(density) { dock.subtitleWidthPx.toDp() })
-                .offset {
+                .absoluteOffset {
                     IntOffset(
                         (dock.heroStartPx + dock.subtitleOffset.x).roundToInt(),
                         ((dock.heroTop() ?: 0f) + dock.subtitleOffset.y).roundToInt()
@@ -527,7 +539,7 @@ fun BoxScope.DetailHeroFloatingLayer(
             modifier = Modifier
                 .width(with(density) { dock.titleWidthPx.toDp() })
                 .clearAndSetSemantics { }
-                .offset {
+                .absoluteOffset {
                     // Place the box so its pivot lands on the interpolated point; scaling then
                     // happens around that pivot and leaves it in place.
                     val t = dock.titleProgress()

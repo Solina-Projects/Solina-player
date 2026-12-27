@@ -1138,19 +1138,7 @@ sealed class SortOption(
                 SongDateAdded,
                 SongDateAddedAsc,
                 SongDateModified,
-                SongDateModifiedAsc,
-                SongDuration,
-                SongDurationAsc,
-                SongYear,
-                SongYearAsc,
-                SongFolder,
-                SongFolderDesc,
-                SongFileName,
-                SongFileNameDesc,
-                SongFavoritesFirst,
-                SongFavoritesLast,
-                SongFileSize,
-                SongFileSizeAsc
+                SongDateModifiedAsc
             )
         }
 
@@ -1160,8 +1148,6 @@ sealed class SortOption(
                 AlbumTitleZA,
                 AlbumArtist,
                 AlbumArtistDesc,
-                AlbumReleaseYear,
-                AlbumReleaseYearAsc,
                 AlbumDateAdded,
                 AlbumDateAddedAsc,
                 AlbumSizeDesc,
@@ -1217,9 +1203,7 @@ sealed class SortOption(
                 FolderSongDateAdded,
                 FolderSongDateAddedAsc,
                 FolderSongDateModified,
-                FolderSongDateModifiedAsc,
-                FolderSongDuration,
-                FolderSongDurationAsc
+                FolderSongDateModifiedAsc
             )
         }
 
@@ -1242,17 +1226,7 @@ sealed class SortOption(
                 LikedSongDateAdded,
                 LikedSongDateAddedAsc,
                 LikedSongDateModified,
-                LikedSongDateModifiedAsc,
-                LikedSongDuration,
-                LikedSongDurationAsc,
-                LikedSongYear,
-                LikedSongYearAsc,
-                LikedSongFolder,
-                LikedSongFolderDesc,
-                LikedSongFileName,
-                LikedSongFileNameDesc,
-                LikedSongFileSize,
-                LikedSongFileSizeAsc
+                LikedSongDateModifiedAsc
             )
         }
 
@@ -1283,21 +1257,15 @@ sealed class SortOption(
                 GenreSongDateAdded,
                 GenreSongDateAddedAsc,
                 GenreSongDateModified,
-                GenreSongDateModifiedAsc,
-                GenreSongDuration,
-                GenreSongDurationAsc,
-                GenreSongYear,
-                GenreSongYearAsc,
-                GenreSongFolder,
-                GenreSongFolderDesc,
-                GenreSongFileName,
-                GenreSongFileNameDesc,
-                GenreSongFavoritesFirst,
-                GenreSongFavoritesLast,
-                GenreSongFileSize,
-                GenreSongFileSizeAsc
+                GenreSongDateModifiedAsc
             )
         }
+
+        // Duration, Year, Folder, File Name, Favorites First and File Size were removed
+        // from every library sort sheet (2026-12-27, circled in the user's screenshot).
+        // Their option objects stay declared so old stored keys still decode through
+        // fromStorageKey's fallback (and the queue sort menu keeps Duration), but they
+        // are in no offered list above, so no sheet can present them again.
 
         private val ALL: List<SortOption> by lazy {
             SONGS + ALBUMS + ARTISTS + PLAYLISTS + FOLDERS + FOLDER_SONGS + LIKED + GENRES + GENRE_SONGS

@@ -95,17 +95,17 @@ class LibrarySortBottomSheetTest {
     @Test
     fun songOptionsKeepTheCurrentDirectionAndTheOrderCardFlipsIt() {
         showSheet(
-            secondarySelectedOption = SortOption.FolderSongDurationAsc,
+            secondarySelectedOption = SortOption.FolderSongDateAddedAsc,
             initiallyShowSecondary = true
         )
 
-        sortRow(R.string.sort_method_duration).assertIsSelected()
+        sortRow(R.string.sort_method_date_added).assertIsSelected()
         sortRow(R.string.sort_method_artist).performClick()
         composeRule.onNodeWithText(string(R.string.presentation_batch_g_sort_ascending)).performClick()
 
         composeRule.runOnIdle {
             assertThat(songSorts)
-                .containsExactly(SortOption.FolderSongArtist, SortOption.FolderSongDuration)
+                .containsExactly(SortOption.FolderSongArtist, SortOption.FolderSongArtistDesc)
                 .inOrder()
             assertThat(folderSorts).isEmpty()
         }

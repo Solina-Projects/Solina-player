@@ -101,11 +101,10 @@ class SortOptionTest {
         assertEquals(SortOption.FolderSongAlbumArtistDesc, SortOption.FolderSongAlbumArtist.flipDirection())
         assertEquals(SortOption.FolderSongDateAddedAsc, SortOption.FolderSongDateAdded.flipDirection())
         assertEquals(SortOption.FolderSongDateModifiedAsc, SortOption.FolderSongDateModified.flipDirection())
-        assertEquals(SortOption.FolderSongDuration, SortOption.FolderSongDurationAsc.flipDirection())
         assertEquals(SortOption.FolderSongAlbumArtist, SortOption.FolderSongAlbumArtistDesc.methodOption())
         assertEquals(
-            SortOption.FolderSongDurationAsc,
-            SortOption.FolderSongDuration.resolveForDirection(SortDirection.Ascending)
+            SortOption.FolderSongDateAddedAsc,
+            SortOption.FolderSongDateAdded.resolveForDirection(SortDirection.Ascending)
         )
     }
 
@@ -116,7 +115,7 @@ class SortOptionTest {
             .distinct()
             .associate { it.methodLabelRes to it.direction }
 
-        assertEquals(7, defaultDirections.size)
+        assertEquals(6, defaultDirections.size)
         SortOption.SONGS.map { it.methodOption() }.distinct()
             .filter { it.methodLabelRes in defaultDirections }
             .forEach { songsTabMethod ->
@@ -169,15 +168,9 @@ class SortOptionTest {
         // representative a sheet selects on a method tap is methodOption().
         assertEquals(SortDirection.Descending, SortOption.SongDateAddedAsc.methodOption().direction)
         assertEquals(SortDirection.Descending, SortOption.SongDateModifiedAsc.methodOption().direction)
-        assertEquals(SortDirection.Descending, SortOption.SongDurationAsc.methodOption().direction)
         assertEquals(SortDirection.Descending, SortOption.SongMostPlayedAsc.methodOption().direction)
         assertEquals(SortDirection.Descending, SortOption.SongRecentlyPlayedAsc.methodOption().direction)
-        assertEquals(SortDirection.Descending, SortOption.SongYearAsc.methodOption().direction)
-        assertEquals(SortDirection.Descending, SortOption.SongFileSizeAsc.methodOption().direction)
-        assertEquals(SortDirection.Descending, SortOption.SongFavoritesLast.methodOption().direction)
         assertEquals(SortDirection.Ascending, SortOption.SongTitleZA.methodOption().direction)
-        assertEquals(SortDirection.Ascending, SortOption.SongFolderDesc.methodOption().direction)
-        assertEquals(SortDirection.Ascending, SortOption.SongFileNameDesc.methodOption().direction)
         assertEquals(SortDirection.Descending, SortOption.AlbumDateAddedAsc.methodOption().direction)
         assertEquals(SortDirection.Descending, SortOption.PlaylistMostSongs.flipDirection().methodOption().direction)
         assertEquals(SortDirection.Descending, SortOption.PlaylistRecentlyPlayedAsc.methodOption().direction)
@@ -191,16 +184,14 @@ class SortOptionTest {
     }
 
     @Test
-    fun `new song methods exist in songs and liked with both directions`() {
+    fun `kept song methods exist in songs and liked with both directions`() {
         val songMethods = SortOption.SONGS.map { it.methodKey }.toSet()
         val likedMethods = SortOption.LIKED.map { it.methodKey }.toSet()
         assertTrue(songMethods.containsAll(listOf(
-            "song_most_played", "song_recently_played", "song_year", "song_album_artist",
-            "song_folder", "song_file_name", "song_favorites_first", "song_file_size"
+            "song_most_played", "song_recently_played", "song_album_artist"
         )))
         assertTrue(likedMethods.containsAll(listOf(
-            "liked_most_played", "liked_recently_played", "liked_year", "liked_album_artist",
-            "liked_folder", "liked_file_name", "liked_file_size"
+            "liked_most_played", "liked_recently_played", "liked_album_artist"
         )))
         // Every method with a direction offers both directions.
         allOptions.filter { it.direction != null }
@@ -212,6 +203,52 @@ class SortOptionTest {
                     "$methodKey does not offer both directions"
                 )
             }
+    }
+
+    @Test
+    fun `circled methods are offered nowhere and stored keys fall back`() {
+        // Duration, Year, Folder, File Name, Favorites First, File Size were circled
+        // and removed from every library sort sheet (2026-12-27).
+        val removedMethodKeys = setOf(
+            "song_duration", "song_year", "song_folder", "song_file_name",
+            "song_favorites_first", "song_file_size",
+            "liked_duration", "liked_year", "liked_folder", "liked_file_name",
+            "liked_file_size",
+            "genre_song_duration", "genre_song_year", "genre_song_folder",
+            "genre_song_file_name", "genre_song_favorites_first", "genre_song_file_size",
+            "folder_song_duration", "album_release_year"
+        )
+        assertTrue(allOptions.none { it.methodKey in removedMethodKeys })
+
+        // A persisted choice pointing at a removed option decodes to the tab default.
+        assertEquals(
+            SortOption.SongTitleAZ,
+            SortOption.fromStorageKey("song_duration", SortOption.SONGS, SortOption.SongTitleAZ)
+        )
+        assertEquals(
+            SortOption.LikedSongDateLiked,
+            SortOption.fromStorageKey(
+                "liked_file_size", SortOption.LIKED, SortOption.LikedSongDateLiked
+            )
+        )
+        assertEquals(
+            SortOption.GenreSongArtist,
+            SortOption.fromStorageKey(
+                "genre_song_year", SortOption.GENRE_SONGS, SortOption.GenreSongArtist
+            )
+        )
+        assertEquals(
+            SortOption.FolderSongTitleAZ,
+            SortOption.fromStorageKey(
+                "folder_song_duration", SortOption.FOLDER_SONGS, SortOption.FolderSongTitleAZ
+            )
+        )
+        assertEquals(
+            SortOption.AlbumTitleAZ,
+            SortOption.fromStorageKey(
+                "album_release_year", SortOption.ALBUMS, SortOption.AlbumTitleAZ
+            )
+        )
     }
 
     private val allOptions: List<SortOption>

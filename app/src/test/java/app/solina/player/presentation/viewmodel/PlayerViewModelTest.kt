@@ -410,9 +410,9 @@ class PlayerViewModelTest {
 
     @Test
     fun `sorting folder songs is persisted through the library state holder`() = runTest {
-        playerViewModel.sortFolderSongs(SortOption.FolderSongDuration)
+        playerViewModel.sortFolderSongs(SortOption.FolderSongDateAdded)
 
-        verify { mockLibraryStateHolder.sortFolderSongs(SortOption.FolderSongDuration, true) }
+        verify { mockLibraryStateHolder.sortFolderSongs(SortOption.FolderSongDateAdded, true) }
     }
 
     @Test

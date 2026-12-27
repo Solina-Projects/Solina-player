@@ -504,8 +504,10 @@ class UserPreferencesRepositoryTest {
             repository.setFoldersSortOption(SortOption.FolderNameZA.storageKey)
             assertEquals(SortOption.FolderSongTitleZA.storageKey, repository.folderSongsSortOptionFlow.first())
 
+            // Duration was removed from the sort sheet: a stored key for it now
+            // decodes to the folder-songs default instead of being offered again.
             repository.setFolderSongsSortOption(SortOption.FolderSongDuration.storageKey)
-            assertEquals(SortOption.FolderSongDuration.storageKey, repository.folderSongsSortOptionFlow.first())
+            assertEquals(SortOption.FolderSongTitleAZ.storageKey, repository.folderSongsSortOptionFlow.first())
         } finally {
             tempDir.toFile().deleteRecursively()
         }

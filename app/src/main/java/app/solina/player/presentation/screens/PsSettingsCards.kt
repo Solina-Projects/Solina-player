@@ -33,6 +33,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.solina.player.R
@@ -69,6 +73,10 @@ private fun PsSegmentedRow(
                     .height(56.dp)
                     .clip(RoundedCornerShape(28.dp))
                     .background(if (selected) selectedContainer else unselectedContainer)
+                    .semantics {
+                        role = Role.RadioButton
+                        this.selected = selected
+                    }
                     .clickable { onSelect(key) },
                 contentAlignment = Alignment.Center
             ) {
@@ -140,7 +148,15 @@ private fun PsCardHeader(
     }
 }
 
-/** Appearance card: black card, Auto / Dark / Light segmented control. */
+/**
+ * Appearance card («ظاهر برنامه»): Auto (follow the phone) / Light / Dark in one big
+ * segmented control. It uses the same card language as its neighbours in Settings
+ * (surfaceContainer, 10 dp corners, 16 dp padding, 24 dp secondary icon,
+ * titleMedium + bodyMedium subtitle — see SettingsItem/ThemeSelectorItem) instead
+ * of the old black bolt-on card, so it sits harmoniously in the list. The choice
+ * is persisted by the caller and applies app-wide immediately (MainActivity reads
+ * the same flow); the default is Auto.
+ */
 @Composable
 fun PsAppearanceCard(
     selectedMode: String,
@@ -148,26 +164,41 @@ fun PsAppearanceCard(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    // Black card in light theme; inverseSurface flips it in dark theme
-    // so the card never disappears into the background.
-    val cardColor = scheme.inverseSurface
-    val cardContent = scheme.inverseOnSurface
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = cardColor,
-        contentColor = cardContent
+        color = scheme.surfaceContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
-            PsCardHeader(
-                icon = Icons.Outlined.Contrast,
-                title = stringResource(R.string.ps_appearance_title),
-                description = stringResource(R.string.ps_appearance_desc),
-                contentColor = cardContent,
-                iconContainer = cardContent.copy(alpha = 0.14f),
-                iconTint = cardContent
-            )
-            Spacer(modifier = Modifier.height(18.dp))
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .padding(end = 16.dp)
+                        .size(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Contrast,
+                        contentDescription = null,
+                        tint = scheme.secondary
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.ps_appearance_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        color = scheme.onSurface
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.ps_appearance_desc),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
             PsSegmentedRow(
                 options = listOf(
                     Triple(
@@ -176,22 +207,22 @@ fun PsAppearanceCard(
                         Icons.Outlined.Contrast
                     ),
                     Triple(
-                        AppThemeMode.DARK,
-                        stringResource(R.string.ps_theme_dark),
-                        Icons.Outlined.DarkMode
-                    ),
-                    Triple(
                         AppThemeMode.LIGHT,
                         stringResource(R.string.ps_theme_light),
                         Icons.Outlined.LightMode
+                    ),
+                    Triple(
+                        AppThemeMode.DARK,
+                        stringResource(R.string.ps_theme_dark),
+                        Icons.Outlined.DarkMode
                     )
                 ),
                 selectedKey = selectedMode,
                 onSelect = onSelect,
-                selectedContainer = cardContent,
-                selectedContent = cardColor,
-                unselectedContainer = cardContent.copy(alpha = 0.14f),
-                unselectedContent = cardContent.copy(alpha = 0.85f)
+                selectedContainer = scheme.primary,
+                selectedContent = scheme.onPrimary,
+                unselectedContainer = scheme.surfaceContainerLowest,
+                unselectedContent = scheme.onSurfaceVariant
             )
         }
     }

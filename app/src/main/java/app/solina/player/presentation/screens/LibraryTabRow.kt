@@ -11,7 +11,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.absoluteOffset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -66,9 +67,15 @@ private const val SELECTED_TAB_FONT_SP = UNSELECTED_TAB_FONT_SP * 1.10f
  * whichever tab the pill's centre is over, with a haptic tick per tab. Font size and colour
  * animate with the same spring; the selected label is bold.
  *
- * Bounds are computed from measured tab widths (not layout positions), so scrolling and RTL
- * do not disturb the pill: in RTL the first tab sits at the right and the pill's physical
- * offset is mirrored, while drag amounts stay physical.
+ * Bounds are computed from measured tab widths (not layout positions) in physical
+ * coordinates: in RTL the first tab sits at the right, so its physical left edge is
+ * mirrored, and drag amounts stay physical. The pill is placed with absoluteOffset,
+ * NOT offset: offset is layout-direction aware (a positive x moves towards the end),
+ * so feeding it physical coordinates double-mirrored the pill in RTL and parked it
+ * over the wrong tab (2026-12-27 screenshot: Albums content, pill over Liked).
+ *
+ * The edit (pencil) button is fixed at the end of the row, outside the scrollable tab
+ * strip, so it can never scroll away or hide under the pill.
  */
 @Composable
 internal fun LibraryTabRow(
@@ -87,7 +94,6 @@ internal fun LibraryTabRow(
 
     val edgePaddingPx = with(density) { 8.dp.toPx() }
     val spacingPx = with(density) { 4.dp.toPx() }
-    val editButtonPx = with(density) { 40.dp.toPx() }
     val pillInsetPx = with(density) { 2.dp.toPx() }
 
     var tabWidthsPx by remember(labels) {
@@ -102,7 +108,7 @@ internal fun LibraryTabRow(
 
     fun totalContentWidthPx(): Float =
         edgePaddingPx * 2 + tabWidthsPx.sum() +
-            spacingPx * labels.size + editButtonPx
+            spacingPx * (labels.size - 1).coerceAtLeast(0)
 
     /** Physical left edge of tab [index] inside the scrolled content. */
     fun tabLeftPx(index: Int): Float {
@@ -152,171 +158,187 @@ internal fun LibraryTabRow(
         }
     }
 
-    Box(
-        modifier = modifier
-            .height(40.dp)
-            .onSizeChanged { viewportWidthPx = it.width }
-            .horizontalScroll(scrollState)
+    Row(
+        modifier = modifier.height(40.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box {
-            // The pill: primaryContainer/onPrimaryContainer pair, contrast-safe under any
-            // dynamic (wallpaper) scheme, light or dark.
-            if (pillWidth.value > 0f) {
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(pillX.value.roundToInt(), pillInsetPx.roundToInt()) }
-                        .width(with(density) { pillWidth.value.toDp() })
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primaryContainer)
-                )
-            }
-            Row(
-                modifier = Modifier.padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                labels.forEachIndexed { index, label ->
-                    val isSelected = index == selectedIndex
-                    val fontSize by animateFloatAsState(
-                        targetValue = if (isSelected) {
-                            SELECTED_TAB_FONT_SP
-                        } else {
-                            UNSELECTED_TAB_FONT_SP
-                        },
-                        animationSpec = pillSpring,
-                        label = "LibraryTabFontSize"
-                    )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimaryContainer
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        label = "LibraryTabContentColor"
-                    )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .height(40.dp)
+                .onSizeChanged { viewportWidthPx = it.width }
+                .horizontalScroll(scrollState)
+        ) {
+            Box {
+                // The pill: primary/onPrimary, the contrast-guaranteed vivid pair. The old
+                // primaryContainer fill rendered as a saturated red under the expressive
+                // dynamic scheme while onPrimaryContainer stayed dark red on top of it —
+                // barely readable in the 2026-12-27 screenshot.
+                if (pillWidth.value > 0f) {
                     Box(
                         modifier = Modifier
-                            .height(40.dp)
-                            .onSizeChanged { size ->
-                                if (tabWidthsPx.getOrElse(index) { 0 } != size.width) {
-                                    tabWidthsPx = tabWidthsPx.toMutableList().also {
-                                        if (index in it.indices) it[index] = size.width
+                            .absoluteOffset {
+                                IntOffset(pillX.value.roundToInt(), pillInsetPx.roundToInt())
+                            }
+                            .width(with(density) { pillWidth.value.toDp() })
+                            .height(36.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary)
+                    )
+                }
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    labels.forEachIndexed { index, label ->
+                        val isSelected = index == selectedIndex
+                        val fontSize by animateFloatAsState(
+                            targetValue = if (isSelected) {
+                                SELECTED_TAB_FONT_SP
+                            } else {
+                                UNSELECTED_TAB_FONT_SP
+                            },
+                            animationSpec = pillSpring,
+                            label = "LibraryTabFontSize"
+                        )
+                        val contentColor by animateColorAsState(
+                            targetValue = if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            label = "LibraryTabContentColor"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .height(40.dp)
+                                .onSizeChanged { size ->
+                                    if (tabWidthsPx.getOrElse(index) { 0 } != size.width) {
+                                        tabWidthsPx = tabWidthsPx.toMutableList().also {
+                                            if (index in it.indices) it[index] = size.width
+                                        }
                                     }
                                 }
-                            }
-                            .semantics {
-                                role = Role.Tab
-                                selected = isSelected
-                            }
-                            .clickable { onTabSelected(index) }
-                            .pointerInput(index) {
-                                // Dragging starts only on the selected tab (the pill);
-                                // touches elsewhere fall through to click/scroll.
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val down = awaitPointerEvent(PointerEventPass.Initial)
-                                            .changes
-                                            .firstOrNull { it.changedToDown() }
-                                            ?: continue
-                                        if (selectedIndexState.value != index) continue
-                                        var totalDrag = 0f
-                                        var dragStarted = false
+                                .semantics {
+                                    role = Role.Tab
+                                    selected = isSelected
+                                }
+                                .clickable { onTabSelected(index) }
+                                .pointerInput(index) {
+                                    // Dragging starts only on the selected tab (the pill);
+                                    // touches elsewhere fall through to click/scroll.
+                                    awaitPointerEventScope {
                                         while (true) {
-                                            val event =
-                                                awaitPointerEvent(PointerEventPass.Initial)
-                                            val change = event.changes
-                                                .firstOrNull { it.id == down.id }
-                                                ?: break
-                                            if (!change.pressed) break
-                                            val dx =
-                                                change.position.x - change.previousPosition.x
-                                            totalDrag += dx
-                                            if (!dragStarted &&
-                                                abs(totalDrag) > viewConfiguration.touchSlop
-                                            ) {
-                                                dragStarted = true
-                                                dragging = true
-                                            }
-                                            if (dragStarted) {
-                                                change.consume()
-                                                scope.launch {
-                                                    val minX = (0 until labels.size)
-                                                        .minOfOrNull { tabLeftPx(it) }
-                                                        ?: 0f
-                                                    val maxX = (0 until labels.size)
-                                                        .maxOfOrNull { tabLeftPx(it) }
-                                                        ?: 0f
-                                                    pillX.snapTo(
-                                                        (pillX.value + dx).coerceIn(
-                                                            minX + pillInsetPx,
-                                                            maxX + pillInsetPx
-                                                        )
-                                                    )
-                                                    val pillCenter =
-                                                        pillX.value + pillWidth.value / 2f
-                                                    val nearest = (0 until labels.size)
-                                                        .minByOrNull {
-                                                            abs(tabCenterPx(it) - pillCenter)
-                                                        }
-                                                    if (nearest != null &&
-                                                        nearest != selectedIndexState.value
-                                                    ) {
-                                                        haptic.performHapticFeedback(
-                                                            HapticFeedbackType.TextHandleMove
-                                                        )
-                                                        launch {
-                                                            pillWidth.animateTo(
-                                                                tabWidthsPx[nearest] -
-                                                                    pillInsetPx * 2,
-                                                                pillSpring
+                                            val down = awaitPointerEvent(PointerEventPass.Initial)
+                                                .changes
+                                                .firstOrNull { it.changedToDown() }
+                                                ?: continue
+                                            if (selectedIndexState.value != index) continue
+                                            var totalDrag = 0f
+                                            var dragStarted = false
+                                            while (true) {
+                                                val event =
+                                                    awaitPointerEvent(PointerEventPass.Initial)
+                                                val change = event.changes
+                                                    .firstOrNull { it.id == down.id }
+                                                    ?: break
+                                                if (!change.pressed) break
+                                                val dx =
+                                                    change.position.x - change.previousPosition.x
+                                                totalDrag += dx
+                                                if (!dragStarted &&
+                                                    abs(totalDrag) > viewConfiguration.touchSlop
+                                                ) {
+                                                    dragStarted = true
+                                                    dragging = true
+                                                }
+                                                if (dragStarted) {
+                                                    change.consume()
+                                                    scope.launch {
+                                                        val minX = (0 until labels.size)
+                                                            .minOfOrNull { tabLeftPx(it) }
+                                                            ?: 0f
+                                                        val maxX = (0 until labels.size)
+                                                            .maxOfOrNull { tabLeftPx(it) }
+                                                            ?: 0f
+                                                        pillX.snapTo(
+                                                            (pillX.value + dx).coerceIn(
+                                                                minX + pillInsetPx,
+                                                                maxX + pillInsetPx
                                                             )
+                                                        )
+                                                        val pillCenter =
+                                                            pillX.value + pillWidth.value / 2f
+                                                        val nearest = (0 until labels.size)
+                                                            .minByOrNull {
+                                                                abs(tabCenterPx(it) - pillCenter)
+                                                            }
+                                                        if (nearest != null &&
+                                                            nearest != selectedIndexState.value
+                                                        ) {
+                                                            haptic.performHapticFeedback(
+                                                                HapticFeedbackType.TextHandleMove
+                                                            )
+                                                            launch {
+                                                                pillWidth.animateTo(
+                                                                    tabWidthsPx[nearest] -
+                                                                        pillInsetPx * 2,
+                                                                    pillSpring
+                                                                )
+                                                            }
+                                                            onTabSelectedState.value(nearest)
                                                         }
-                                                        onTabSelectedState.value(nearest)
                                                     }
                                                 }
                                             }
-                                        }
-                                        if (dragStarted) {
-                                            dragging = false
+                                            if (dragStarted) {
+                                                dragging = false
+                                            }
                                         }
                                     }
                                 }
-                            }
-                            .padding(horizontal = 14.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontSize = fontSize.sp
-                            ),
-                            fontWeight = if (isSelected) {
-                                FontWeight.Bold
-                            } else {
-                                FontWeight.Medium
-                            },
-                            color = contentColor,
-                            maxLines = 1
-                        )
+                                .padding(horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = fontSize.sp
+                                ),
+                                fontWeight = if (isSelected) {
+                                    FontWeight.Bold
+                                } else {
+                                    FontWeight.Medium
+                                },
+                                color = contentColor,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
-                Box(
-                    modifier = Modifier
-                        .width(40.dp)
-                        .height(36.dp)
-                        .clip(CircleShape)
-                        .clickable { onEditTabsClick() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Default.Edit,
-                        contentDescription = editTabsContentDescription,
-                        tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
             }
+        }
+        // Pencil: fixed at the end of the row (left in RTL, right in LTR), outside the
+        // scrollable strip, on its own filled circle so it is always visible and
+        // tappable. It used to sit at the far end of the strip, where it scrolled
+        // away with the tabs and read as removed.
+        Box(
+            modifier = Modifier
+                .padding(start = 4.dp, end = 8.dp)
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                .semantics { contentDescription = editTabsContentDescription }
+                .clickable { onEditTabsClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.Edit,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

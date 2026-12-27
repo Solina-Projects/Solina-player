@@ -1208,9 +1208,7 @@ fun PlaylistDetailScreen(
             SortOption.SongDateAdded,
             SortOption.SongDateAddedAsc,
             SortOption.SongDateModified,
-            SortOption.SongDateModifiedAsc,
-            SortOption.SongDuration,
-            SortOption.SongDurationAsc
+            SortOption.SongDateModifiedAsc
         )
 
         LibrarySortBottomSheet(
