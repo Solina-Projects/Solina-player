@@ -8,15 +8,11 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.LinearWavyProgressIndicator
-import androidx.compose.material3.ProgressIndicatorDefaults
 import androidx.compose.material3.WavyProgressIndicatorDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -33,11 +29,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
@@ -53,19 +49,55 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.unit.times
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.sin
 import kotlin.math.roundToInt
 
 /**
- * How long after the wave's amplitude target drops to 0 the indicator is certainly flat.
- * LinearWavyProgressIndicator fades amplitude over 500 ms, and it can start that fade up to 500 ms
- * late because it ignores a new target until a running amplitude animation (say, from a resume just
- * before the pause) finishes. The rest is slack for the frames it takes to pick the target up and
- * for dropped frames.
+ * Advances the wave phase by real elapsed frame time.
+ *
+ * The phase is deliberately NOT driven by Animatable / rememberInfiniteTransition /
+ * LinearWavyProgressIndicator's internal animation: those honour the system animator
+ * duration scale, and on a device with animations off (scale 0) the wave shape stood
+ * perfectly still while only the progress position moved — exactly what the user
+ * reported on his F7 in every section. A frame clock cannot be scaled away: if
+ * frames are being drawn, the phase moves.
  */
-private const val WaveFlattenMillis = 1_500L
+internal fun advanceWavySeekbarPhasePx(
+    currentPhasePx: Float,
+    elapsedMs: Long,
+    waveSpeedPxPerSecond: Float,
+    wavelengthPx: Float
+): Float {
+    if (elapsedMs <= 0L || waveSpeedPxPerSecond <= 0f || wavelengthPx <= 0f) return currentPhasePx
+    val advanced = currentPhasePx + waveSpeedPxPerSecond * (elapsedMs / 1_000f)
+    val wrapped = advanced % wavelengthPx
+    return if (wrapped < 0f) wrapped + wavelengthPx else wrapped
+}
+
+/** Moves wave activity (amplitude fraction) toward its target over ~450 ms of frame time. */
+internal fun moveWavySeekbarActivity(current: Float, target: Float, elapsedMs: Long): Float {
+    if (elapsedMs <= 0L) return current
+    val step = elapsedMs / 450f
+    return when {
+        current < target -> (current + step).coerceAtMost(target)
+        current > target -> (current - step).coerceAtLeast(target)
+        else -> current
+    }
+}
+
+/** Y offset of the wave at [xPx] for the given travelling [phasePx]. */
+internal fun wavySeekbarYOffsetPx(
+    xPx: Float,
+    phasePx: Float,
+    wavelengthPx: Float,
+    amplitudePx: Float
+): Float {
+    if (wavelengthPx <= 0f || amplitudePx <= 0f) return 0f
+    return amplitudePx * sin(2f * PI.toFloat() * (xPx - phasePx) / wavelengthPx)
+}
 
 /**
  * Normalizes [value] into 0..1. Non-finite input is treated as 0 so a single bad value can never
@@ -99,9 +131,9 @@ fun WavySliderExpressive(
     thumbRadius: Dp = 8.dp,
     trackEdgePadding: Dp = thumbRadius,
     wavelength: Dp = WavyProgressIndicatorDefaults.LinearDeterminateWavelength,
-    waveSpeed: Dp = WavyProgressIndicatorDefaults.LinearDeterminateWavelength / 2f,
+    waveSpeed: Dp = 30.dp,
 
-    waveAmplitudeWhenPlaying: Dp = 4.dp,
+    waveAmplitudeWhenPlaying: Dp = 4.5.dp,
     thumbLineHeightWhenInteracting: Dp = 24.dp,
     semanticsLabel: String? = null,
     semanticsProgressStep: Float = 0.01f
@@ -111,9 +143,12 @@ fun WavySliderExpressive(
     val thumbRadiusPx = with(density) { thumbRadius.toPx() }
     val trackEdgePaddingPx = with(density) { trackEdgePadding.coerceAtLeast(0.dp).toPx() }
     val thumbLineHeightPx = with(density) { thumbLineHeightWhenInteracting.toPx() }
+    val wavelengthPx = with(density) { wavelength.toPx() }
+    val waveSpeedPxPerSecond = with(density) { waveSpeed.toPx() }
+    val waveAmplitudePx = with(density) { waveAmplitudeWhenPlaying.toPx() }
 
     val stroke = remember(strokeWidthPx) {
-        Stroke(width = strokeWidthPx, cap = StrokeCap.Round)
+        Stroke(width = strokeWidthPx, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
     }
 
     // Read through the latest provider instead of capturing the first one: callers may swap the
@@ -152,35 +187,32 @@ fun WavySliderExpressive(
         animationSpec = tween(250, easing = FastOutSlowInEasing),
         label = "ThumbInteractionAnim"
     )
-    // LinearWavyProgressIndicator animates amplitude changes itself and ignores a new target while
-    // one of those animations is running, so it must get this target rather than the animated value
-    // below: fed the in-between values, it settled on a small non-zero amplitude after a pause, and
-    // its wave offset animation then redrew the paused player every frame.
     val waveAmplitudeTarget = if (enabled && isPlaying && !isInteracting) 1f else 0f
 
-    // While waveSpeed is above zero the indicator runs its wave offset animation every frame, even
-    // after the wave has gone flat, which kept a paused player waking the main thread at the display
-    // refresh rate. Stop it once the indicator's own amplitude fade must be over. A zero speed snaps
-    // the wave phase back to 0, which can't be seen on a flat wave but would jump a visible one.
-    var isWaveStopped by remember { mutableStateOf(waveAmplitudeTarget == 0f) }
-    LaunchedEffect(waveAmplitudeTarget) {
-        if (waveAmplitudeTarget > 0f) {
-            isWaveStopped = false
-        } else if (!isWaveStopped) {
-            val durationScale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
-            delay((WaveFlattenMillis * durationScale).toLong())
-            isWaveStopped = true
+    // Frame-driven wave: phase travels while playing, amplitude grows on play and
+    // settles flat on pause/scrub. See advanceWavySeekbarPhasePx for why this does
+    // not use the Material indicator's own animation.
+    var wavePhasePx by remember { mutableFloatStateOf(0f) }
+    var waveActivity by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(waveAmplitudeTarget, waveSpeedPxPerSecond, wavelengthPx) {
+        var lastFrameNanos = 0L
+        while (isActive && (waveAmplitudeTarget > 0f || waveActivity > 0f)) {
+            val frameNanos = withFrameNanos { it }
+            if (lastFrameNanos != 0L) {
+                val elapsedMs = ((frameNanos - lastFrameNanos) / 1_000_000L).coerceIn(0L, 100L)
+                if (waveAmplitudeTarget > 0f) {
+                    wavePhasePx = advanceWavySeekbarPhasePx(
+                        currentPhasePx = wavePhasePx,
+                        elapsedMs = elapsedMs,
+                        waveSpeedPxPerSecond = waveSpeedPxPerSecond,
+                        wavelengthPx = wavelengthPx
+                    )
+                }
+                waveActivity = moveWavySeekbarActivity(waveActivity, waveAmplitudeTarget, elapsedMs)
+            }
+            lastFrameNanos = frameNanos
         }
     }
-    // Restarts in the same composition that raises the amplitude target, so the wave never grows
-    // back while frozen.
-    val indicatorWaveSpeed = if (waveAmplitudeTarget > 0f || !isWaveStopped) waveSpeed else 0.dp
-
-    val animatedAmplitude by animateFloatAsState(
-        targetValue = waveAmplitudeTarget,
-        animationSpec = ProgressIndicatorDefaults.ProgressAnimationSpec,
-        label = "amplitude"
-    )
 
     val currentHalfWidth = remember(thumbRadius, strokeWidth) {
         derivedStateOf {
@@ -282,27 +314,6 @@ fun WavySliderExpressive(
         // Media progress is never mirrored; forcing LTR also keeps the indicator (which would mirror)
         // aligned with the thumb and touch math below, which use absolute x coordinates.
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-            if (isVisible) {
-                LinearWavyProgressIndicator(
-                    progress = { renderedNormalizedProgress.floatValue },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = trackEdgePadding.coerceAtLeast(0.dp))
-                        .clearAndSetSemantics { },
-                    color = activeTrackColor,
-                    trackColor = inactiveTrackColor,
-                    stroke = stroke,
-                    trackStroke = stroke,
-                    gapSize = 2f * dynamicGapSize.value * (1.0f + 0.1573f * animatedAmplitude * animatedAmplitude),
-                    stopSize = 3.dp,
-                    amplitude = { progress -> if (progress > 0f) waveAmplitudeTarget else 0f },
-                    wavelength = wavelength,
-                    waveSpeed = indicatorWaveSpeed
-                )
-            } else {
-                Spacer(modifier = Modifier.fillMaxWidth().height(containerHeight))
-            }
-
             Canvas(modifier = Modifier.fillMaxSize()) {
                 if (!isVisible) return@Canvas
                 val edgePaddingPx = trackEdgePaddingPx.coerceIn(0f, size.width / 2f)
@@ -311,6 +322,66 @@ fun WavySliderExpressive(
                 val trackWidth = (trackEnd - trackStart).coerceAtLeast(0f)
                 val thumbY = size.height / 2
                 val renderedProgress = renderedNormalizedProgress.floatValue
+                val progressX = trackStart + trackWidth * renderedProgress
+                val gapPx = with(density) {
+                    (2f * dynamicGapSize.value * (1.0f + 0.1573f * waveActivity * waveActivity)).toPx()
+                }
+
+                // Unplayed track: flat line from just after the thumb to the end,
+                // plus the small stop dot at the very end.
+                val inactiveStart = (progressX + gapPx).coerceAtMost(trackEnd)
+                if (inactiveStart < trackEnd) {
+                    drawLine(
+                        color = inactiveTrackColor,
+                        start = Offset(inactiveStart, thumbY),
+                        end = Offset(trackEnd, thumbY),
+                        strokeWidth = strokeWidthPx,
+                        cap = StrokeCap.Round
+                    )
+                }
+                if (renderedProgress < 1f) {
+                    drawCircle(
+                        color = inactiveTrackColor,
+                        radius = with(density) { 1.5.dp.toPx() },
+                        center = Offset(trackEnd, thumbY)
+                    )
+                }
+
+                // Played track: travelling sine wave while playing; the amplitude
+                // settles to a flat line when paused or scrubbing.
+                val activeEnd = (progressX - gapPx).coerceAtLeast(trackStart)
+                if (renderedProgress > 0f && activeEnd > trackStart) {
+                    val amplitudePx = waveAmplitudePx * waveActivity
+                    if (amplitudePx > 0.05f && wavelengthPx > 0f) {
+                        val path = Path()
+                        val stepPx = (wavelengthPx / 24f).coerceIn(1f, 8f)
+                        var x = trackStart
+                        path.moveTo(
+                            x,
+                            thumbY + wavySeekbarYOffsetPx(x, wavePhasePx, wavelengthPx, amplitudePx)
+                        )
+                        while (x < activeEnd) {
+                            x = (x + stepPx).coerceAtMost(activeEnd)
+                            path.lineTo(
+                                x,
+                                thumbY + wavySeekbarYOffsetPx(x, wavePhasePx, wavelengthPx, amplitudePx)
+                            )
+                        }
+                        drawPath(
+                            path = path,
+                            color = activeTrackColor,
+                            style = stroke
+                        )
+                    } else {
+                        drawLine(
+                            color = activeTrackColor,
+                            start = Offset(trackStart, thumbY),
+                            end = Offset(activeEnd, thumbY),
+                            strokeWidth = strokeWidthPx,
+                            cap = StrokeCap.Round
+                        )
+                    }
+                }
 
                 fun lerp(start: Float, stop: Float, fraction: Float): Float {
                     return start + (stop - start) * fraction
@@ -318,10 +389,9 @@ fun WavySliderExpressive(
 
                 val currentWidth = lerp(thumbRadiusPx * 2f, strokeWidthPx * 1.2f, thumbInteractionFraction)
                 val currentHeight = lerp(thumbRadiusPx * 2f, thumbLineHeightPx, thumbInteractionFraction)
-                val rawThumbX = trackStart + (trackWidth * renderedProgress)
                 val minThumbCenter = (currentWidth / 2f).coerceAtMost(size.width / 2f)
                 val maxThumbCenter = (size.width - currentWidth / 2f).coerceAtLeast(minThumbCenter)
-                val thumbX = rawThumbX.coerceIn(minThumbCenter, maxThumbCenter)
+                val thumbX = progressX.coerceIn(minThumbCenter, maxThumbCenter)
 
                 drawRoundRect(
                     color = thumbColor,

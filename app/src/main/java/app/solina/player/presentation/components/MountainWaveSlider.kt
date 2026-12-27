@@ -1,7 +1,5 @@
 package app.solina.player.presentation.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -21,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -95,20 +95,23 @@ fun MountainWaveSlider(
         }
     }
 
-    // The wave scrolls while playing and freezes when paused. The phase
-    // wraps at 2*PI, where the sines repeat, so the snap is invisible.
-    val phaseAnim = remember { Animatable(0f) }
+    // The wave scrolls while playing and freezes where it is when paused.
+    // Frame-clock driven, not Animatable: tween animations honour the system
+    // animator duration scale and stood perfectly still on the user's F7
+    // (animations off), the same root cause as the flat wavy seekbar and the
+    // static playing-row equalizer.
+    var phase by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(isPlaying) {
-        if (isPlaying) {
-            while (isActive) {
-                phaseAnim.animateTo(
-                    targetValue = phaseAnim.value + (2f * PI.toFloat()),
-                    animationSpec = tween(durationMillis = 3600, easing = LinearEasing)
-                )
-                phaseAnim.snapTo(phaseAnim.value % (2f * PI.toFloat()))
+        if (!isPlaying) return@LaunchedEffect
+        var lastFrameNanos = 0L
+        while (isActive) {
+            val frameNanos = withFrameNanos { it }
+            if (lastFrameNanos != 0L) {
+                val elapsedMs = ((frameNanos - lastFrameNanos) / 1_000_000L).coerceIn(0L, 100L)
+                // One full scroll every 2.4 s: clearly flowing, not frantic.
+                phase = (phase + 2f * PI.toFloat() * elapsedMs / 2_400f) % (2f * PI.toFloat())
             }
-        } else {
-            phaseAnim.snapTo(0f)
+            lastFrameNanos = frameNanos
         }
     }
 
@@ -158,7 +161,6 @@ fun MountainWaveSlider(
                 val corner = CornerRadius(trackHeightPx / 2f)
                 val progress = normalizedProgress.value
                 val playedWidth = trackWidth * progress
-                val phase = phaseAnim.value
 
                 // Unplayed track: flat, full width.
                 drawRoundRect(
