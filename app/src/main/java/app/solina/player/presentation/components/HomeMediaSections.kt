@@ -257,7 +257,7 @@ fun RecentlyAddedMusicRow(
             Text(
                 text = stringResource(R.string.home_recent_music_title),
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 19.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = RoundedSans
                 ),
@@ -465,7 +465,7 @@ fun RecentlyAddedVideosRow(
             Text(
                 text = title ?: stringResource(R.string.home_recent_videos_title),
                 style = MaterialTheme.typography.titleMedium.copy(
-                    fontSize = 19.sp,
+                    fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = RoundedSans
                 ),

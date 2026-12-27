@@ -259,7 +259,7 @@ fun SettingsScreen(
                     // Round 15, E4: the 16 dp margin is the single standard
                     // for every settings list, so the last row never touches
                     // the floating bar's shadow (was 8 dp here).
-                    bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp
+                    bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 88.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
@@ -436,7 +436,7 @@ fun SettingsScreen(
                             // main list, plus the system nav bar inset it was
                             // missing (the results list sits in the same area
                             // as the main list, under the same floating bar).
-                            bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
+                            bottom = LocalFloatingMusicBarHeight.current + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 88.dp,
                             start = 16.dp,
                             end = 16.dp
                         ),

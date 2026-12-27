@@ -84,4 +84,12 @@
         <item quantity="one">%d روز پیش</item>
         <item quantity="other">%d روز پیش</item>
     </plurals>
+    <plurals name="video_count">
+        <item quantity="one">%d ویدیو</item>
+        <item quantity="other">%d ویدیو</item>
+    </plurals>
+    <plurals name="video_folder_summary_plural">
+        <item quantity="one">%1$d ویدیو • %2$s</item>
+        <item quantity="other">%1$d ویدیو • %2$s</item>
+    </plurals>
 </resources>

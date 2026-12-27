@@ -433,7 +433,7 @@ fun EnhancedSongListItem(
                     }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = song.displayArtist,
+                        text = song.displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = MaterialTheme.typography.bodyMedium.fontSize * listFontScale
                         ),
@@ -488,7 +488,7 @@ fun EnhancedSongListItem(
                                     R.string.ps_favorite_add
                                 }
                             ),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
@@ -508,7 +508,7 @@ fun EnhancedSongListItem(
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
                             contentDescription = stringResource(R.string.presentation_batch_g_list_cd_more_for_title, song.title),
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
                 }

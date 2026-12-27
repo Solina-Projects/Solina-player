@@ -30,4 +30,5 @@
 
     <string name="ps_favorite_add">Add to favorites</string>
     <string name="ps_favorite_remove">Remove from favorites</string>
+    <string name="music_tools_title">Music tools</string>
 </resources>

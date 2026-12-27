@@ -22,7 +22,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.res.stringResource
 import app.solina.player.R
 import androidx.compose.ui.unit.IntOffset
@@ -86,6 +88,19 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.solina.player.presentation.screens.ExcludedDirectoriesScreen
 import app.solina.player.presentation.components.ScreenWrapper
 import app.solina.player.presentation.settings.search.ProvideSettingsHighlight
+
+/**
+ * User order (2026-12-27): Video and Music section fonts 15% smaller.
+ * Scaling the density fontScale shrinks every sp in those sections
+ * (lists and headers) uniformly; dp sizes (icons) are untouched.
+ */
+@Composable
+private fun SectionFontScale(content: @Composable () -> Unit) {
+    val density = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, density.fontScale * 0.85f)
+    ) { content() }
+}
 
 @OptIn(UnstableApi::class)
 @SuppressLint("UnrememberedGetBackStackEntry")
@@ -223,7 +238,7 @@ fun AppNavigation(
                 },
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    LibraryScreen(navController = navController, playerViewModel = playerViewModel)
+                    SectionFontScale { LibraryScreen(navController = navController, playerViewModel = playerViewModel) }
                 }
             }
             composable(
@@ -762,7 +777,7 @@ fun AppNavigation(
                 popExitTransition = { popExitTransition() },
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    VideoLibraryScreen(navController = navController)
+                    SectionFontScale { VideoLibraryScreen(navController = navController) }
                 }
             }
             composable(
@@ -809,7 +824,7 @@ fun AppNavigation(
                 popExitTransition = { popExitTransition() },
             ) {
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    VideoFoldersScreen(navController = navController)
+                    SectionFontScale { VideoFoldersScreen(navController = navController) }
                 }
             }
             composable(
@@ -822,10 +837,12 @@ fun AppNavigation(
             ) { backStackEntry ->
                 val folderPath = backStackEntry.arguments?.getString("folderPath").orEmpty()
                 ScreenWrapper(navController = navController, playerViewModel = playerViewModel) {
-                    VideoFolderDetailScreen(
-                        navController = navController,
-                        folderPathArg = folderPath
-                    )
+                    SectionFontScale {
+                        VideoFolderDetailScreen(
+                            navController = navController,
+                            folderPathArg = folderPath
+                        )
+                    }
                 }
             }
             composable(

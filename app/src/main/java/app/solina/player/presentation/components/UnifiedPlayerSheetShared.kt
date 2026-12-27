@@ -199,7 +199,7 @@ internal fun MiniPlayerContentInternal(
                 text = if (isPreparingPlayback) {
                     stringResource(R.string.mini_player_loading_audio)
                 } else {
-                    song.displayArtist
+                    song.displayArtist.ifBlank { stringResource(R.string.unknown_artist) }
                 },
                 style = artistStyle,
                 gradientEdgeColor = LocalMaterialTheme.current.primaryContainer,
@@ -406,7 +406,7 @@ internal fun PsMusicMiniPlayerContent(
                     text = if (isPreparingPlayback) {
                         stringResource(R.string.mini_player_loading_audio)
                     } else {
-                        song.displayArtist
+                        song.displayArtist.ifBlank { stringResource(R.string.unknown_artist) }
                     },
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 13.sp,

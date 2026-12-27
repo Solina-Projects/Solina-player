@@ -59,6 +59,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DashboardCustomize
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.SelectAll
@@ -156,6 +157,7 @@ import app.solina.player.data.offline.CloudOfflineRepository
 import app.solina.player.data.model.SortOption
 import app.solina.player.data.model.StorageFilter
 import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.MusicToolsSheet
 import app.solina.player.presentation.components.SmartImage
 import app.solina.player.presentation.components.resolveMainScreenBottomGradientHeight
 import app.solina.player.presentation.components.resolveNavBarOccupiedHeight
@@ -418,6 +420,7 @@ fun LibraryScreen(
 
     var showReorderTabsSheet by remember { mutableStateOf(false) }
     var showTabSwitcherSheet by remember { mutableStateOf(false) }
+    var showMusicToolsSheet by remember { mutableStateOf(false) }
 
     val multiSelectionState = playerViewModel.multiSelectionStateHolder
     val selectedSongs by multiSelectionState.selectedSongs.collectAsStateWithLifecycle()
@@ -835,13 +838,22 @@ fun LibraryScreen(
 
     val currentTabTitle = visibleCurrentTabId.displayTitle()
 
-    val headerContainerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f)
+    // Compact modern header (2026-12-27): soft gradient instead of the
+    // big pink block, rounded bottom edge, smaller title/tabs.
+    val headerGradient = Brush.verticalGradient(
+        colors = listOf(
+            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.35f)
+        )
+    )
 
     Scaffold(
         modifier = Modifier.background(brush = gradientBrush),
         topBar = {
             Column(
-                modifier = Modifier.background(headerContainerColor)
+                modifier = Modifier
+                    .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
+                    .background(headerGradient)
             ) {
                 TopAppBar(
                     title = {
@@ -873,16 +885,29 @@ fun LibraryScreen(
                                 fontFamily = RoundedSans,
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary,
-                                fontSize = 40.sp,
-                                letterSpacing = 1.sp
+                                fontSize = 37.65.sp, // net 32sp after the 0.85 section font scale (-20%)
+                                letterSpacing = 0.sp
                             )
                         }
                     },
                     actions = {
                         FilledIconButton(
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.primary
+                            ),
+                            onClick = { showMusicToolsSheet = true }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Tune,
+                                contentDescription = stringResource(R.string.music_tools_title),
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                        FilledIconButton(
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.primary
                             ),
                             onClick = {
                                 navController.navigateSafely(Screen.MusicCustomization.route)
@@ -890,13 +915,14 @@ fun LibraryScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.DashboardCustomize,
-                                contentDescription = stringResource(R.string.music_customize_title)
+                                contentDescription = stringResource(R.string.music_customize_title),
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                         FilledIconButton(
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.primary
                             ),
                             onClick = {
                                 navController.navigateSafely(Screen.AudioBookmarks.route)
@@ -904,14 +930,15 @@ fun LibraryScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Bookmark,
-                                contentDescription = stringResource(R.string.audio_bookmarks_cd_open)
+                                contentDescription = stringResource(R.string.audio_bookmarks_cd_open),
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                         FilledIconButton(
                             modifier = Modifier.padding(end = 14.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                contentColor = MaterialTheme.colorScheme.primary
                             ),
                             onClick = {
                                 navController.navigateSafely(Screen.Settings.route)
@@ -919,7 +946,8 @@ fun LibraryScreen(
                         ) {
                             Icon(
                                 painter = painterResource(R.drawable.rounded_settings_24),
-                                contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd)
+                                contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd),
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     },
@@ -981,7 +1009,7 @@ fun LibraryScreen(
                             ) {
                                 Text(
                                     text = stringResource(tabId.titleRes).uppercase(LocalLocale.current.platformLocale),
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.2.sp), // net -20% after section scale
                                     fontWeight = if (currentTabIndex == index) FontWeight.Bold else FontWeight.Medium
                                 )
                             }
@@ -2102,6 +2130,14 @@ fun LibraryScreen(
                 showPlaylistMultiSelectionSheet = false
                 playlistMultiSelectionState.clearSelection()
             }
+        )
+    }
+
+    if (showMusicToolsSheet) {
+        MusicToolsSheet(
+            navController = navController,
+            playerViewModel = playerViewModel,
+            onDismiss = { showMusicToolsSheet = false }
         )
     }
 

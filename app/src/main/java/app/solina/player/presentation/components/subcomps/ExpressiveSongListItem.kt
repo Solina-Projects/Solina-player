@@ -81,7 +81,7 @@ fun ExpressiveSongListItem(
                 Text(
                     text = stringResource(
                         R.string.presentation_batch_g_list_song_artist_album,
-                        song.displayArtist,
+                        song.displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
                         song.album
                     ),
                     style = MaterialTheme.typography.bodyMedium,
@@ -98,7 +98,7 @@ fun ExpressiveSongListItem(
                     imageVector = Icons.Rounded.GraphicEq,
                     contentDescription = stringResource(R.string.presentation_batch_g_list_cd_playing),
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             } else {
                  Text(

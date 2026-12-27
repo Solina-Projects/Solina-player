@@ -32,6 +32,29 @@ data class VideoItem(
             path?.substringAfterLast('/')?.ifBlank { contentUriString } ?: contentUriString
         }
 
+    /** Clean container label for list rows (MKV, MP4, …), never the raw MIME type. */
+    val formatLabel: String?
+        get() {
+            val mime = mimeType?.substringBefore(';')?.trim()?.lowercase()
+            val fromMime = when (mime) {
+                "video/x-matroska" -> "MKV"
+                "video/mp4" -> "MP4"
+                "video/webm" -> "WEBM"
+                "video/x-msvideo" -> "AVI"
+                "video/quicktime" -> "MOV"
+                "video/3gpp" -> "3GP"
+                "video/x-flv" -> "FLV"
+                "video/mpeg" -> "MPEG"
+                "video/mp2t" -> "TS"
+                "video/x-ms-wmv" -> "WMV"
+                else -> mime?.substringAfter('/')?.removePrefix("x-")
+                    ?.takeIf { it.isNotBlank() && it != "*" }?.uppercase()
+            }
+            if (fromMime != null) return fromMime
+            return path?.substringAfterLast('.', "")
+                ?.takeIf { it.isNotBlank() && it.length <= 5 }?.uppercase()
+        }
+
     /** True for portrait / vertical video. */
     val isPortrait: Boolean
         get() = height > width && width > 0

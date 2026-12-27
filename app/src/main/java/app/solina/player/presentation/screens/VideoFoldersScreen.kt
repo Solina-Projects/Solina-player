@@ -70,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -85,6 +86,7 @@ import app.solina.player.data.model.groupVideosByFolder
 import app.solina.player.data.model.parentFolderPath
 import app.solina.player.presentation.components.D3Reveal
 import app.solina.player.presentation.components.VideoSelectionActionsHost
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.VideoSelectionCheckOverlay
 import app.solina.player.presentation.components.VideoThumbnail
 import app.solina.player.presentation.components.rememberRevealedKeys
@@ -371,7 +373,7 @@ fun VideoFoldersScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(R.string.video_count_label, playAllVideos.size),
+                    text = pluralStringResource(R.plurals.video_count, playAllVideos.size, playAllVideos.size),
                     style = MaterialTheme.typography.titleMedium,
                     modifier = Modifier.weight(1f)
                 )
@@ -522,7 +524,7 @@ private fun VideoFolderList(
     onFolderToggle: (VideoFolder) -> Unit = {},
     onFolderLongClick: (VideoFolder) -> Unit = {}
 ) {
-    val bottomPadding = PaddingValues(bottom = 160.dp)
+    val bottomPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingMusicBarHeight.current + 112.dp)
     // A folder counts as selected when every video inside it is selected.
     val isFolderSelected: (VideoFolder) -> Boolean = { folder ->
         folder.videos.isNotEmpty() &&
@@ -642,7 +644,7 @@ private fun VideoFilesList(
     onVideoToggle: (VideoItem) -> Unit = {},
     onVideoLongClick: (VideoItem) -> Unit = {}
 ) {
-    val bottomPadding = PaddingValues(bottom = 160.dp)
+    val bottomPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingMusicBarHeight.current + 112.dp)
     // Staggered tile reveal (d3motion gemini-image): each card fades in
     // once, in order, when the list first loads.
     val revealedKeys = rememberRevealedKeys()
@@ -747,7 +749,7 @@ private fun AllVideosCard(
                 imageVector = Icons.Rounded.FolderCopy,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(36.dp)
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -759,8 +761,9 @@ private fun AllVideosCard(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = stringResource(
-                        R.string.video_folder_summary,
+                    text = pluralStringResource(
+                        R.plurals.video_folder_summary_plural,
+                        count,
                         count,
                         formatDuration(durationMs)
                     ),
@@ -812,7 +815,7 @@ private fun VideoFolderRow(
                 imageVector = Icons.Rounded.Folder,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(40.dp)
+                modifier = Modifier.size(36.dp)
             )
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -824,8 +827,9 @@ private fun VideoFolderRow(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = stringResource(
-                        R.string.video_folder_summary,
+                    text = pluralStringResource(
+                        R.plurals.video_folder_summary_plural,
+                        folder.videos.size,
                         folder.videos.size,
                         formatDuration(folder.totalDurationMs)
                     ),
@@ -895,7 +899,7 @@ private fun VideoFolderGridCard(
                     imageVector = Icons.Rounded.Folder,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(29.dp)
                 )
                 Spacer(Modifier.weight(1f))
                 if (selected) {
@@ -918,9 +922,10 @@ private fun VideoFolderGridCard(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = stringResource(
-                    R.string.video_folder_summary,
-                    folder.videos.size,
+                text = pluralStringResource(
+                        R.plurals.video_folder_summary_plural,
+                        folder.videos.size,
+                        folder.videos.size,
                     formatDuration(folder.totalDurationMs)
                 ),
                 style = MaterialTheme.typography.bodyMedium,
@@ -1002,9 +1007,9 @@ private fun VideoFileRow(
                     ),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (video.mimeType != null) {
+                if (video.formatLabel != null) {
                     Text(
-                        text = video.mimeType,
+                        text = video.formatLabel,
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontSize = MaterialTheme.typography.bodySmall.fontSize * listFontScale
                         ),
@@ -1153,7 +1158,7 @@ private fun VideoFoldersSettingsDialog(
                             Icon(
                                 imageVector = Icons.Rounded.FolderCopy,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     )
@@ -1171,7 +1176,7 @@ private fun VideoFoldersSettingsDialog(
                             Icon(
                                 imageVector = Icons.Rounded.Description,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     )
@@ -1189,7 +1194,7 @@ private fun VideoFoldersSettingsDialog(
                             Icon(
                                 imageVector = Icons.Rounded.Folder,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     )
@@ -1216,7 +1221,7 @@ private fun VideoFoldersSettingsDialog(
                             Icon(
                                 imageVector = Icons.Rounded.ViewList,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     )
@@ -1234,7 +1239,7 @@ private fun VideoFoldersSettingsDialog(
                             Icon(
                                 imageVector = Icons.Rounded.GridView,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(16.dp)
                             )
                         }
                     )
@@ -1376,8 +1381,9 @@ fun VideoFolderDetailScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(
-                        R.string.video_folder_summary,
+                    text = pluralStringResource(
+                        R.plurals.video_folder_summary_plural,
+                        folderVideos.size,
                         folderVideos.size,
                         formatDuration(folderVideos.sumOf { it.durationMs })
                     ),
@@ -1422,7 +1428,7 @@ fun VideoFolderDetailScreen(
             }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 160.dp),
+                contentPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingMusicBarHeight.current + 112.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(folderVideos, key = { it.id }) { video ->

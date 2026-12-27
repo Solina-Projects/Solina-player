@@ -34,7 +34,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.data.model.VideoItem
+import app.solina.player.data.preferences.FloatingBarStyleNames
 import app.solina.player.presentation.components.player.MorphingPlayPauseIcon
 import app.solina.player.presentation.components.scoped.miniPlayerSkipGesture
 import app.solina.player.presentation.components.scoped.rememberMiniPlayerSkipGestureHandler
@@ -99,9 +102,18 @@ fun VideoMiniPlayerBar(
     val barAppearance = appearance.sectionVideoBar
     if (!barAppearance.visible) return
     val sectionPaletteName = appearance.videoSectionPalette
-    val barHeight = MiniPlayerHeight * (barAppearance.scalePercent / 100f)
+    // PS style (default): the video bar is the same white card as music,
+    // with the small live video preview inside it. The previous style
+    // keeps the compact square bar.
+    val isPsStyle = appearance.floatingBarStyle != FloatingBarStyleNames.CURRENT
+    val barHeight = if (isPsStyle) PsMusicBarHeight
+        else MiniPlayerHeight * (barAppearance.scalePercent / 100f)
     val fontScale = appearance.fontScalePercent / 100f
-    val barCorners = barAppearance.effectiveCorners.videoBarCorners(docked)
+    val barCorners = if (isPsStyle) {
+        barAppearance.effectiveCorners.copy(bottomStartDp = 8, bottomEndDp = 8)
+    } else {
+        barAppearance.effectiveCorners.videoBarCorners(docked)
+    }
 
     val shownVideo = currentVideo
         ?: videos.firstOrNull { it.contentUriString == resumeUri }
@@ -203,10 +215,37 @@ fun VideoMiniPlayerBar(
             )
             .clickable { openFullPlayer() },
         shape = barCorners.toShape(),
-        color = if (glassOn) Color.Transparent else colors.primaryContainer,
+        color = if (glassOn) Color.Transparent else if (isPsStyle) MaterialTheme.colorScheme.surface else colors.primaryContainer,
         shadowElevation = 4.dp
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
+            if (isPsStyle) {
+                PsVideoMiniPlayerContent(
+                    holder = holder,
+                    isLive = currentVideo != null,
+                    shownVideo = shownVideo,
+                    livePlayer = livePlayer,
+                    title = title,
+                    resumePositionMs = resumePositionMs,
+                    isPlaying = isPlaying,
+                    onPrevious = { stepNeighbour(-1) },
+                    onNext = { stepNeighbour(1) },
+                    onPlayPause = {
+                        if (holder.playerOrNull == null) {
+                            holder.play(uri, resumePositionMs)
+                        } else {
+                            holder.togglePlayPause()
+                        }
+                    },
+                    onSeek = { positionMs ->
+                        if (holder.playerOrNull == null) {
+                            holder.play(uri, positionMs)
+                        } else {
+                            holder.seekTo(positionMs)
+                        }
+                    }
+                )
+            } else {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -386,6 +425,7 @@ fun VideoMiniPlayerBar(
                     .fillMaxWidth()
                     .height(3.dp)
             )
+            }
         }
         }
     }
@@ -451,4 +491,233 @@ private fun VideoMiniBarProgressStrip(
         endColor = colors.tertiary,
         trackColor = colors.onPrimaryContainer.copy(alpha = 0.12f)
     )
+}
+
+/**
+ * PS-style white-card video bar (2026-12-27): same card as the music
+ * bar — small live video preview on the left (the actual playing
+ * video, never a black/empty circle), title + format, previous, big
+ * black play/pause, next, and a wavy progress bar inside the bar with
+ * elapsed/total times. Layout is forced LTR by the caller.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+private fun PsVideoMiniPlayerContent(
+    holder: VideoPlaybackHolder,
+    isLive: Boolean,
+    shownVideo: VideoItem?,
+    livePlayer: androidx.media3.common.Player?,
+    title: String?,
+    resumePositionMs: Long,
+    isPlaying: Boolean,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onPlayPause: () -> Unit,
+    onSeek: (Long) -> Unit
+) {
+    val hapticFeedback = LocalHapticFeedback.current
+    val scheme = MaterialTheme.colorScheme
+    val cardContent = scheme.onSurface
+    val lightButton = scheme.surfaceContainerHighest
+    val blackButton = scheme.onSurface
+    val blackButtonContent = scheme.surface
+
+    val positionMs by holder.positionMs.collectAsStateWithLifecycle()
+    val durationMs by holder.durationMs.collectAsStateWithLifecycle()
+    val livePosition = if (isLive) positionMs else resumePositionMs
+    val totalMs = shownVideo?.durationMs?.takeIf { it > 0 }
+        ?: if (isLive) durationMs else 0L
+
+    var seekFraction by remember(shownVideo?.contentUriString) { mutableFloatStateOf(-1f) }
+    val progressFraction = when {
+        seekFraction >= 0f -> seekFraction
+        totalMs > 0L -> (livePosition.toFloat() / totalMs).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val shownPositionMs = if (seekFraction >= 0f && totalMs > 0L) {
+        (seekFraction * totalMs).toLong()
+    } else {
+        livePosition.coerceAtLeast(0L)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(PsMusicBarHeight)
+            .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Small live video preview; thumbnail/icon only when there is
+            // no live player (paused after stop / app restart).
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(lightButton),
+                contentAlignment = Alignment.Center
+            ) {
+                if (livePlayer != null) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxSize(),
+                        factory = { context ->
+                            PlayerView(context).apply {
+                                useController = false
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FILL
+                            }
+                        },
+                        update = { playerView -> playerView.player = livePlayer }
+                    )
+                } else if (shownVideo != null) {
+                    VideoThumbnail(
+                        video = shownVideo,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.VideoLibrary,
+                        contentDescription = null,
+                        tint = cardContent.copy(alpha = 0.62f),
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title ?: stringResource(R.string.video_player_title),
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.2).sp,
+                        fontFamily = RoundedSans,
+                        color = cardContent
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = shownVideo?.formatLabel.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontSize = 13.sp,
+                        fontFamily = RoundedSans,
+                        color = cardContent.copy(alpha = 0.62f)
+                    ),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(lightButton)
+                            .clickable {
+                                hapticFeedback.performHapticFeedback(
+                                    HapticFeedbackType.TextHandleMove
+                                )
+                                onPrevious()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipPrevious,
+                            contentDescription = stringResource(R.string.video_previous_video),
+                            tint = cardContent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(width = 68.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(blackButton)
+                            .clickable {
+                                hapticFeedback.performHapticFeedback(
+                                    HapticFeedbackType.TextHandleMove
+                                )
+                                onPlayPause()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MorphingPlayPauseIcon(
+                            isPlaying = isPlaying,
+                            tint = blackButtonContent,
+                            size = 28.dp
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .size(width = 44.dp, height = 56.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(lightButton)
+                            .clickable { onNext() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.SkipNext,
+                            contentDescription = stringResource(R.string.video_next_video),
+                            tint = cardContent,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        WavySliderExpressive(
+            modifier = Modifier.fillMaxWidth(),
+            value = { progressFraction },
+            onValueChange = { fraction -> seekFraction = fraction.coerceIn(0f, 1f) },
+            onValueCommit = { fraction ->
+                if (totalMs > 0L) {
+                    onSeek((fraction.coerceIn(0f, 1f) * totalMs).toLong())
+                }
+                seekFraction = -1f
+            },
+            enabled = totalMs > 0L,
+            strokeWidth = 4.dp,
+            thumbRadius = 7.dp,
+            activeTrackColor = cardContent,
+            inactiveTrackColor = cardContent.copy(alpha = 0.18f),
+            thumbColor = cardContent,
+            wavelength = 30.dp,
+            isPlaying = isPlaying,
+            semanticsLabel = stringResource(R.string.cd_playback_position)
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = formatDuration(shownPositionMs),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 12.sp,
+                    fontFamily = RoundedSans,
+                    color = cardContent.copy(alpha = 0.62f)
+                ),
+                maxLines = 1
+            )
+            Text(
+                text = formatDuration(totalMs),
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontSize = 12.sp,
+                    fontFamily = RoundedSans,
+                    color = cardContent.copy(alpha = 0.62f)
+                ),
+                maxLines = 1
+            )
+        }
+    }
 }

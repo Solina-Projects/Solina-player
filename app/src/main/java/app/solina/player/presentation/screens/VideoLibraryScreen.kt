@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,7 @@ import androidx.navigation.NavController
 import app.solina.player.R
 import app.solina.player.presentation.components.D3Reveal
 import app.solina.player.presentation.components.VideoSelectionActionsHost
+import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
 import app.solina.player.presentation.components.VideoSelectionCheckOverlay
 import app.solina.player.presentation.components.VideoThumbnail
 import app.solina.player.presentation.components.rememberRevealedKeys
@@ -85,8 +87,9 @@ fun VideoLibraryScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = stringResource(
-                            R.string.video_count_label,
+                        text = pluralStringResource(
+                            R.plurals.video_count,
+                            videoCount,
                             videoCount
                         )
                     )
@@ -163,7 +166,7 @@ fun VideoLibraryScreen(
                     start = 16.dp,
                     top = 16.dp,
                     end = 16.dp,
-                    bottom = if (showVideoMiniBar) 88.dp else 16.dp
+                    bottom = if (showVideoMiniBar) LocalFloatingMusicBarHeight.current + 112.dp else 112.dp
                 ),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
             ) {
@@ -242,9 +245,9 @@ fun VideoLibraryScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (video.mimeType != null) {
+                                if (video.formatLabel != null) {
                                     Text(
-                                        text = video.mimeType,
+                                        text = video.formatLabel,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         maxLines = 1,

@@ -1260,7 +1260,7 @@ fun SearchResultsList(
         state = listState,
         contentPadding = PaddingValues(
             top = 8.dp,
-            bottom = if (imePadding <= 8.dp) (LocalFloatingMusicBarHeight.current + systemBarPaddingBottom) else imePadding
+            bottom = if (imePadding <= 8.dp) (LocalFloatingMusicBarHeight.current + systemBarPaddingBottom + 88.dp) else imePadding
         )
     ) {
         sectionOrder.forEach { filterType ->

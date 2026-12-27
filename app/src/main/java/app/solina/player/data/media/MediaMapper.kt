@@ -28,7 +28,12 @@ class MediaMapper @Inject constructor(
 
         val title = metadata.title?.toString()?.takeIf { it.isNotBlank() }
             ?: context.getString(R.string.unknown_song_title)
-        val artist = metadata.artist?.toString()?.takeIf { it.isNotBlank() }
+        val artist = metadata.artist?.toString()
+            ?.takeIf {
+                it.isNotBlank() &&
+                    !it.equals("<unknown>", ignoreCase = true) &&
+                    !it.equals("unknown artist", ignoreCase = true)
+            }
             ?: context.getString(R.string.unknown_artist)
         val album = extras?.getString(MediaItemBuilder.EXTERNAL_EXTRA_ALBUM)?.takeIf { it.isNotBlank() }
             ?: metadata.albumTitle?.toString()?.takeIf { it.isNotBlank() }

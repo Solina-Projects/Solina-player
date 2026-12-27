@@ -45,10 +45,22 @@ data class Song(
      */
     val displayArtist: String
         get() {
+            // MediaStore stores "<unknown>" for missing artist tags; never
+            // show that raw placeholder — callers render the localized
+            // "Unknown artist" label for the empty result.
+            fun clean(name: String): String =
+                name.trim().takeUnless {
+                    it.equals("<unknown>", ignoreCase = true) ||
+                        it.equals("unknown", ignoreCase = true) ||
+                        it.equals("unknown artist", ignoreCase = true)
+                }.orEmpty()
             if (artists.isNotEmpty()) {
-                return artists.sortedByDescending { it.isPrimary }.joinToString(", ") { it.name }
+                return artists.sortedByDescending { it.isPrimary }
+                    .map { clean(it.name) }
+                    .filter { it.isNotBlank() }
+                    .joinToString(", ")
             }
-            return artist
+            return clean(artist)
         }
 
     /**

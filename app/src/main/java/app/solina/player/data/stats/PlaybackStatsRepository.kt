@@ -1118,7 +1118,7 @@ class PlaybackStatsRepository @Inject constructor(
     private fun createWeekBuckets(zoneId: ZoneId, now: Instant): List<TimelineBucket> {
         val startOfWeek = now.atZone(zoneId)
             .toLocalDate()
-            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.SATURDAY) // Persian week starts Saturday)
         return (0 until 7).map { index ->
             val day = startOfWeek.plusDays(index.toLong())
             val start = day.atStartOfDay(zoneId).toInstant()
@@ -1216,7 +1216,7 @@ class PlaybackStatsRepository @Inject constructor(
             StatsTimeRange.WEEK -> {
                 val start = nowInstant.atZone(zoneId)
                     .toLocalDate()
-                    .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                    .with(TemporalAdjusters.previousOrSame(DayOfWeek.SATURDAY) // Persian week starts Saturday)
                     .atStartOfDay(zoneId)
                     .toInstant()
                     .toEpochMilli()

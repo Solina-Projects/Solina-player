@@ -542,16 +542,9 @@ fun HomeScreen(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > scrollThresholdPx
         }
     }
-    // Show compact search button in TopBar whenever inline search scrolled away or search bar is hidden.
-    val showTopBarSearchAction by remember(layoutPrefs.showSearchBar, layoutPrefs.pinSearchBar) {
-        derivedStateOf {
-            when {
-                !layoutPrefs.showSearchBar -> true
-                layoutPrefs.pinSearchBar -> false
-                else -> listState.firstVisibleItemIndex > 0
-            }
-        }
-    }
+    // Home redesign (2026-12-27): the big search bar is gone from Home
+    // (Search has its own tab); the header search icon always shows.
+    val showTopBarSearchAction = true
 
     var isRefreshing by remember { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
@@ -658,11 +651,6 @@ fun HomeScreen(
                         showBuildBadge = layoutPrefs.showBuildBadgeInTopBar,
                         isScrolled = isScrolledPastThreshold
                     )
-                    if (layoutPrefs.showSearchBar && layoutPrefs.pinSearchBar) {
-                        HomeSearchBar(
-                            onClick = { navController.navigateSafely(Screen.Search.route) }
-                        )
-                    }
                     if (isScrolledPastThreshold) {
                         HorizontalDivider(
                             thickness = 0.5.dp,
@@ -711,22 +699,11 @@ fun HomeScreen(
                     modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                     top = innerPadding.calculateTopPadding() + 6.dp,
                     bottom = paddingValuesParent.calculateBottomPadding() + navBarBottom + 36.dp,
-                    spacing = layoutPrefs.effectiveSectionSpacingDp.dp,
+                    spacing = 16.dp,
                     canSplit = (hasVideoRows || hasMusicRows) && (!privateMode || isPlaying || inlineIsPlaying || layoutPrefs.showHomeTools),
                     controls = {
-                        // Collapsible inline search bar (default): scrolls naturally and yields to TopBar search icon.
-                        if (layoutPrefs.showSearchBar && !layoutPrefs.pinSearchBar) {
-                            item(
-                                key = "home_inline_search_bar",
-                                contentType = "home_inline_search_bar"
-                            ) {
-                                HomeSearchBar(
-                                    onClick = { navController.navigateSafely(Screen.Search.route) }
-                                )
-                            }
-                        }
-
-                        item(key = "home_modes") { HomeModes(mode, playerViewModel) { mode = it } }
+                        // Home redesign: search bar + scope/filter chips
+                        // moved to Search tab / Music tools.
                         if (mode != HomeMode.VIDEO && allSongs.isEmpty() && (mode == HomeMode.AUDIO || allVideos.isEmpty())) {
                             item(key = "empty_audio_library") {
                                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
@@ -810,38 +787,25 @@ fun HomeScreen(
                             )
                         }
 
-                        if (layoutPrefs.showHomeTools && (allSongs.isNotEmpty() || allVideos.isNotEmpty())) {
-                            if (!privateMode) item(key = "home_pins") {
-                                HomeShelf(homeMediaViewModel, mode, allSongs, allVideos, layoutPrefs,
-                                    update = homeCustomizationViewModel::updateLayout,
-                                    navigate = { route -> navController.navigateSafely(route) },
-                                    play = { queue, position, name ->
-                                        queue.firstOrNull()?.let { playerViewModel.playSongs(queue, it, name, startPositionMs = position) }
-                                    },
-                                    watch = { video, position ->
-                                        if (position >= 0L) holder.playBookmark(video.contentUriString, position)
-                                        else playMonitorVideo(video)
-                                    })
-                            }
-                            item(key = "home_discovery") {
-                                HomeDiscovery(homeMediaViewModel, mode, allSongs, allVideos,
-                                    if (privateMode) emptyList() else playbackHistory,
-                                    layoutPrefs.mixStyle,
-                                    { style -> homeCustomizationViewModel.updateLayout { it.copy(mixStyle = style) } },
-                                    layoutPrefs.filterShortAudioInMix, privateMode, currentSong, activeQueue.ifEmpty { resumeQueue },
-                                    play = { queue, position, name ->
-                                        queue.firstOrNull()?.let { playerViewModel.playSongs(queue, it, name, startPositionMs = position) }
-                                    },
-                                    watch = { video, position ->
-                                        if (position > 0L) holder.playBookmark(video.contentUriString, position)
-                                        else playMonitorVideo(video)
-                                    })
-                            }
-                        }
+                        // Home redesign: Manage pins / Pair, timed/BPM
+                        // mixes and Export/Import queue moved to the
+                        // Music section tools sheet — nothing deleted.
                     }
                 ) { wideLibrary ->
-                    var dashboardRowEmitted = false
-                    for (section in homeSections) {
+                    // Home redesign: tidy fixed order — one mix card,
+                    // recently added music, recently added videos,
+                    // then the compact stats row last.
+                    val fixedSectionOrder = listOf(
+                        HomeSectionId.YOUR_MIX.name,
+                        HomeSectionId.RECENT_MUSIC.name,
+                        HomeSectionId.RECENT_VIDEOS.name,
+                        HomeSectionId.RECENTLY_PLAYED.name,
+                        HomeSectionId.RECAP.name,
+                        HomeSectionId.STATS.name
+                    )
+                    for (section in homeSections.sortedBy {
+                        fixedSectionOrder.indexOf(it.id).let { i -> if (i < 0) 99 else i }
+                    }) {
                         if (!section.visible) continue
                         val videoSection = section.id == HomeSectionId.RECENT_VIDEOS.name
                         if (mode == HomeMode.VIDEO && !videoSection) continue
@@ -1016,97 +980,10 @@ fun HomeScreen(
                                 }
                             }
                             HomeSectionId.DAILY_MIX.name -> {
-                                if (isSectionVisible(HomeSectionId.DAILY_MIX) && dailyMixSongs.isNotEmpty()) {
-                                    if (wideLibrary && isSectionVisible(HomeSectionId.STATS)) {
-                                        if (!dashboardRowEmitted) {
-                                            dashboardRowEmitted = true
-                                            item(
-                                                key = "foldable_dashboard_row",
-                                                contentType = "foldable_dashboard_row"
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.Top
-                                                ) {
-                                                    Box(modifier = Modifier.weight(1f)) {
-                                                        DailyMixSection(
-                                                            songs = dailyMixSongs,
-                                                            onClickOpen = {
-                                                                navController.navigateSafely(Screen.DailyMixScreen.route)
-                                                            },
-                                                            onNavigateToAlbum = { song ->
-                                                                navController.navigateSafelyReplacing(
-                                                                    route = Screen.AlbumDetail.createRoute(song.albumId),
-                                                                    patternToPop = Screen.AlbumDetail.route
-                                                                )
-                                                            },
-                                                            onNavigateToArtist = { song ->
-                                                                navController.navigateSafelyReplacing(
-                                                                    route = Screen.ArtistDetail.createRoute(song.artistId),
-                                                                    patternToPop = Screen.ArtistDetail.route
-                                                                )
-                                                            },
-                                                            onNavigateToGenre = { song ->
-                                                                song.genre?.let {
-                                                                    navController.navigateSafely(
-                                                                        Screen.GenreDetail.createRoute(
-                                                                            java.net.URLEncoder.encode(it, "UTF-8")
-                                                                        )
-                                                                    )
-                                                                }
-                                                            },
-                                                            playerViewModel = playerViewModel,
-                                                            topSpacing = 0.dp
-                                                        )
-                                                    }
-                                                    Box(modifier = Modifier.weight(1f)) {
-                                                        StatsOverviewCard(
-                                                            state = homeStatsOverviewState,
-                                                            onClick = { navController.navigateSafely(Screen.Stats.route) },
-                                                            videoCount = videoCount,
-                                                            inProgressVideosCount = videoProgressMap.size,
-                                                            showVideoSummary = mode != HomeMode.AUDIO && layoutPrefs.showVideoSummaryInStats
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    } else {
-                                        item(
-                                            key = "daily_mix_section",
-                                            contentType = "daily_mix_section"
-                                        ) {
-                                            DailyMixSection(
-                                                songs = dailyMixSongs,
-                                                onClickOpen = {
-                                                    navController.navigateSafely(Screen.DailyMixScreen.route)
-                                                },
-                                                onNavigateToAlbum = { song ->
-                                                    navController.navigateSafelyReplacing(
-                                                        route = Screen.AlbumDetail.createRoute(song.albumId),
-                                                        patternToPop = Screen.AlbumDetail.route
-                                                    )
-                                                },
-                                                onNavigateToArtist = { song ->
-                                                    navController.navigateSafelyReplacing(
-                                                        route = Screen.ArtistDetail.createRoute(song.artistId),
-                                                        patternToPop = Screen.ArtistDetail.route
-                                                    )
-                                                },
-                                                onNavigateToGenre = { song ->
-                                                    song.genre?.let {
-                                                        navController.navigateSafely(
-                                                            Screen.GenreDetail.createRoute(
-                                                                java.net.URLEncoder.encode(it, "UTF-8")
-                                                            )
-                                                        )
-                                                    }
-                                                },
-                                                playerViewModel = playerViewModel
-                                            )
-                                        }
-                                    }
-                                }
+                                // Merged into the single mix card above
+                                // (Your Mix already falls back to Daily
+                                // Mix songs); Daily Mix screen stays
+                                // reachable from Music tools.
                             }
                             HomeSectionId.RECENTLY_PLAYED.name -> {
                                 if (isSectionVisible(HomeSectionId.RECENTLY_PLAYED) &&
@@ -1142,86 +1019,17 @@ fun HomeScreen(
                             }
                             HomeSectionId.STATS.name -> {
                                 if (isSectionVisible(HomeSectionId.STATS)) {
-                                    if (wideLibrary) {
-                                        if (!dashboardRowEmitted && isSectionVisible(HomeSectionId.DAILY_MIX) && dailyMixSongs.isNotEmpty()) {
-                                            dashboardRowEmitted = true
-                                            item(
-                                                key = "foldable_dashboard_row",
-                                                contentType = "foldable_dashboard_row"
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalAlignment = Alignment.Top
-                                                ) {
-                                                    Box(modifier = Modifier.weight(1f)) {
-                                                        DailyMixSection(
-                                                            songs = dailyMixSongs,
-                                                            onClickOpen = {
-                                                                navController.navigateSafely(Screen.DailyMixScreen.route)
-                                                            },
-                                                            onNavigateToAlbum = { song ->
-                                                                navController.navigateSafelyReplacing(
-                                                                    route = Screen.AlbumDetail.createRoute(song.albumId),
-                                                                    patternToPop = Screen.AlbumDetail.route
-                                                                )
-                                                            },
-                                                            onNavigateToArtist = { song ->
-                                                                navController.navigateSafelyReplacing(
-                                                                    route = Screen.ArtistDetail.createRoute(song.artistId),
-                                                                    patternToPop = Screen.ArtistDetail.route
-                                                                )
-                                                            },
-                                                            onNavigateToGenre = { song ->
-                                                                song.genre?.let {
-                                                                    navController.navigateSafely(
-                                                                        Screen.GenreDetail.createRoute(
-                                                                            java.net.URLEncoder.encode(it, "UTF-8")
-                                                                        )
-                                                                    )
-                                                                }
-                                                            },
-                                                            playerViewModel = playerViewModel,
-                                                            topSpacing = 0.dp
-                                                        )
-                                                    }
-                                                    Box(modifier = Modifier.weight(1f)) {
-                                                        StatsOverviewCard(
-                                                            state = homeStatsOverviewState,
-                                                            onClick = { navController.navigateSafely(Screen.Stats.route) },
-                                                            videoCount = videoCount,
-                                                            inProgressVideosCount = videoProgressMap.size,
-                                                            showVideoSummary = mode != HomeMode.AUDIO && layoutPrefs.showVideoSummaryInStats
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        } else if (!isSectionVisible(HomeSectionId.DAILY_MIX) || dailyMixSongs.isEmpty()) {
-                                            item(
-                                                key = "listening_stats_preview",
-                                                contentType = "listening_stats_preview"
-                                            ) {
-                                                StatsOverviewCard(
-                                                    state = homeStatsOverviewState,
-                                                    onClick = { navController.navigateSafely(Screen.Stats.route) },
-                                                    videoCount = videoCount,
-                                                    inProgressVideosCount = videoProgressMap.size,
-                                                    showVideoSummary = mode != HomeMode.AUDIO && layoutPrefs.showVideoSummaryInStats
-                                                )
-                                            }
-                                        }
-                                    } else {
-                                        item(
-                                            key = "listening_stats_preview",
-                                            contentType = "listening_stats_preview"
-                                        ) {
-                                            StatsOverviewCard(
-                                                state = homeStatsOverviewState,
-                                                onClick = { navController.navigateSafely(Screen.Stats.route) },
-                                                videoCount = videoCount,
-                                                inProgressVideosCount = videoProgressMap.size,
-                                                showVideoSummary = mode != HomeMode.AUDIO && layoutPrefs.showVideoSummaryInStats
-                                            )
-                                        }
+                                    item(
+                                        key = "listening_stats_preview",
+                                        contentType = "listening_stats_preview"
+                                    ) {
+                                        StatsOverviewCard(
+                                            state = homeStatsOverviewState,
+                                            onClick = { navController.navigateSafely(Screen.Stats.route) },
+                                            videoCount = videoCount,
+                                            inProgressVideosCount = videoProgressMap.size,
+                                            showVideoSummary = mode != HomeMode.AUDIO && layoutPrefs.showVideoSummaryInStats
+                                        )
                                     }
                                 }
                             }
@@ -1559,7 +1367,7 @@ private fun YourMixHeroCard(
                     style = MaterialTheme.typography.headlineMedium.copy(
                         fontFamily = RoundedSans,
                         fontWeight = FontWeight.ExtraBold,
-                        fontSize = 28.sp,
+                        fontSize = 24.sp,
                         lineHeight = 32.sp
                     ),
                     color = colors.onSurface,
@@ -1671,7 +1479,7 @@ private fun YourMixHeroCard(
                     cardCorners = 16.dp,
                     songId = song.id,
                     title = song.title,
-                    artist = song.displayArtist,
+                    artist = song.displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
                     albumArtUrl = song.albumArtUriString,
                     isPlaying = isPlaying,
                     isCurrentSong = song.id == currentSongId,
@@ -1877,7 +1685,7 @@ fun SongListItemFavsWrapper(
         cardCorners = 0.dp,
         songId = song.id,
         title = song.title,
-        artist = song.displayArtist,
+        artist = song.displayArtist.ifBlank { stringResource(R.string.unknown_artist) },
         albumArtUrl = song.albumArtUriString,
         isPlaying = stablePlayerState.isPlaying,
         isCurrentSong = song.id == stablePlayerState.currentSong?.id,
