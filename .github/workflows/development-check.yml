@@ -21,7 +21,7 @@ jobs:
   debug:
     if: github.ref == 'refs/heads/solina-development'
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
         with:
@@ -31,9 +31,10 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6.2.0
-      # ABI splits on: one assembleDebug produces armeabi-v7a + arm64-v8a +
-      # universal debug APKs. Universal goes in the usual artifact below, the
-      # smaller arm64-v8a build gets its own artifact for the POCO F7.
+      # ABI splits on so the universal debug APK keeps its split name.
+      # Universal debug goes in the usual artifact below; the arm64-v8a
+      # artifact is the STANDARD (signed release) build further down,
+      # not debug.
       - run: bash gradlew :app:assembleDebug :app:testDebugUnitTest -Psolina.enableAbiSplits=true --continue
       - uses: actions/upload-artifact@v7.0.1
         if: always()
@@ -43,10 +44,62 @@ jobs:
             app/build/outputs/apk/debug/*universal*.apk
             app/build/reports/tests/testDebugUnitTest/
           retention-days: 7
+      - name: Read and validate release version
+        id: version
+        run: |
+          VERSION="$(grep '^APP_VERSION_NAME=' gradle.properties | cut -d= -f2)"
+          VERSION_CODE="$(grep '^APP_VERSION_CODE=' gradle.properties | cut -d= -f2)"
+          if [ "$VERSION" != "0.0.1-beta" ] || [ "$VERSION_CODE" != "9" ]; then
+            echo "::error::Expected version 0.0.1-beta (versionCode 9), found $VERSION (versionCode $VERSION_CODE)"
+            exit 1
+          fi
+          echo "name=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+      - name: Require CI signing key
+        env:
+          CI_KEYSTORE_B64: ${{ secrets.CI_KEYSTORE_B64 }}
+          CI_KEYSTORE_PASSWORD: ${{ secrets.CI_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$CI_KEYSTORE_B64" ] || [ -z "$CI_KEYSTORE_PASSWORD" ]; then
+            echo "::error::Signing secrets are required; refusing to build a throwaway-signed standard APK."
+            exit 1
+          fi
+          printf '%s' "$CI_KEYSTORE_B64" | base64 -d > solina-ci.jks
+          keytool -list -keystore solina-ci.jks -storepass "$CI_KEYSTORE_PASSWORD" -alias solina-ci-key >/dev/null
+          {
+            echo "storeFile=solina-ci.jks"
+            echo "storePassword=$CI_KEYSTORE_PASSWORD"
+            echo "keyAlias=solina-ci-key"
+            echo "keyPassword=$CI_KEYSTORE_PASSWORD"
+          } > keystore.properties
+      - name: Build standard release APKs
+        run: >
+          bash gradlew :app:assembleRelease
+          -Psolina.enableAbiSplits=true
+          -PAPP_VERSION_NAME=${{ steps.version.outputs.name }}
+          -PAPP_VERSION_CODE=${{ steps.version.outputs.code }}
+      - name: Verify and stage standard arm64-v8a APK
+        run: |
+          BUILD_TOOLS_VERSION="$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          APK="app/build/outputs/apk/release/app-arm64-v8a-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/aapt2" dump badging "$APK" | tee apk-badging-arm64-v8a.txt
+          grep -q "versionName='0.0.1-beta'" apk-badging-arm64-v8a.txt
+          grep -q "versionCode='9'" apk-badging-arm64-v8a.txt
+          grep -q "^native-code: 'arm64-v8a'$" apk-badging-arm64-v8a.txt
+          if grep -q "application-debuggable" apk-badging-arm64-v8a.txt; then
+            echo "::error::Standard APK must not be debuggable."
+            exit 1
+          fi
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS_VERSION/apksigner" verify --verbose --print-certs "$APK" | tee apksigner-arm64-v8a.txt
+          grep -qi "0537e27639b08394ba26c394e7f10fae8e304d439fbf0f2fec9fea390ad74a0b" apksigner-arm64-v8a.txt
+          mkdir -p standard-assets
+          cp "$APK" "standard-assets/SolinaPlayer-0.0.1-beta-arm64-v8a.apk"
+          ls -l standard-assets
       - uses: actions/upload-artifact@v7.0.1
-        if: always()
         with:
-          name: Solina-debug-arm64-v8a-${{ github.sha }}
-          path: app/build/outputs/apk/debug/*arm64-v8a*.apk
+          name: Solina-standard-arm64-v8a-${{ github.sha }}
+          path: standard-assets/*.apk
           if-no-files-found: error
+          compression-level: 0
           retention-days: 7
