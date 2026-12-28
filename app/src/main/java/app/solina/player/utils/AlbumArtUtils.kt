@@ -216,7 +216,6 @@ object AlbumArtUtils {
 
         if (!forceRefresh) {
             if (cachedFile.exists() && cachedFile.length() > 0) {
-                cachedFile.setLastModified(System.currentTimeMillis())
                 PerformanceMetrics.increment(PerformanceMetrics.Counters.ARTWORK_CACHE_HIT)
                 scheduleOversizedArtworkShrink(cachedFile)
                 return cachedFile
