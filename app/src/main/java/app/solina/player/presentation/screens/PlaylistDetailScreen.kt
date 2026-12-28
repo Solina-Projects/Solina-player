@@ -1,6 +1,9 @@
 package app.solina.player.presentation.screens
 
 import app.solina.player.presentation.components.SwipeToQueueBox
+import app.solina.player.presentation.components.PlayerSheetAwareBackHandler
+import app.solina.player.presentation.components.DetailSongSelectionControlsHeight
+import app.solina.player.presentation.components.DetailSongSelectionControls
 import app.solina.player.presentation.components.rememberSwipeToQueue
 import android.widget.Toast
 import app.solina.player.presentation.navigation.navigateSafely
@@ -139,6 +142,7 @@ import app.solina.player.presentation.components.resolveNavBarOccupiedHeight
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.window.core.layout.WindowSizeClass
 import app.solina.player.presentation.navigation.Screen
+import app.solina.player.presentation.selection.DetailSongSelection
 import app.solina.player.presentation.viewmodel.PlayerViewModel
 import app.solina.player.presentation.viewmodel.PlaylistViewModel
 import app.solina.player.presentation.viewmodel.CloudDownloadsViewModel
@@ -185,6 +189,13 @@ fun PlaylistDetailScreen(
     val hasCurrentSong by remember {
         derivedStateOf { playerStableState.currentSong != null }
     }
+    val selection = remember(playlistId) { DetailSongSelection<Pair<Int, String>>() }
+    val isSelectionMode = selection.isActive
+    PlayerSheetAwareBackHandler(
+        coordinator = playerViewModel.playerSheetBackCoordinator,
+        enabled = isSelectionMode,
+        onBack = selection::clear
+    )
     val context = LocalContext.current
     val fallbackPlaylistName = stringResource(R.string.shortcut_playlist_short)
     val sortSongsLabel = stringResource(R.string.presentation_batch_b_sort_songs)
@@ -254,6 +265,8 @@ fun PlaylistDetailScreen(
         }
     }
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Selection controls sit above the floating bar, not under it.
+    val selectionBottomPadding = LocalFloatingOverlayBottomClearance.current + 8.dp
     val navBarCompactMode by playerViewModel.navBarCompactMode.collectAsStateWithLifecycle()
     val useNavigationRail = currentWindowAdaptiveInfo().windowSizeClass
         .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
@@ -266,6 +279,12 @@ fun PlaylistDetailScreen(
     }
     val localReorderableSongs = remember(localReorderableEntries) {
         localReorderableEntries.map { it.value }
+    }
+    val visibleSongs = remember(localReorderableEntries) {
+        derivedStateOf { localReorderableEntries.associate { (it.index to it.value.id) to it.value } }
+    }
+    LaunchedEffect(localReorderableEntries.isEmpty()) {
+        if (localReorderableEntries.isEmpty()) selection.clear()
     }
 
     val listState = rememberLazyListState()
@@ -382,13 +401,14 @@ fun PlaylistDetailScreen(
                             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                             contentColor = MaterialTheme.colorScheme.onSurface
                         ),
-                        onClick = onBackClick
+                        onClick = { if (selection.isActive) selection.clear() else onBackClick() }
                     ) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.auth_cd_back))
                     }
                 },
                 actions = {
                     IconButton(
+                        enabled = !isSelectionMode,
                         onClick = {
                             playerViewModel.showSortingSheet() 
                         }
@@ -400,6 +420,7 @@ fun PlaylistDetailScreen(
                     }
                     if (!isFolderPlaylist) {
                         FilledTonalIconButton(
+                            enabled = !isSelectionMode,
                             modifier = Modifier.padding(end = 10.dp),
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -462,7 +483,7 @@ fun PlaylistDetailScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(76.dp),
-                        enabled = localReorderableSongs.isNotEmpty(),
+                        enabled = !isSelectionMode && localReorderableSongs.isNotEmpty(),
                         shape = AbsoluteSmoothCornerShape(
                             cornerRadiusTL = 60.dp,
                             smoothnessAsPercentTR = 60,
@@ -503,7 +524,7 @@ fun PlaylistDetailScreen(
                         modifier = Modifier
                             .weight(1f)
                             .height(76.dp),
-                        enabled = localReorderableSongs.isNotEmpty(),
+                        enabled = !isSelectionMode && localReorderableSongs.isNotEmpty(),
                         shape = AbsoluteSmoothCornerShape(
                             cornerRadiusTL = 14.dp,
                             smoothnessAsPercentTR = 60,
@@ -567,6 +588,7 @@ fun PlaylistDetailScreen(
                         )
 
                         Button(
+                            enabled = !isSelectionMode,
                             onClick = { showAddSongsSheet = true },
                             shape = CircleShape,
                             contentPadding = PaddingValues(horizontal = 12.dp),
@@ -636,6 +658,7 @@ fun PlaylistDetailScreen(
                                 modifier = Modifier.horizontalScroll(chipScrollState),
                                 content = {
                                     Button(
+                                        enabled = !isSelectionMode,
                                         onClick = { isRemoveModeEnabled = !isRemoveModeEnabled },
                                         shape = RoundedCornerShape(removeCornerRadius),
                                         contentPadding = PaddingValues(horizontal = 8.dp),
@@ -666,6 +689,7 @@ fun PlaylistDetailScreen(
                                     }
 
                                     Button(
+                                        enabled = !isSelectionMode,
                                         onClick = { isReorderModeEnabled = !isReorderModeEnabled },
                                         shape = RoundedCornerShape(reorderCornerRadius),
                                         contentPadding = PaddingValues(horizontal = 8.dp),
@@ -788,7 +812,8 @@ fun PlaylistDetailScreen(
                                 )
                                 PaddingValues(
                                     top = 12.dp,
-                                    bottom = LocalFloatingOverlayBottomClearance.current,
+                                    bottom = LocalFloatingOverlayBottomClearance.current +
+                                        if (isSelectionMode) DetailSongSelectionControlsHeight else 0.dp,
                                     end = scrollbarEnd
                                 )
                             }
@@ -798,6 +823,7 @@ fun PlaylistDetailScreen(
                                 key = { it.index },
                                 contentType = { "playlist_song" }) { entry ->
                                 val song = entry.value
+                                val selectionKey = entry.index to song.id
                                 val playbackUiState by remember(song.id, playerViewModel) {
                                     playerViewModel.stablePlayerState
                                         .map { state ->
@@ -821,7 +847,7 @@ fun PlaylistDetailScreen(
                                     SwipeToQueueBox(
                                         // Swipes would fight reordering and removal.
                                         onSwipe = swipeToQueue
-                                            ?.takeUnless { isReorderModeEnabled || isRemoveModeEnabled }
+                                            ?.takeUnless { isSelectionMode || isReorderModeEnabled || isRemoveModeEnabled }
                                             ?.let { { it(song) } },
                                         modifier = Modifier.fillMaxWidth()
                                     ) { rowModifier ->
@@ -834,13 +860,20 @@ fun PlaylistDetailScreen(
                                                     scaleY = scale
                                                 },
                                             onClick = {
-                                                playerViewModel.playSongs(
-                                                    localReorderableSongs,
-                                                    song,
-                                                    currentPlaylist.name,
-                                                    currentPlaylist.id
-                                                )
+                                                if (isSelectionMode) {
+                                                    selection.toggle(selectionKey)
+                                                } else {
+                                                    playerViewModel.playSongs(
+                                                        localReorderableSongs,
+                                                        song,
+                                                        currentPlaylist.name,
+                                                        currentPlaylist.id
+                                                    )
+                                                }
                                             },
+                                            onLongClick = if (!isReorderModeEnabled && !isRemoveModeEnabled) {
+                                                { selection.toggle(selectionKey) }
+                                            } else null,
                                             song = song,
                                             isCurrentSong = playbackUiState.isCurrentSong,
                                             isPlaying = playbackUiState.isPlaying,
@@ -853,6 +886,7 @@ fun PlaylistDetailScreen(
                                                 }
                                             },
                                             isFromPlaylist = true,
+                                            selectionChecked = if (isSelectionMode) selectionKey in selection.keys else null,
                                             isReorderModeEnabled = isReorderModeEnabled,
                                             isDragHandleVisible = isReorderModeEnabled && isEditablePlaylist,
                                             isRemoveButtonVisible = isRemoveModeEnabled && isEditablePlaylist,
@@ -897,11 +931,27 @@ fun PlaylistDetailScreen(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)
                                 .padding(
-                                    bottom = LocalFloatingOverlayBottomClearance.current,
+                                    bottom = LocalFloatingOverlayBottomClearance.current +
+                                        if (isSelectionMode) DetailSongSelectionControlsHeight else 0.dp,
                                     end = 14.dp,
                                     top = 18.dp
                                 )
                         )
+                        if (currentPlaylist != null) {
+                            DetailSongSelectionControls(
+                                selection = selection,
+                                visibleSongs = { visibleSongs.value },
+                                favoriteSongIds = favoriteIds,
+                                playerViewModel = playerViewModel,
+                                playlistViewModel = playlistViewModel,
+                                currentPlaylistId = currentPlaylist.id,
+                                cloudDownloadsViewModel = cloudDownloadsViewModel,
+                                bottomBarHeight = bottomBarHeightDp,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = selectionBottomPadding)
+                            )
+                        }
                     }
                 }
             }

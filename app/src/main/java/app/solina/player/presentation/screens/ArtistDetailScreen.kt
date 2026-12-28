@@ -3,6 +3,9 @@
 package app.solina.player.presentation.screens
 
 import app.solina.player.presentation.components.albumTitleMarquee
+import app.solina.player.presentation.components.PlayerSheetAwareBackHandler
+import app.solina.player.presentation.components.DetailSongSelectionControlsHeight
+import app.solina.player.presentation.components.DetailSongSelectionControls
 import app.solina.player.presentation.components.rememberSwipeToQueue
 import app.solina.player.presentation.navigation.navigateSafely
 import app.solina.player.presentation.navigation.navigateSafelyReplacing
@@ -59,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -69,6 +73,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -98,6 +103,7 @@ import app.solina.player.presentation.components.resolveNavBarOccupiedHeight
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.window.core.layout.WindowSizeClass
 import app.solina.player.presentation.navigation.Screen
+import app.solina.player.presentation.selection.DetailSongSelection
 import app.solina.player.presentation.viewmodel.ArtistDetailViewModel
 import app.solina.player.presentation.viewmodel.ArtistAlbumSection
 import app.solina.player.presentation.viewmodel.PlayerViewModel
@@ -143,6 +149,17 @@ fun ArtistDetailScreen(
     // does not recompose the whole screen.
     val albumExpansionOverrides = viewModel.albumExpansionOverrides.collectAsStateWithLifecycle()
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
+    val selection = remember(artistId) { DetailSongSelection<String>() }
+    val isSelectionMode = selection.isActive
+    val haptic = LocalHapticFeedback.current
+    val onBack: () -> Unit = {
+        if (selection.isActive) selection.clear() else navController.popBackStack()
+    }
+    PlayerSheetAwareBackHandler(
+        coordinator = playerViewModel.playerSheetBackCoordinator,
+        enabled = isSelectionMode,
+        onBack = selection::clear
+    )
     
     var isTransitionFinished by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -157,6 +174,8 @@ fun ArtistDetailScreen(
     var showSongInfoBottomSheet by remember { mutableStateOf(false) }
     val selectedSongForInfo by playerViewModel.selectedSongForInfo.collectAsStateWithLifecycle()
     val systemNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // Selection controls sit above the floating bar, not under it.
+    val selectionBottomPadding = LocalFloatingOverlayBottomClearance.current + 8.dp
     val useNavigationRail = currentWindowAdaptiveInfo().windowSizeClass
         .isWidthAtLeastBreakpoint(WindowSizeClass.WIDTH_DP_MEDIUM_LOWER_BOUND)
     val bottomBarHeightDp = resolveNavBarOccupiedHeight(systemNavBarInset, navBarCompactMode, useNavigationRail)
@@ -379,13 +398,33 @@ fun ArtistDetailScreen(
                         stringResource(R.string.detail_hero_album_count_many, albumCount)
                     }
                     val albumsCollapsedByDefault = uiState.albumsCollapsedByDefault
-                    val isSectionExpanded: (String) -> Boolean = { sectionKey ->
-                        isAlbumSectionExpanded(
-                            key = sectionKey,
-                            overrides = albumExpansionOverrides.value,
-                            collapsedByDefault = albumsCollapsedByDefault,
-                            sectionCount = albumCount
-                        )
+                    val isSectionExpanded: (String) -> Boolean = remember(
+                        albumExpansionOverrides, albumsCollapsedByDefault, albumCount
+                    ) {
+                        { sectionKey ->
+                            isAlbumSectionExpanded(
+                                key = sectionKey,
+                                overrides = albumExpansionOverrides.value,
+                                collapsedByDefault = albumsCollapsedByDefault,
+                                sectionCount = albumCount
+                            )
+                        }
+                    }
+                    val displayedSongs = remember(isTransitionFinished) {
+                        { section: ArtistAlbumSection ->
+                            if (isTransitionFinished) section.songs else section.songs.take(5)
+                        }
+                    }
+                    val visibleSongs = remember(visibleSections, visibleSectionKeys, isSectionExpanded, displayedSongs) {
+                        derivedStateOf {
+                            buildMap {
+                                visibleSections.forEachIndexed { index, section ->
+                                    if (isSectionExpanded(visibleSectionKeys[index])) {
+                                        displayedSongs(section).forEach { song -> put(song.id, song) }
+                                    }
+                                }
+                            }
+                        }
                     }
                     // Derived and read only by the summary row: this scope recomposes on every
                     // frame of the header collapse, which should not re-check every album.
@@ -438,7 +477,8 @@ fun ArtistDetailScreen(
                             // Fixed, so the hero never shifts; only album cards make room for
                             // the scrollbar (scrollbarInset).
                             end = 16.dp,
-                            bottom = LocalFloatingOverlayBottomClearance.current
+                            bottom = LocalFloatingOverlayBottomClearance.current +
+                                if (isSelectionMode) DetailSongSelectionControlsHeight else 0.dp
                         )
                     ) {
                         item(key = "artist_hero", contentType = "artist_hero") {
@@ -484,7 +524,7 @@ fun ArtistDetailScreen(
                             val isFirstSection = index == 0
                             val isLastSection = index == visibleSections.lastIndex
                             val isExpanded = isSectionExpanded(sectionKey)
-                            val sectionSongs = if (isTransitionFinished) section.songs else section.songs.take(5)
+                            val sectionSongs = displayedSongs(section)
 
                             item(
                                 key = "${sectionKey}_header",
@@ -552,6 +592,12 @@ fun ArtistDetailScreen(
                                         isLastSection = isLastSection,
                                         isCurrentSong = stablePlayerState.currentSong?.id == song.id,
                                         isPlaying = stablePlayerState.isPlaying,
+                                        isSelected = song.id in selection.keys,
+                                        isSelectionMode = isSelectionMode,
+                                        onSelectSong = {
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            selection.toggle(song.id)
+                                        },
                                         onSongClick = {
                                             playerViewModel.showAndPlaySong(song, section.songs)
                                         },
@@ -581,7 +627,8 @@ fun ArtistDetailScreen(
                                 .align(Alignment.CenterEnd)
                                 .padding(
                                     top = minTopBarHeight + DetailHeroPinnedActionsHeight + 4.dp,
-                                    bottom = LocalFloatingOverlayBottomClearance.current
+                                    bottom = LocalFloatingOverlayBottomClearance.current +
+                                        if (isSelectionMode) DetailSongSelectionControlsHeight else 0.dp
                                 )
                         )
                     }
@@ -596,7 +643,7 @@ fun ArtistDetailScreen(
                             containerAlpha = maxOf(barContainerAlpha, heroDock.barContainerAlpha),
                             headerHeight = currentTopBarHeightDp,
                             hasCustomImage = !artist.customImageUri.isNullOrBlank(),
-                            onBackPressed = { navController.popBackStack() },
+                            onBackPressed = onBack,
                             onChangeImage = { imagePickerLauncher.launch("image/*") },
                             onClearCustomImage = { viewModel.clearCustomImage() }
                         )
@@ -609,7 +656,7 @@ fun ArtistDetailScreen(
                             collapseFraction = collapseFraction,
                             headerHeight = currentTopBarHeightDp,
                             headerImageRequestSize = headerImageRequestSize,
-                            onBackPressed = { navController.popBackStack() },
+                            onBackPressed = onBack,
                             onPlayClick = {
                                 if (songs.isNotEmpty()) {
                                     playerViewModel.playSongsShuffled(
@@ -634,6 +681,17 @@ fun ArtistDetailScreen(
                         playState = heroPlayState,
                         enabled = songs.isNotEmpty(),
                         metaLine = albumCountLabel.takeIf { albumCount > 0 }
+                    )
+                    DetailSongSelectionControls(
+                        selection = selection,
+                        visibleSongs = { visibleSongs.value },
+                        favoriteSongIds = favoriteIds,
+                        playerViewModel = playerViewModel,
+                        playlistViewModel = playlistViewModel,
+                        bottomBarHeight = bottomBarHeightDp,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = selectionBottomPadding)
                     )
                 }
             }
@@ -919,6 +977,9 @@ private fun ArtistAlbumSectionSongItem(
     isLastSection: Boolean,
     isCurrentSong: Boolean,
     isPlaying: Boolean,
+    isSelected: Boolean,
+    isSelectionMode: Boolean,
+    onSelectSong: () -> Unit,
     onSongClick: () -> Unit,
     onSwipeToQueue: (() -> Unit)?,
     onMoreOptionsClick: () -> Unit
@@ -961,6 +1022,9 @@ private fun ArtistAlbumSectionSongItem(
                 song = song,
                 isCurrentSong = isCurrentSong,
                 isPlaying = isPlaying,
+                isSelected = isSelected,
+                isSelectionMode = isSelectionMode,
+                onLongPress = onSelectSong,
                 showAlbumArt = false,
                 customShape = songItemShape,
                 onSwipeToQueue = onSwipeToQueue,
