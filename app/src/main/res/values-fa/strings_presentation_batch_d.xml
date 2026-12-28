@@ -96,6 +96,7 @@
     <string name="presentation_batch_d_transition_fade_in">فید این</string>
 
     <string name="presentation_batch_d_cd_play_title">پخش %1$s</string>
+    <string name="presentation_batch_d_cd_open_album_title">باز کردن آلبوم %1$s</string>
     <string name="presentation_batch_d_cd_collapse_title">جمع کردن %1$s</string>
     <string name="presentation_batch_d_cd_expand_title">باز کردن %1$s</string>
     <string name="presentation_batch_d_edit_artist_image_cd">ویرایش تصویر هنرمند</string>
