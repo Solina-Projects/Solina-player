@@ -536,4 +536,6 @@
     <string name="setcat_developer_locked_desc">برای باز کردن قفل، ۷ بار روی نسخه در صفحهٔ «درباره» بزنید.</string>
     <string name="setcat_developer_mode_enabled">حالت توسعه‌دهنده فعال شد</string>
     <string name="setcat_developer_mode_already">حالت توسعه‌دهنده از قبل فعال است</string>
+    <string name="setcat_group_local_albums_by_title">گروه‌بندی آلبوم‌های محلی بر اساس عنوان</string>
+    <string name="setcat_group_local_albums_by_title_subtitle">آهنگ‌های محلی با عنوان آلبوم یکسان را یکی می‌کند، حتی اگر خواننده آلبومشان فرق کند. ممکن است آلبوم‌های نامرتبط هم‌عنوان هم یکی شوند.</string>
 </resources>
