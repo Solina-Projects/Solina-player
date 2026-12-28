@@ -222,7 +222,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -254,7 +253,7 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import app.solina.player.presentation.components.AutoScrollingTextOnDemand
+import app.solina.player.presentation.components.albumTitleMarquee
 import app.solina.player.presentation.screens.CreatePlaylistDialog
 import app.solina.player.presentation.components.PlaylistBottomSheet
 import app.solina.player.presentation.components.PlaylistContainer
@@ -1575,6 +1574,7 @@ fun LibraryScreen(
                                         }
                                         LibraryAlbumsTab(
                                             albums = albumsLazyPagingItems,
+                                            isActivePage = pagerState.settledPage == page,
                                             isLoading = isLoading,
                                             playerViewModel = playerViewModel,
                                             bottomBarHeight = bottomBarHeightDp,
@@ -3485,7 +3485,8 @@ fun AlbumGridItemRedesigned(
     selectionIndex: Int? = null,
     onLongPress: () -> Unit = {},
     onSelectionToggle: () -> Unit = {},
-    customShape: androidx.compose.ui.graphics.Shape? = null
+    customShape: androidx.compose.ui.graphics.Shape? = null,
+    animateTitle: Boolean = false,
 ) {
     val albumColorSchemePair by albumColorSchemePairFlow.collectAsStateWithLifecycle()
     val systemIsDark = LocalSolinaPlayerDarkTheme.current
@@ -3643,7 +3644,9 @@ fun AlbumGridItemRedesigned(
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = onGradientColor,
+                            modifier = Modifier.albumTitleMarquee(animateTitle),
                             maxLines = 1,
+                            softWrap = false,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(album.artist, style = MaterialTheme.typography.bodySmall, color = onGradientColor.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -3831,7 +3834,8 @@ fun AlbumListItem(
     selectionIndex: Int? = null,
     onLongPress: () -> Unit = {},
     onSelectionToggle: () -> Unit = {},
-    customShape: androidx.compose.ui.graphics.Shape? = null
+    customShape: androidx.compose.ui.graphics.Shape? = null,
+    animateTitle: Boolean = false,
 ) {
     val albumColorSchemePair by albumColorSchemePairFlow.collectAsStateWithLifecycle()
     val systemIsDark = LocalSolinaPlayerDarkTheme.current
@@ -3983,7 +3987,9 @@ fun AlbumListItem(
                                 album.title,
                                 style = variableTextStyle.copy(fontSize = 22.sp),
                                 color = onGradientColor,
+                                modifier = Modifier.albumTitleMarquee(animateTitle),
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Spacer(

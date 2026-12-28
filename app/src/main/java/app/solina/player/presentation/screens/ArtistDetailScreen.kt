@@ -2,6 +2,7 @@
 
 package app.solina.player.presentation.screens
 
+import app.solina.player.presentation.components.albumTitleMarquee
 import app.solina.player.presentation.components.rememberSwipeToQueue
 import app.solina.player.presentation.navigation.navigateSafely
 import app.solina.player.presentation.navigation.navigateSafelyReplacing
@@ -871,8 +872,9 @@ private fun CollapsibleAlbumSectionHeader(
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.albumTitleMarquee(),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = false
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(

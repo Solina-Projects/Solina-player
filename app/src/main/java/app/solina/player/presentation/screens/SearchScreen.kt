@@ -75,6 +75,7 @@ import app.solina.player.data.model.SearchHistoryItem
 import app.solina.player.data.model.SearchResultItem
 import app.solina.player.data.model.Song
 import app.solina.player.presentation.components.SmartImage
+import app.solina.player.presentation.components.albumTitleMarquee
 import app.solina.player.presentation.components.SmartImageListTargetSize
 import app.solina.player.presentation.components.SongInfoBottomSheet
 import app.solina.player.presentation.viewmodel.PlayerViewModel
@@ -1567,8 +1568,9 @@ fun SearchResultAlbumItem(
                         text = album.title,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
+                        modifier = Modifier.albumTitleMarquee(),
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = false
                     )
                     Text(
                         text = album.artist,
