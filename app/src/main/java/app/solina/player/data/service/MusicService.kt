@@ -50,7 +50,6 @@ import app.solina.player.data.model.PlaybackQueueItemSnapshot
 import app.solina.player.data.model.PlaybackQueueSnapshot
 import app.solina.player.data.model.Song
 import app.solina.player.data.preferences.LastPlaybackKind
-import app.solina.player.data.preferences.EqualizerPreferencesRepository
 import app.solina.player.data.preferences.PreviousButtonBehavior
 import app.solina.player.data.preferences.ThemePreferencesRepository
 import app.solina.player.data.preferences.UserPreferencesRepository
@@ -79,7 +78,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import timber.log.Timber
 import app.solina.player.data.equalizer.EqualizerManager
-import app.solina.player.data.equalizer.EqualizerPreset
 import app.solina.player.data.equalizer.ExternalAudioEffectSession
 import app.solina.player.data.model.WidgetThemeColors
 import app.solina.player.data.preferences.AlbumArtColorAccuracy
@@ -192,8 +190,6 @@ class MusicService : MediaSessionService() {
     lateinit var musicRepository: MusicRepository
     @Inject
     lateinit var userPreferencesRepository: UserPreferencesRepository
-    @Inject
-    lateinit var equalizerPreferencesRepository: EqualizerPreferencesRepository
     @Inject
     lateinit var themePreferencesRepository: ThemePreferencesRepository
     @Inject
@@ -460,36 +456,7 @@ class MusicService : MediaSessionService() {
         sleepTimerController.attach()
         registerHeadsetReconnectMonitor()
 
-        serviceScope.launch {
-            val eqEnabled = equalizerPreferencesRepository.equalizerEnabledFlow.first()
-            val presetName = equalizerPreferencesRepository.equalizerPresetFlow.first()
-            val customBands = equalizerPreferencesRepository.equalizerCustomBandsFlow.first()
-            val customPresets = equalizerPreferencesRepository.customPresetsFlow.first()
-            val bassBoostEnabled = equalizerPreferencesRepository.bassBoostEnabledFlow.first()
-            val bassBoostStrength = equalizerPreferencesRepository.bassBoostStrengthFlow.first()
-            val virtualizerEnabled = equalizerPreferencesRepository.virtualizerEnabledFlow.first()
-            val virtualizerStrength = equalizerPreferencesRepository.virtualizerStrengthFlow.first()
-            val loudnessEnabled = equalizerPreferencesRepository.loudnessEnhancerEnabledFlow.first()
-            val loudnessStrength = equalizerPreferencesRepository.loudnessEnhancerStrengthFlow.first()
-
-            equalizerManager.restoreState(
-                eqEnabled, EqualizerPreset.resolve(presetName, customBands, customPresets),
-                bassBoostEnabled, bassBoostStrength,
-                virtualizerEnabled, virtualizerStrength,
-                loudnessEnabled, loudnessStrength
-            )
-
-            val sessionId = engine.getAudioSessionId()
-            if (sessionId != 0) {
-                equalizerManager.attachToAudioSessionIfNeeded(sessionId)
-            }
-
-            engine.activeAudioSessionId.collect { newSessionId ->
-                if (newSessionId != 0) {
-                    equalizerManager.attachToAudioSessionIfNeeded(newSessionId)
-                }
-            }
-        }
+        serviceScope.launch { equalizerManager.restoreFromPreferences() }
 
         serviceScope.launch {
             engine.activeAudioSessionId.collect { sessionId ->
@@ -1050,7 +1017,6 @@ class MusicService : MediaSessionService() {
             release()
             mediaSession = null
         }
-        equalizerManager.release()
         externalAudioEffectSession.close()
         engine.release()
         controller.release()
