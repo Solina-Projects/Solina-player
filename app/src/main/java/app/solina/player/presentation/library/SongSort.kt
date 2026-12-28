@@ -28,7 +28,12 @@ private enum class SongSortKind {
     FileName,
     Favorites,
     FileSize,
-    DateLiked
+    DateLiked,
+    Genre,
+    TrackNumber,
+    DiscNumber,
+    Bitrate,
+    Format
 }
 
 private fun SortOption.songSortKind(): SongSortKind {
@@ -40,6 +45,11 @@ private fun SortOption.songSortKind(): SongSortKind {
         key.endsWith("date_liked") -> SongSortKind.DateLiked
         key.endsWith("date_added") -> SongSortKind.DateAdded
         key.endsWith("date_modified") -> SongSortKind.DateModified
+        key.endsWith("_genre") -> SongSortKind.Genre
+        key.endsWith("_track_number") -> SongSortKind.TrackNumber
+        key.endsWith("_disc_number") -> SongSortKind.DiscNumber
+        key.endsWith("_bitrate") -> SongSortKind.Bitrate
+        key.endsWith("_format") -> SongSortKind.Format
         key.endsWith("favorites_first") -> SongSortKind.Favorites
         key.endsWith("file_name") -> SongSortKind.FileName
         key.endsWith("file_size") -> SongSortKind.FileSize
@@ -59,6 +69,15 @@ private fun Song.titleKey(): String = NaturalSort.key(title)
 private fun Song.artistKey(): String = NaturalSort.key(artist)
 private fun Song.albumKey(): String = NaturalSort.key(album)
 private fun Song.albumArtistKey(): String = NaturalSort.albumArtistKey(albumArtist, artist)
+private fun Song.genreKey(): String = NaturalSort.key(genre.orEmpty())
+
+/** Codec-ish format key: the MIME subtype, so audio/x-flac groups with audio/flac. */
+private fun Song.formatKey(): String {
+    val subtype = mimeType.orEmpty().trim().lowercase()
+        .substringAfter('/', missingDelimiterValue = mimeType.orEmpty().trim().lowercase())
+        .removePrefix("x-")
+    return NaturalSort.key(subtype)
+}
 
 private fun unknownBucket(key: String): Int =
     if (key == NaturalSort.UNKNOWN_KEY) 1 else 0
@@ -165,6 +184,35 @@ fun sortSongsByOption(
 
         SongSortKind.DateLiked ->
             primary { likedTimestampsBySongId[it.id] ?: 0L }.then(titleTieBreak)
+
+        SongSortKind.Genre ->
+            compareBy<Song> { unknownBucket(it.genreKey()) }
+                .then(primary { it.genreKey() })
+                .thenBy { unknownBucket(it.artistKey()) }
+                .thenBy { it.artistKey() }
+                .then(albumTrackTail)
+
+        SongSortKind.TrackNumber ->
+            compareBy<Song> { if (it.trackNumber > 0) 0 else 1 }
+                .then(primary { it.trackNumber })
+                .then(albumTrackTail)
+
+        SongSortKind.DiscNumber ->
+            compareBy<Song> { if ((it.discNumber ?: 0) > 0) 0 else 1 }
+                .then(primary { it.discNumber ?: 0 })
+                .thenBy { if (it.trackNumber > 0) 0 else 1 }
+                .thenBy { if (it.trackNumber > 0) it.trackNumber else Int.MAX_VALUE }
+                .then(albumTrackTail)
+
+        SongSortKind.Bitrate ->
+            compareBy<Song> { if ((it.bitrate ?: 0) > 0) 0 else 1 }
+                .then(primary { it.bitrate ?: 0 })
+                .then(titleTieBreak)
+
+        SongSortKind.Format ->
+            compareBy<Song> { unknownBucket(it.formatKey()) }
+                .then(primary { it.formatKey() })
+                .then(titleTieBreak)
     }
     return songs.sortedWith(comparator)
 }

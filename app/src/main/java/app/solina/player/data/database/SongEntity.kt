@@ -54,6 +54,7 @@ object SourceType {
         Index(value = ["album_artist_sort_key"], unique = false),
         Index(value = ["folder_sort_key"], unique = false),
         Index(value = ["file_name_sort_key"], unique = false),
+        Index(value = ["genre_sort_key"], unique = false),
         Index(value = ["size_bytes"], unique = false)
     ],
     foreignKeys = [
@@ -119,6 +120,8 @@ data class SongEntity(
     val folderSortKey: String = NaturalSort.folderKey(parentDirectoryPath),
     @ColumnInfo(name = "file_name_sort_key", defaultValue = "''")
     val fileNameSortKey: String = NaturalSort.fileNameKey(filePath),
+    @ColumnInfo(name = "genre_sort_key", defaultValue = "''")
+    val genreSortKey: String = NaturalSort.key(genre.orEmpty()),
     @ColumnInfo(name = "title_search_text", defaultValue = "''")
     val titleSearchText: String = NaturalSort.searchText(title),
     @ColumnInfo(name = "artist_search_text", defaultValue = "''")
@@ -138,6 +141,7 @@ fun SongEntity.withNaturalSortKeys(): SongEntity = copy(
     albumArtistSortKey = NaturalSort.albumArtistKey(albumArtist, artistName),
     folderSortKey = NaturalSort.folderKey(parentDirectoryPath),
     fileNameSortKey = NaturalSort.fileNameKey(filePath),
+    genreSortKey = NaturalSort.key(genre.orEmpty()),
     titleSearchText = NaturalSort.searchText(title),
     artistSearchText = NaturalSort.searchText(artistName)
 )

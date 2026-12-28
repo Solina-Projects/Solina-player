@@ -22,6 +22,11 @@
     <string name="sort_method_file_name">نام فایل</string>
     <string name="sort_method_favorites_first">علاقه‌مندی‌ها اول</string>
     <string name="sort_method_file_size">حجم فایل</string>
+    <string name="sort_method_genre">ژانر</string>
+    <string name="sort_method_track_number">شماره ترک</string>
+    <string name="sort_method_disc_number">شماره دیسک</string>
+    <string name="sort_method_bitrate">نرخ بیت</string>
+    <string name="sort_method_format">فرمت</string>
     <string name="queue_sort_title">مرتب‌سازی صف</string>
     <string name="queue_sort_shuffle_again">تصادفی دوباره</string>
 </resources>

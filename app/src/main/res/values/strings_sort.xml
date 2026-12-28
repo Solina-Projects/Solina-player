@@ -22,6 +22,11 @@
     <string name="sort_method_file_name">File Name</string>
     <string name="sort_method_favorites_first">Favorites First</string>
     <string name="sort_method_file_size">File Size</string>
+    <string name="sort_method_genre">Genre</string>
+    <string name="sort_method_track_number">Track Number</string>
+    <string name="sort_method_disc_number">Disc Number</string>
+    <string name="sort_method_bitrate">Bitrate</string>
+    <string name="sort_method_format">Format</string>
     <string name="queue_sort_title">Sort Queue</string>
     <string name="queue_sort_shuffle_again">Shuffle Again</string>
 </resources>

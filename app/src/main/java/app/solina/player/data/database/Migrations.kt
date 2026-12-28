@@ -371,3 +371,34 @@ val MIGRATION_6_7 = object : Migration(6, 7) {
         }
     }
 }
+
+/**
+ * v7 -> v8: genre sort key for the opt-in Genre song sort.
+ *
+ * Additive column with a safe default, backfilled in Kotlin so Persian/Arabic genre
+ * names order by the Persian alphabet (same NaturalSort key as title/artist) instead
+ * of SQLite code-point order. Unknown genres get the unknown key and sort last.
+ */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.addColumnIfMissing(
+            "songs",
+            "genre_sort_key",
+            "`genre_sort_key` TEXT NOT NULL DEFAULT ''"
+        )
+        val rows = mutableListOf<Array<Any?>>()
+        db.query("SELECT id, genre FROM songs").use { cursor ->
+            while (cursor.moveToNext()) {
+                val genre = if (cursor.isNull(1)) null else cursor.getString(1)
+                rows.add(arrayOf(NaturalSort.key(genre.orEmpty()), cursor.getLong(0)))
+            }
+        }
+        rows.forEach { row ->
+            db.execSQL("UPDATE songs SET genre_sort_key = ? WHERE id = ?", row)
+        }
+        db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_songs_genre_sort_key` " +
+                "ON `songs` (`genre_sort_key`)"
+        )
+    }
+}

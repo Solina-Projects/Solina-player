@@ -104,6 +104,91 @@ sealed class SortOption(
         methodKey = "song_date_modified",
         direction = SortDirection.Ascending
     )
+
+    // Opt-in methods for the Songs sheet (2026-12-28): offered in the sort sheet's
+    // disabled section until the user enables them, so they sit after the kept
+    // methods in SONGS and are listed in SONGS_DEFAULT_DISABLED_METHOD_KEYS.
+    object SongGenre : SortOption(
+        storageKey = "song_genre",
+        displayName = "Genre",
+        methodLabel = "Genre",
+        methodLabelRes = R.string.sort_method_genre,
+        methodKey = "song_genre",
+        direction = SortDirection.Ascending
+    )
+    object SongGenreDesc : SortOption(
+        storageKey = "song_genre_desc",
+        displayName = "Genre (Z-A)",
+        methodLabel = "Genre",
+        methodLabelRes = R.string.sort_method_genre,
+        methodKey = "song_genre",
+        direction = SortDirection.Descending
+    )
+    object SongTrackNumber : SortOption(
+        storageKey = "song_track_number",
+        displayName = "Track Number",
+        methodLabel = "Track Number",
+        methodLabelRes = R.string.sort_method_track_number,
+        methodKey = "song_track_number",
+        direction = SortDirection.Ascending
+    )
+    object SongTrackNumberDesc : SortOption(
+        storageKey = "song_track_number_desc",
+        displayName = "Track Number (Highest First)",
+        methodLabel = "Track Number",
+        methodLabelRes = R.string.sort_method_track_number,
+        methodKey = "song_track_number",
+        direction = SortDirection.Descending
+    )
+    object SongDiscNumber : SortOption(
+        storageKey = "song_disc_number",
+        displayName = "Disc Number",
+        methodLabel = "Disc Number",
+        methodLabelRes = R.string.sort_method_disc_number,
+        methodKey = "song_disc_number",
+        direction = SortDirection.Ascending
+    )
+    object SongDiscNumberDesc : SortOption(
+        storageKey = "song_disc_number_desc",
+        displayName = "Disc Number (Highest First)",
+        methodLabel = "Disc Number",
+        methodLabelRes = R.string.sort_method_disc_number,
+        methodKey = "song_disc_number",
+        direction = SortDirection.Descending
+    )
+    object SongBitrate : SortOption(
+        storageKey = "song_bitrate",
+        displayName = "Bitrate (Highest First)",
+        methodLabel = "Bitrate",
+        methodLabelRes = R.string.sort_method_bitrate,
+        methodKey = "song_bitrate",
+        direction = SortDirection.Descending
+    )
+    object SongBitrateAsc : SortOption(
+        storageKey = "song_bitrate_asc",
+        displayName = "Bitrate (Lowest First)",
+        methodLabel = "Bitrate",
+        methodLabelRes = R.string.sort_method_bitrate,
+        methodKey = "song_bitrate",
+        direction = SortDirection.Ascending
+    )
+    object SongFormat : SortOption(
+        storageKey = "song_format",
+        displayName = "Format",
+        methodLabel = "Format",
+        methodLabelRes = R.string.sort_method_format,
+        methodKey = "song_format",
+        direction = SortDirection.Ascending
+    )
+    object SongFormatDesc : SortOption(
+        storageKey = "song_format_desc",
+        displayName = "Format (Z-A)",
+        methodLabel = "Format",
+        methodLabelRes = R.string.sort_method_format,
+        methodKey = "song_format",
+        direction = SortDirection.Descending
+    )
+
     object SongDuration : SortOption(
         storageKey = "song_duration",
         displayName = "Duration",
@@ -1138,9 +1223,28 @@ sealed class SortOption(
                 SongDateAdded,
                 SongDateAddedAsc,
                 SongDateModified,
-                SongDateModifiedAsc
+                SongDateModifiedAsc,
+                SongGenre,
+                SongGenreDesc,
+                SongTrackNumber,
+                SongTrackNumberDesc,
+                SongDiscNumber,
+                SongDiscNumberDesc,
+                SongBitrate,
+                SongBitrateAsc,
+                SongFormat,
+                SongFormatDesc
             )
         }
+
+        /** Songs methods that start in the sort sheet's disabled section. */
+        val SONGS_DEFAULT_DISABLED_METHOD_KEYS: Set<String> = setOf(
+            "song_genre",
+            "song_track_number",
+            "song_disc_number",
+            "song_bitrate",
+            "song_format"
+        )
 
         val ALBUMS: List<SortOption> by lazy {
             listOf(

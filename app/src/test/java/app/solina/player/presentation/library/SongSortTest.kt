@@ -107,6 +107,73 @@ class SongSortTest {
         )
     }
 
+    @Test
+    fun `genre track disc bitrate and format sorts keep unknown last`() {
+        val songs = listOf(
+            song(
+                "a", "Alpha", genre = "Rock", trackNumber = 2, discNumber = 1,
+                bitrate = 320_000, mimeType = "audio/mpeg"
+            ),
+            song(
+                "b", "Beta", genre = "پاپ", trackNumber = 1, discNumber = 1,
+                bitrate = 128_000, mimeType = "audio/x-flac"
+            ),
+            song(
+                "c", "Gamma", genre = null, trackNumber = 0, discNumber = null,
+                bitrate = null, mimeType = null
+            ),
+            song(
+                "d", "Delta", genre = "پاپ", trackNumber = 1, discNumber = 2,
+                bitrate = 256_000, mimeType = "audio/flac"
+            )
+        )
+
+        // Latin genre before Persian (NaturalSort script order), unknown last in
+        // both directions; same genre falls back to artist/album/disc/track.
+        assertEquals(
+            listOf("a", "b", "d", "c"),
+            sortSongsByOption(songs, SortOption.SongGenre).map { it.id }
+        )
+        assertEquals(
+            listOf("b", "d", "a", "c"),
+            sortSongsByOption(songs, SortOption.SongGenreDesc).map { it.id }
+        )
+        assertEquals(
+            listOf("b", "d", "a", "c"),
+            sortSongsByOption(songs, SortOption.SongTrackNumber).map { it.id }
+        )
+        assertEquals(
+            listOf("a", "b", "d", "c"),
+            sortSongsByOption(songs, SortOption.SongTrackNumberDesc).map { it.id }
+        )
+        assertEquals(
+            listOf("b", "a", "d", "c"),
+            sortSongsByOption(songs, SortOption.SongDiscNumber).map { it.id }
+        )
+        assertEquals(
+            listOf("d", "b", "a", "c"),
+            sortSongsByOption(songs, SortOption.SongDiscNumberDesc).map { it.id }
+        )
+        // Bitrate starts highest-first; unknown last in both directions.
+        assertEquals(
+            listOf("a", "d", "b", "c"),
+            sortSongsByOption(songs, SortOption.SongBitrate).map { it.id }
+        )
+        assertEquals(
+            listOf("b", "d", "a", "c"),
+            sortSongsByOption(songs, SortOption.SongBitrateAsc).map { it.id }
+        )
+        // audio/x-flac groups with audio/flac.
+        assertEquals(
+            listOf("b", "d", "a", "c"),
+            sortSongsByOption(songs, SortOption.SongFormat).map { it.id }
+        )
+        assertEquals(
+            listOf("a", "b", "d", "c"),
+            sortSongsByOption(songs, SortOption.SongFormatDesc).map { it.id }
+        )
+    }
+
     private fun song(
         id: String,
         title: String,
@@ -116,7 +183,12 @@ class SongSortTest {
         path: String = "/music/$id.mp3",
         isFavorite: Boolean = false,
         sizeBytes: Long = 0L,
-        duration: Long = 180_000L
+        duration: Long = 180_000L,
+        genre: String? = null,
+        trackNumber: Int = 0,
+        discNumber: Int? = null,
+        bitrate: Int? = 320_000,
+        mimeType: String? = "audio/mpeg"
     ) = Song(
         id = id,
         title = title,
@@ -131,8 +203,11 @@ class SongSortTest {
         year = year,
         isFavorite = isFavorite,
         sizeBytes = sizeBytes,
-        mimeType = "audio/mpeg",
-        bitrate = 320_000,
+        genre = genre,
+        trackNumber = trackNumber,
+        discNumber = discNumber,
+        mimeType = mimeType,
+        bitrate = bitrate,
         sampleRate = 44_100
     )
 }
