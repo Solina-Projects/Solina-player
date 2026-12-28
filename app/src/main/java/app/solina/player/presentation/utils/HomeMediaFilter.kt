@@ -55,20 +55,6 @@ object HomeMediaFilter {
         return songs.filterNot(::isLikelyNonMusicClip)
     }
 
-    /** Stable top-k selection, including when many files have the same timestamp. */
-    fun newest(songs: List<Song>, filter: Boolean, limit: Int): List<Song> {
-        if (limit <= 0) return emptyList()
-        val order = compareBy<IndexedValue<Song>> { it.value.dateAdded }.thenByDescending { it.index }
-        val heap = java.util.PriorityQueue(order)
-        for ((index, song) in songs.withIndex()) {
-            if (heap.size == limit && song.dateAdded <= heap.peek()!!.value.dateAdded) continue
-            if (filter && isLikelyNonMusicClip(song)) continue
-            if (heap.size == limit) heap.remove()
-            heap.add(IndexedValue(index, song))
-        }
-        return heap.sortedWith(order.reversed()).map { it.value }
-    }
-
     fun timedMix(songs: List<Song>, minutes: Int): List<Song> {
         var remaining = minutes * 60_000L
         val ids = hashSetOf<String>()

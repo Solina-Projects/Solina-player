@@ -472,9 +472,6 @@
     <string name="appearance_corner_bottom_start">گوشهٔ پایین شروع</string>
     <string name="appearance_corner_bottom_end">گوشهٔ پایین پایان</string>
     <string name="appearance_gap">فاصله بین کارت‌ها</string>
-    <string name="appearance_recent_cards_title">کارت‌های اخیر</string>
-    <string name="appearance_recent_music_cards_title">کارت‌های موزیک اخیر</string>
-    <string name="appearance_recent_video_cards_title">کارت‌های ویدیوی اخیر</string>
     <string name="appearance_your_mix_title">کارت میکس شما</string>
     <string name="appearance_list_rows_title">ردیف‌های لیست</string>
     <string name="appearance_list_rows_note">ردیف‌های کتابخانه، جستجو و لیست ویدیو. ردیف آهنگ هنگام پخش هنوز به شکل قرص درمی‌آید — این فقط گوشه‌های حالت عادی آن را تغییر می‌دهد.</string>

@@ -66,8 +66,6 @@ class HomeCustomizationViewModel @Inject constructor(
         updateLayout { it.copy(showChangelogInTopBar = show) }
     fun setShowBuildBadgeInTopBar(show: Boolean) =
         updateLayout { it.copy(showBuildBadgeInTopBar = show) }
-    fun setRecentCardsLimit(limit: Int) =
-        updateLayout { it.copy(recentCardsLimit = limit.coerceIn(6, 20)) }
     fun setSectionSpacingDp(spacingDp: Int) =
         updateLayout { it.copy(sectionSpacingDp = spacingDp.coerceIn(12, 32)) }
 

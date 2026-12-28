@@ -31,9 +31,8 @@ enum class HomeSectionId {
     // the counts already shown on the entry cards). The value stays so a stored
     // section id can never fail to parse; it is no longer in the defaults.
     COUNTS,
-    RECENT_MUSIC,
-    RECENT_VIDEOS,
     YOUR_MIX,
+    CONTINUE_WATCHING,
     DAILY_MIX,
     RECENTLY_PLAYED,
     STATS,
@@ -70,7 +69,6 @@ data class HomeLayoutPreferences(
     val showVideoSummaryInStats: Boolean = true,
     val showChangelogInTopBar: Boolean = false,
     val showBuildBadgeInTopBar: Boolean = false,
-    val recentCardsLimit: Int = 12,
     val monitorSize: Int = 1,
     val homePins: List<String> = emptyList(),
     val mixStyle: String = "PERSONAL",
@@ -79,9 +77,6 @@ data class HomeLayoutPreferences(
     val showHomeTools: Boolean = true,
     val sectionSpacingDp: Int = 20
 ) {
-    val effectiveRecentLimit: Int
-        get() = recentCardsLimit.coerceIn(6, 20)
-
     val effectiveSectionSpacingDp: Int
         get() = sectionSpacingDp.coerceIn(12, 32)
 }
@@ -103,13 +98,15 @@ class HomeCustomizationRepository @Inject constructor(
             // quick tiles are gone, the sections live in the global nav
             // bar). The value stays in the enum so a stored section id can
             // never fail to parse; it is no longer in the defaults.
-            HomeSectionConfig(HomeSectionId.RECENT_MUSIC.name, true, 2),
-            HomeSectionConfig(HomeSectionId.RECENT_VIDEOS.name, true, 3),
-            HomeSectionConfig(HomeSectionId.YOUR_MIX.name, true, 4),
-            HomeSectionConfig(HomeSectionId.DAILY_MIX.name, true, 5),
-            HomeSectionConfig(HomeSectionId.RECENTLY_PLAYED.name, true, 6),
-            HomeSectionConfig(HomeSectionId.STATS.name, true, 7),
-            HomeSectionConfig(HomeSectionId.RECAP.name, true, 8)
+            // Hero-card round (2026-12-28): the Recently added music /
+            // videos sections were rooted out; stored ids for them are
+            // dropped by decodeSections' merge with these defaults.
+            HomeSectionConfig(HomeSectionId.YOUR_MIX.name, true, 2),
+            HomeSectionConfig(HomeSectionId.CONTINUE_WATCHING.name, true, 3),
+            HomeSectionConfig(HomeSectionId.DAILY_MIX.name, true, 4),
+            HomeSectionConfig(HomeSectionId.RECENTLY_PLAYED.name, true, 5),
+            HomeSectionConfig(HomeSectionId.STATS.name, true, 6),
+            HomeSectionConfig(HomeSectionId.RECAP.name, true, 7)
         )
 
         fun defaultState(): HomeSectionsState = HomeSectionsState(DEFAULT_SECTIONS)

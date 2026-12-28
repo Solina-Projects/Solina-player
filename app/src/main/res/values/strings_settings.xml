@@ -474,9 +474,6 @@
     <string name="appearance_corner_bottom_start">Bottom start corner</string>
     <string name="appearance_corner_bottom_end">Bottom end corner</string>
     <string name="appearance_gap">Gap between cards</string>
-    <string name="appearance_recent_cards_title">Recent cards</string>
-    <string name="appearance_recent_music_cards_title">Recent music cards</string>
-    <string name="appearance_recent_video_cards_title">Recent video cards</string>
     <string name="appearance_your_mix_title">Your Mix card</string>
     <string name="appearance_list_rows_title">List rows</string>
     <string name="appearance_list_rows_note">Library, search and video-list rows. The song row still morphs into a pill while it plays — this only moves its resting corners.</string>

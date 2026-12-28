@@ -9,7 +9,6 @@ import app.solina.player.data.preferences.CardAppearance
 import app.solina.player.data.preferences.CornerRadii
 import app.solina.player.data.preferences.GlassAppearance
 import app.solina.player.data.preferences.ListRowsAppearance
-import app.solina.player.data.preferences.RecentCardsAppearance
 import app.solina.player.data.preferences.SavePresetResult
 import app.solina.player.data.preferences.SavedAppearancePreset
 import app.solina.player.data.preferences.FloatingBarStyleNames
@@ -161,17 +160,6 @@ class AppearanceViewModel @Inject constructor(
     fun setListFontScalePercent(percent: Int) =
         update { it.copy(listFontScalePercent = percent.coerceIn(85, 125)) }
 
-    fun setRecentCards(value: RecentCardsAppearance) =
-        update { it.copy(recentCards = value) }
-
-    /** Round 16: music recent cards, independent of the video ones. */
-    fun setRecentMusicCards(value: RecentCardsAppearance) =
-        update { it.copy(recentMusicCards = value) }
-
-    /** Round 16: video recent cards, independent of the music ones. */
-    fun setRecentVideoCards(value: RecentCardsAppearance) =
-        update { it.copy(recentVideoCards = value) }
-
     fun setListRows(value: ListRowsAppearance) =
         update { it.copy(listRows = value) }
 
@@ -240,9 +228,6 @@ class AppearanceViewModel @Inject constructor(
     fun resetSectionVideoBar() = viewModelScope.launch { repository.resetSectionVideoBar() }
     fun resetFloatingMusicBar() = viewModelScope.launch { repository.resetFloatingMusicBar() }
     fun resetHomeCards() = viewModelScope.launch { repository.resetHomeCards() }
-    fun resetRecentCards() = viewModelScope.launch { repository.resetRecentCards() }
-    fun resetRecentMusicCards() = viewModelScope.launch { repository.resetRecentMusicCards() }
-    fun resetRecentVideoCards() = viewModelScope.launch { repository.resetRecentVideoCards() }
     fun resetListRows() = viewModelScope.launch { repository.resetListRows() }
     fun resetYourMixCard() = viewModelScope.launch { repository.resetYourMixCard() }
     fun resetSeekBarStyle() = viewModelScope.launch { repository.resetSeekBarStyle() }

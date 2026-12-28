@@ -165,16 +165,6 @@ fun VideoCustomizationScreen(
                     )
                 }
 
-                // Video Recent Cards on Home
-                item(key = "video_recent_cards") {
-                    RecentCardsSection(
-                        title = stringResource(R.string.appearance_recent_video_cards_title),
-                        recent = appearance.effectiveRecentVideoCards,
-                        onChange = { appearanceViewModel.setRecentVideoCards(it) },
-                        onReset = { appearanceViewModel.resetRecentVideoCards() }
-                    )
-                }
-
                 // Watch Progress Strip Toggle
                 item(key = "video_progress_strip") {
                     AppearanceSectionCard(

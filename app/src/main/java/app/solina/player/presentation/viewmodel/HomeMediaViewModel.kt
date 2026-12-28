@@ -3,11 +3,8 @@ package app.solina.player.presentation.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.solina.player.data.model.Song
-import app.solina.player.data.preferences.HomeCustomizationRepository
 import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.data.repository.AudioBookmarkRepository
-import app.solina.player.data.repository.MusicRepository
-import app.solina.player.presentation.utils.HomeMediaFilter
 import dagger.hilt.android.lifecycle.HiltViewModel
 import app.solina.player.data.database.AudioBookmarkEntity
 import app.solina.player.data.model.VideoBookmark
@@ -17,10 +14,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class HomeMediaViewModel @Inject constructor(
-    musicRepository: MusicRepository,
     private val tempo: app.solina.player.data.media.TrackBpmRepository,
     private val playlistStore: app.solina.player.data.preferences.PlaylistPreferencesRepository,
-    customization: HomeCustomizationRepository,
     private val bookmarks: AudioBookmarkRepository,
     private val preferences: UserPreferencesRepository
 ) : ViewModel() {
@@ -37,13 +32,6 @@ class HomeMediaViewModel @Inject constructor(
     }
 
     private val sharing = SharingStarted.WhileSubscribed(5_000)
-    val recentMusic = combine(
-        musicRepository.getAudioFiles(),
-        customization.layoutPrefsFlow.map { it.filterShortAudioInMix }.distinctUntilChanged()
-    ) { songs, filter ->
-        HomeMediaFilter.newest(songs, filter, 40)
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, sharing, emptyList())
-
     val playlists = playlistStore.userPlaylistsFlow.stateIn(viewModelScope, sharing, emptyList())
     suspend fun tempoMix(candidates: List<Song>, range: IntRange): List<Song> =
         kotlinx.coroutines.withContext(Dispatchers.IO) {

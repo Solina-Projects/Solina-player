@@ -102,9 +102,6 @@
     <string name="home_video_card_subtitle">فیلم‌ها و کلیپ‌های روی دستگاه</string>
     <string name="home_music_count_label">%1$d آهنگ</string>
     <string name="home_video_count_label">%1$d ویدیو</string>
-    <string name="home_recent_music_title">موزیک‌های تازه اضافه‌شده</string>
-    <string name="home_continue_recent_videos_title">ادامه‌ی تماشا و ویدیوهای تازه</string>
-    <string name="home_recent_videos_title">ویدیوهای تازه اضافه‌شده</string>
     <string name="home_see_all">مشاهدهٔ همه</string>
     <string name="home_monitor_hero_title">از موزیکت لذت ببر</string>
     <string name="home_monitor_hero_subtitle">هرجا، هر وقت</string>
@@ -119,9 +116,10 @@
     <string name="home_customize_move_down">انتقال به پایین</string>
     <string name="home_section_entry_cards">انتخاب موزیک / ویدیو</string>
     <string name="home_section_counts">تعداد موزیک و ویدیو</string>
-    <string name="home_section_recent_music">موزیک‌های تازه اضافه‌شده</string>
-    <string name="home_section_recent_videos">ویدیوهای تازه اضافه‌شده</string>
     <string name="home_section_your_mix">میکس شما</string>
+    <string name="home_section_continue_watching">ادامهٔ تماشا</string>
+    <string name="home_continue_watching_subtitle">تازه‌ترین ویدیوها، از جدید به قدیم</string>
+    <string name="home_continue_watching_view_all">مشاهدهٔ همهٔ %1$d ویدیو</string>
     <string name="home_section_daily_mix">میکس روزانه</string>
     <string name="home_section_recently_played">اخیراً پخش‌شده‌ها</string>
     <string name="home_section_stats">آمار گوش دادن</string>
@@ -325,7 +323,6 @@
     <string name="home_pref_video_progress_subtitle">نمایش میزان تماشاشده زیر تامبنیل ویدیوهای خانه</string>
     <string name="home_pref_video_stats_title">خلاصهٔ ویدیو در کارت آمار</string>
     <string name="home_pref_video_stats_subtitle">نمایش تعداد ویدیوها و ویدیوهای نیمه‌تمام در کارت آمار گوش دادن</string>
-    <string name="home_pref_recent_limit_title">تعداد آیتم در هر ردیف اخیر</string>
     <string name="home_pref_density_title">تراکم فاصلهٔ بخش‌ها</string>
     <string name="home_pref_density_compact">فشرده</string>
     <string name="home_pref_density_comfortable">متعادل</string>

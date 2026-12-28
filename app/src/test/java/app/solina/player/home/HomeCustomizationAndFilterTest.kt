@@ -49,15 +49,6 @@ class HomeCustomizationAndFilterTest {
     }
 
     @Test
-    fun `newest filters before limiting and preserves ties`() {
-        val clips = (1..40).map { song("clip$it", "call_$it").copy(dateAdded = 99L) }
-        val music = listOf(song("a", "A"), song("b", "B"), song("c", "C"))
-        assertEquals(music.take(2), HomeMediaFilter.newest(clips + music, true, 2))
-        assertEquals(clips.take(1), HomeMediaFilter.newest(clips + music, false, 1))
-        assertTrue(HomeMediaFilter.newest(music, true, 0).isEmpty())
-    }
-
-    @Test
     fun `timed mix respects budget and artist diversity without duplicates`() {
         val a = song("a", "A", 60_000L).copy(artist = "One")
         val b = a.copy(id = "b")
@@ -106,11 +97,19 @@ class HomeCustomizationAndFilterTest {
     }
 
     @Test
-    fun `default sections no longer include QUICK_SHORTCUTS and layout prefs clamp safely`() {
+    fun `default sections are the hero cards and layout prefs clamp safely`() {
         assertTrue(HomeCustomizationRepository.DEFAULT_SECTIONS.none { it.id == HomeSectionId.QUICK_SHORTCUTS.name })
         assertTrue(HomeCustomizationRepository.DEFAULT_SECTIONS.none { it.id == HomeSectionId.ENTRY_CARDS.name })
-        val clamped = HomeLayoutPreferences(recentCardsLimit = 999, sectionSpacingDp = 2)
-        assertEquals(20, clamped.effectiveRecentLimit)
+        // Recently added music/videos were rooted out (2026-12-28); the
+        // Continue Watching video hero replaced them.
+        assertTrue(HomeCustomizationRepository.DEFAULT_SECTIONS.none {
+            it.id == "RECENT_MUSIC" || it.id == "RECENT_VIDEOS"
+        })
+        assertEquals(
+            listOf(HomeSectionId.YOUR_MIX.name, HomeSectionId.CONTINUE_WATCHING.name),
+            HomeCustomizationRepository.DEFAULT_SECTIONS.sortedBy { it.order }.take(2).map { it.id }
+        )
+        val clamped = HomeLayoutPreferences(sectionSpacingDp = 2)
         assertEquals(12, clamped.effectiveSectionSpacingDp)
     }
 }

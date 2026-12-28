@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
@@ -34,7 +35,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
@@ -96,6 +100,7 @@ import app.solina.player.R
 import app.solina.player.data.cloud.CloudFeatures
 import app.solina.player.data.model.Song
 import app.solina.player.data.model.VideoItem
+import app.solina.player.data.model.VideoProgressEntry
 import app.solina.player.data.preferences.HomeSectionId
 import app.solina.player.presentation.components.BetaInfoBottomSheet
 import app.solina.player.presentation.components.ChangelogBottomSheet
@@ -109,8 +114,7 @@ import app.solina.player.presentation.components.HomeMode
 import app.solina.player.presentation.components.HomeModes
 import app.solina.player.presentation.components.HomeShelf
 import app.solina.player.presentation.components.HomeOptionsBottomSheet
-import app.solina.player.presentation.components.RecentlyAddedMusicRow
-import app.solina.player.presentation.components.RecentlyAddedVideosRow
+import app.solina.player.presentation.components.VideoThumbnail
 import app.solina.player.presentation.components.RecentlyPlayedSection
 import app.solina.player.presentation.components.RecentlyPlayedSectionMinSongsToShow
 import app.solina.player.presentation.components.RecentlyPlayedSongOptionsSheet
@@ -129,6 +133,8 @@ import app.solina.player.presentation.model.withoutSong
 import app.solina.player.presentation.navigation.Screen
 import app.solina.player.presentation.recap.RecapHomeCard
 import app.solina.player.presentation.utils.HomeMediaFilter
+import app.solina.player.presentation.utils.HomeVideoList
+import app.solina.player.presentation.utils.homeVideoList
 import app.solina.player.presentation.utils.videoQueueForPlayer
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
 import app.solina.player.presentation.viewmodel.HomeCustomizationViewModel
@@ -141,6 +147,7 @@ import app.solina.player.presentation.viewmodel.StreamingProviderLoginViewModel
 import app.solina.player.presentation.viewmodel.VideoViewModel
 import app.solina.player.presentation.viewmodel.sharedPlayerViewModel
 import app.solina.player.ui.theme.RoundedSans
+import app.solina.player.utils.formatDuration
 import app.solina.player.ui.theme.ShapeCache
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
@@ -233,7 +240,6 @@ fun HomeScreen(
     val homeSections by homeCustomizationViewModel.sections.collectAsStateWithLifecycle()
     val layoutPrefs by homeCustomizationViewModel.layoutPrefs.collectAsStateWithLifecycle()
 
-    val rawRecentMusic by homeMediaViewModel.recentMusic.collectAsStateWithLifecycle()
     // Home scope chips moved to Music tools in the tidy-Home round, so Home
     // is always ALL. Do not restore a saved AUDIO/VIDEO mode from an older
     // build: with no chips left on Home it would silently hide the recently
@@ -303,30 +309,9 @@ fun HomeScreen(
         HomeMediaFilter.filterMusicForHome(rawYourMixSongs, layoutPrefs.filterShortAudioInMix)
             .toImmutableList()
     }
-    val displayRecentMusic = remember(
-        rawRecentMusic,
-        layoutPrefs.filterShortAudioInMix,
-        layoutPrefs.effectiveRecentLimit
-    ) {
-        HomeMediaFilter.filterMusicForHome(rawRecentMusic, layoutPrefs.filterShortAudioInMix)
-            .take(layoutPrefs.effectiveRecentLimit)
-            .toImmutableList()
-    }
-    val continuing = remember(unfinishedVideos, privateMode, layoutPrefs.effectiveRecentLimit) {
-        if (privateMode) emptyList() else unfinishedVideos.take(layoutPrefs.effectiveRecentLimit)
-    }
-    val displayRecentVideos = remember(allVideos, continuing, layoutPrefs.effectiveRecentLimit) {
-        val shown = continuing.mapTo(hashSetOf()) { it.contentUriString }
-        allVideos.asSequence().filterNot { it.contentUriString in shown }.take(layoutPrefs.effectiveRecentLimit).toList()
-    }
-    fun queueFor(video: VideoItem): List<String> {
-        val source = when (video) {
-            in continuing -> continuing
-            in displayRecentVideos -> displayRecentVideos
-            else -> listOf(video)
-        }
-        return source.map { it.contentUriString }
-    }
+    // Continue Watching hero (2026-12-28): the monitor video and its
+    // same-folder, date-added-ordered list are derived below, once the
+    // resume/inline video state is known.
 
     var homePlaceholderRefreshGeneration by rememberSaveable { mutableIntStateOf(0) }
     var hasHomeLoadingMinimumElapsed by rememberSaveable(homePlaceholderRefreshGeneration) {
@@ -395,7 +380,6 @@ fun HomeScreen(
 
     val yourMixSubtitle = stringResource(R.string.home_your_mix_subtitle)
     val yourMixQueueName = stringResource(R.string.home_your_mix_queue_name)
-    val recentMusicQueueName = stringResource(R.string.home_recent_music_title)
     val recentlyPlayedQueueName = stringResource(R.string.presentation_batch_b_queue_recently_played)
 
     val initialCurrentSong = remember(playerViewModel) {
@@ -431,7 +415,31 @@ fun HomeScreen(
     val resumeVideo = remember(videoResumeUri, allVideos) {
         videoResumeUri?.let { uri -> allVideos.firstOrNull { it.contentUriString == uri } }
     }
-    val featuredSong = displayRecentMusic.firstOrNull()
+    val featuredSong = yourMixSongs.firstOrNull() ?: allSongs.firstOrNull()
+
+    // Continue Watching hero (2026-12-28): the video monitor shows the
+    // inline video, else the persisted resume video, else the most
+    // recently unfinished one, else the latest-added video. The list
+    // under it is that video's same-folder videos by date added,
+    // newest first (see homeVideoList); the full list is also the
+    // monitor's next/previous queue.
+    val monitorVideo = inlineVideo ?: resumeVideo
+        ?: if (privateMode) null else unfinishedVideos.firstOrNull()
+        ?: homeVideoList(allVideos, null).queue.firstOrNull()
+    val videoList = remember(allVideos, monitorVideo?.contentUriString) {
+        homeVideoList(allVideos, monitorVideo?.contentUriString)
+    }
+    val monitorVideoPositionMs = when {
+        monitorVideo == null -> 0L
+        monitorVideo.contentUriString == videoResumeUri -> videoResumePositionMs
+        else -> videoProgressMap[monitorVideo.contentUriString]?.positionMs ?: 0L
+    }
+    fun queueFor(video: VideoItem): List<String> =
+        if (videoList.queue.any { it.contentUriString == video.contentUriString }) {
+            videoList.queue.map { it.contentUriString }
+        } else {
+            listOf(video.contentUriString)
+        }
 
     // Home monitor round 2 (2026-12-02): the persisted last-played song,
     // resolved from the library — the monitor's resume state when the
@@ -443,7 +451,7 @@ fun HomeScreen(
     val activeQueue by remember(playerViewModel) {
         playerViewModel.playerUiState.map { it.currentPlaybackQueue }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = playerViewModel.playerUiState.value.currentPlaybackQueue)
-    val resumeQueue = remember(activeQueue, savedOrder, lastPlayedSong, allSongs, displayRecentMusic) {
+    val resumeQueue = remember(activeQueue, savedOrder, lastPlayedSong, allSongs, yourMixSongs) {
         when {
             lastPlayedSong == null -> emptyList()
             activeQueue.any { it.id == lastPlayedSong.id } -> activeQueue
@@ -451,13 +459,13 @@ fun HomeScreen(
                 val byId = allSongs.associateBy { it.id }
                 savedOrder.mapNotNull { byId[it] }
             }
-            lastPlayedSong in displayRecentMusic -> displayRecentMusic
+            lastPlayedSong in yourMixSongs -> yourMixSongs
             else -> allSongs
         }
     }
     val resumeQueueName = when {
         resumeQueue === activeQueue -> playerViewModel.playerUiState.value.currentQueueSourceName
-        resumeQueue === displayRecentMusic -> recentMusicQueueName
+        resumeQueue === yourMixSongs -> yourMixQueueName
         else -> stringResource(R.string.tab_library)
     }
 
@@ -490,7 +498,7 @@ fun HomeScreen(
 
     fun stepMonitorVideo(step: Int) {
         if (inlineVideo == null) {
-            val video = resumeVideo ?: return
+            val video = monitorVideo ?: return
             val queue = queueFor(video)
             val index = queue.indexOf(video.contentUriString) + step
             if (index in queue.indices) holder.playQueue(queue, index)
@@ -500,10 +508,10 @@ fun HomeScreen(
     fun openFullVideoPlayerFromMonitor() {
         val video = inlineVideo
             ?: holder.currentVideo.value
-            ?: resumeVideo
+            ?: monitorVideo
             ?: return
         val isLive = holder.currentVideo.value?.contentUriString == video.contentUriString
-        val position = if (isLive) holder.positionMs.value else videoResumePositionMs
+        val position = if (isLive) holder.positionMs.value else monitorVideoPositionMs
         val duration = if (isLive) holder.durationMs.value else video.durationMs
         val startPosition = if (duration > 0L && duration - position <= 1500L) 0L else position
         val queueUris = videoQueueForPlayer(video.contentUriString, holder.queueUris.value, queueFor(video))
@@ -689,27 +697,108 @@ fun HomeScreen(
                     )
                 }
             ) {
-                val hasVideoRows = mode != HomeMode.AUDIO && isSectionVisible(HomeSectionId.RECENT_VIDEOS) &&
-                    (continuing.isNotEmpty() || displayRecentVideos.isNotEmpty())
-                val hasMusicRows = mode != HomeMode.VIDEO && (
-                    (isSectionVisible(HomeSectionId.RECENT_MUSIC) && displayRecentMusic.isNotEmpty()) ||
-                    (!privateMode && (isSectionVisible(HomeSectionId.YOUR_MIX) || isSectionVisible(HomeSectionId.STATS) ||
-                        (isSectionVisible(HomeSectionId.DAILY_MIX) && dailyMixSongs.isNotEmpty()) ||
-                        (isSectionVisible(HomeSectionId.RECAP) && recapHomeCard != null) ||
-                        (isSectionVisible(HomeSectionId.RECENTLY_PLAYED) &&
-                            recentlyPlayedSongs.size >= RecentlyPlayedSectionMinSongsToShow)))
-                )
+                // Hero-card round (2026-12-28): the old standalone monitor
+                // is gone. The music monitor lives inside the Your Mix
+                // card (music only) and the video monitor inside the
+                // Continue Watching card (video only), one design/theme.
+                val saveMoment: (app.solina.player.presentation.components.HomeMoment, String) -> Unit =
+                    { mark, note ->
+                        scope.launch {
+                            val message = try {
+                                homeMediaViewModel.saveMoment(mark.song, mark.video?.contentUriString, mark.position, note)
+                                R.string.home_moment_saved
+                            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                R.string.home_moment_failed
+                            }
+                            android.widget.Toast.makeText(homeContext, message, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                val musicMonitor: @Composable () -> Unit = {
+                    HomeMonitorPanel(
+                        onResize = { size -> homeCustomizationViewModel.updateLayout { it.copy(monitorSize = size) } },
+                        onSaveMoment = saveMoment,
+                        monitorSize = layoutPrefs.monitorSize,
+                        scopeMode = HomeMode.AUDIO,
+                        embedded = true,
+                        playerViewModel = playerViewModel,
+                        videoViewModel = videoViewModel,
+                        inlineVideo = null,
+                        resumeVideo = null,
+                        featuredSong = featuredSong,
+                        hasAnyMusic = allSongs.isNotEmpty(),
+                        onPlayNow = {
+                            val source = yourMixSongs.ifEmpty { allSongs }
+                            if (source.isNotEmpty()) {
+                                val shuffled = source.shuffled()
+                                playerViewModel.playSongs(shuffled, shuffled.first(), yourMixQueueName)
+                            }
+                        },
+                        onPlayFeaturedSong = { song ->
+                            playerViewModel.playSongs(
+                                songsToPlay = if (song in yourMixSongs) yourMixSongs else allSongs,
+                                startSong = song,
+                                queueName = yourMixQueueName
+                            )
+                        },
+                        onOpenFullMusicPlayer = { openFullMusicPlayerFromMonitor() },
+                        onOpenFullVideoPlayer = { openFullVideoPlayerFromMonitor() },
+                        onVideoPlay = { video -> playMonitorVideo(video) },
+                        onVideoStep = { step -> stepMonitorVideo(step) },
+                        lastPlayedSong = lastPlayedSong,
+                        lastPlayedPositionMs = musicResumePositionMs,
+                        musicResumeAtMs = musicResumeAtMs,
+                        videoResumeAtMs = videoResumeAtMs,
+                        lastPlaybackKind = lastPlaybackKind,
+                        videoResumePositionMs = monitorVideoPositionMs,
+                        onResumeLastPlayedSong = { song, position ->
+                            resumeLastPlayedSong(song, position)
+                        },
+                        onStepLastPlayedSong = { song, step ->
+                            stepLastPlayedSong(song, step)
+                        }
+                    )
+                }
+                val videoMonitor: @Composable () -> Unit = {
+                    HomeMonitorPanel(
+                        onResize = { size -> homeCustomizationViewModel.updateLayout { it.copy(monitorSize = size) } },
+                        onSaveMoment = saveMoment,
+                        monitorSize = layoutPrefs.monitorSize,
+                        scopeMode = HomeMode.VIDEO,
+                        embedded = true,
+                        playerViewModel = playerViewModel,
+                        videoViewModel = videoViewModel,
+                        inlineVideo = inlineVideo,
+                        resumeVideo = monitorVideo,
+                        featuredSong = null,
+                        hasAnyMusic = false,
+                        onPlayNow = {},
+                        onPlayFeaturedSong = {},
+                        onOpenFullMusicPlayer = { openFullMusicPlayerFromMonitor() },
+                        onOpenFullVideoPlayer = { openFullVideoPlayerFromMonitor() },
+                        onVideoPlay = { video -> playMonitorVideo(video) },
+                        onVideoStep = { step -> stepMonitorVideo(step) },
+                        lastPlayedSong = null,
+                        lastPlayedPositionMs = 0L,
+                        musicResumeAtMs = musicResumeAtMs,
+                        videoResumeAtMs = videoResumeAtMs,
+                        lastPlaybackKind = lastPlaybackKind,
+                        videoResumePositionMs = monitorVideoPositionMs,
+                        onResumeLastPlayedSong = { _, _ -> },
+                        onStepLastPlayedSong = { _, _ -> }
+                    )
+                }
                 AdaptiveHome(
                     state = listState,
                     modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background),
                     top = innerPadding.calculateTopPadding() + 6.dp,
                     bottom = paddingValuesParent.calculateBottomPadding() + navBarBottom + 36.dp,
                     spacing = 16.dp,
-                    canSplit = (hasVideoRows || hasMusicRows) && (!privateMode || isPlaying || inlineIsPlaying || layoutPrefs.showHomeTools),
+                    // One unified column: music hero, video hero, stats.
+                    canSplit = false,
                     controls = {
-                        // Home redesign: search bar + scope/filter chips
-                        // moved to Search tab / Music tools.
-                        if (mode != HomeMode.VIDEO && allSongs.isEmpty() && (mode == HomeMode.AUDIO || allVideos.isEmpty())) {
+                        if (allSongs.isEmpty() && allVideos.isEmpty()) {
                             item(key = "empty_audio_library") {
                                 Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                                     Column(Modifier.padding(16.dp)) {
@@ -724,87 +813,23 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        if (mode == HomeMode.VIDEO && allVideos.isEmpty()) {
-                            item(key = "empty_video_library") {
-                                TextButton(onClick = { navController.navigateSafely(Screen.VideoFolders.route) },
-                                    modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.home_video_library)) }
+                        // Private mode hides the mix card; a playing song
+                        // still gets its monitor, music only.
+                        if (privateMode && isPlaying) {
+                            item(key = "home_monitor_private", contentType = "home_monitor") {
+                                Box(Modifier.padding(horizontal = 16.dp)) { musicMonitor() }
                             }
                         }
-                        if (isPlaying || inlineIsPlaying || (!privateMode && when (mode) {
-                            HomeMode.VIDEO -> inlineVideo != null || resumeVideo != null
-                            HomeMode.AUDIO -> currentSong != null || lastPlayedSong != null || displayRecentMusic.isNotEmpty()
-                            HomeMode.ALL -> allSongs.isNotEmpty() || inlineVideo != null || resumeVideo != null
-                        })) item(
-                            key = "home_monitor",
-                            contentType = "home_monitor"
-                        ) {
-                            HomeMonitorPanel(
-                                onResize = { size -> homeCustomizationViewModel.updateLayout { it.copy(monitorSize = size) } },
-                                onSaveMoment = { mark, note ->
-                                    scope.launch {
-                                        val message = try {
-                                            homeMediaViewModel.saveMoment(mark.song, mark.video?.contentUriString, mark.position, note)
-                                            R.string.home_moment_saved
-                                        } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                                            throw cancelled
-                                        } catch (_: Exception) {
-                                            R.string.home_moment_failed
-                                        }
-                                        android.widget.Toast.makeText(homeContext, message, android.widget.Toast.LENGTH_SHORT).show()
-                                    }
-                                },
-                                monitorSize = layoutPrefs.monitorSize,
-                                scopeMode = mode,
-                                playerViewModel = playerViewModel,
-                                videoViewModel = videoViewModel,
-                                inlineVideo = inlineVideo,
-                                resumeVideo = resumeVideo,
-                                featuredSong = featuredSong,
-                                hasAnyMusic = displayRecentMusic.isNotEmpty(),
-                                onPlayNow = {
-                                    if (displayRecentMusic.isNotEmpty()) {
-                                        val shuffled = displayRecentMusic.shuffled()
-                                        playerViewModel.playSongs(shuffled, shuffled.first(), recentMusicQueueName)
-                                    }
-                                },
-                                onPlayFeaturedSong = { song ->
-                                    playerViewModel.playSongs(
-                                        songsToPlay = displayRecentMusic,
-                                        startSong = song,
-                                        queueName = recentMusicQueueName
-                                    )
-                                },
-                                onOpenFullMusicPlayer = { openFullMusicPlayerFromMonitor() },
-                                onOpenFullVideoPlayer = { openFullVideoPlayerFromMonitor() },
-                                onVideoPlay = { video -> playMonitorVideo(video) },
-                                onVideoStep = { step -> stepMonitorVideo(step) },
-                                lastPlayedSong = lastPlayedSong,
-                                lastPlayedPositionMs = musicResumePositionMs,
-                                musicResumeAtMs = musicResumeAtMs,
-                                videoResumeAtMs = videoResumeAtMs,
-                                lastPlaybackKind = lastPlaybackKind,
-                                videoResumePositionMs = videoResumePositionMs,
-                                onResumeLastPlayedSong = { song, position ->
-                                    resumeLastPlayedSong(song, position)
-                                },
-                                onStepLastPlayedSong = { song, step ->
-                                    stepLastPlayedSong(song, step)
-                                }
-                            )
-                        }
-
-                        // Home redesign: Manage pins / Pair, timed/BPM
-                        // mixes and Export/Import queue moved to the
-                        // Music section tools sheet — nothing deleted.
                     }
                 ) { wideLibrary ->
-                    // Home redesign: tidy fixed order — one mix card,
-                    // recently added music, recently added videos,
-                    // then the compact stats row last.
+                    // Hero-card round (2026-12-28): fixed order — music
+                    // hero (monitor + Your Mix), video hero (Continue
+                    // Watching monitor + same-folder list), then the
+                    // rest, compact stats last. The Recently added
+                    // music/videos sections are rooted out.
                     val fixedSectionOrder = listOf(
                         HomeSectionId.YOUR_MIX.name,
-                        HomeSectionId.RECENT_MUSIC.name,
-                        HomeSectionId.RECENT_VIDEOS.name,
+                        HomeSectionId.CONTINUE_WATCHING.name,
                         HomeSectionId.RECENTLY_PLAYED.name,
                         HomeSectionId.RECAP.name,
                         HomeSectionId.STATS.name
@@ -813,10 +838,8 @@ fun HomeScreen(
                         fixedSectionOrder.indexOf(it.id).let { i -> if (i < 0) 99 else i }
                     }) {
                         if (!section.visible) continue
-                        val videoSection = section.id == HomeSectionId.RECENT_VIDEOS.name
-                        if (mode == HomeMode.VIDEO && !videoSection) continue
-                        if (mode == HomeMode.AUDIO && videoSection) continue
-                        if (privateMode && !videoSection && section.id != HomeSectionId.RECENT_MUSIC.name) continue
+                        val videoSection = section.id == HomeSectionId.CONTINUE_WATCHING.name
+                        if (privateMode && !videoSection) continue
                         when (section.id) {
                             HomeSectionId.ENTRY_CARDS.name -> {
                                 // Home monitor redesign (2026-12-02): the
@@ -831,78 +854,25 @@ fun HomeScreen(
                                 // The section id is kept so saved layouts
                                 // still load.
                             }
-                            HomeSectionId.RECENT_MUSIC.name -> {
-                                if (isSectionVisible(HomeSectionId.RECENT_MUSIC)) {
-                                    if (displayRecentMusic.isNotEmpty()) {
-                                        item(
-                                            key = "recent_music_section",
-                                            contentType = "recent_music_section"
-                                        ) {
-                                            RecentlyAddedMusicRow(
-                                                songs = displayRecentMusic,
-                                                onSongClick = { song ->
-                                                    // Home monitor redesign
-                                                    // (2026-12-02): tapping
-                                                    // the playing song
-                                                    // toggles pause — the
-                                                    // monitor above shows
-                                                    // the playback details.
-                                                    if (currentSong?.id == song.id) {
-                                                        playerViewModel.playPause()
-                                                    } else {
-                                                        playerViewModel.playSongs(
-                                                            songsToPlay = displayRecentMusic,
-                                                            startSong = song,
-                                                            queueName = recentMusicQueueName
-                                                        )
-                                                    }
-                                                },
-                                                onSongLongClick = { song ->
-                                                    songForOptions = HomeSongOptions(
-                                                        song = song,
-                                                        queueSongs = displayRecentMusic,
-                                                        queueName = recentMusicQueueName,
-                                                        playFromLibrary = false
-                                                    )
-                                                },
-                                                onPlayAllClick = {
-                                                    displayRecentMusic.firstOrNull()?.let { first ->
-                                                        playerViewModel.playSongs(
-                                                            songsToPlay = displayRecentMusic,
-                                                            startSong = first,
-                                                            queueName = recentMusicQueueName
-                                                        )
-                                                    }
-                                                },
-                                                onOpenAllClick = {
-                                                    navController.navigateSafely(Screen.Library.route)
-                                                },
-                                                currentSongId = currentSong?.id,
-                                                isPlaying = isPlaying
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            HomeSectionId.RECENT_VIDEOS.name -> {
-                                for ((key, row) in listOf("continue_videos" to continuing, "recent_videos_section" to displayRecentVideos)) {
-                                    if (row.isEmpty()) continue
-                                    item(key = key, contentType = "home_video_row") {
-                                        RecentlyAddedVideosRow(
-                                            videos = row,
-                                            progressMap = if (privateMode) emptyMap() else videoProgressMap,
-                                            title = if (key == "continue_videos") stringResource(R.string.home_continue_only) else null,
-                                            showProgressStrip = !privateMode && layoutPrefs.showVideoProgressOnHome,
-                                            inlinePlayingUri = inlineVideoUri,
-                                            inlineIsPlaying = inlineIsPlaying,
-                                            onVideoClick = { video ->
-                                                if (inlineVideoUri == video.contentUriString) holder.togglePlayPause()
-                                                else playMonitorVideo(video)
-                                            },
-                                            onVideoLongClick = { videoForOptions = it },
-                                            onOpenAllClick = { navController.navigateSafely(Screen.VideoFolders.route) }
-                                        )
-                                    }
+                            HomeSectionId.CONTINUE_WATCHING.name -> {
+                                item(
+                                    key = "continue_watching_hero",
+                                    contentType = "continue_watching_hero"
+                                ) {
+                                    VideoHeroCard(
+                                        monitor = if (allVideos.isEmpty()) null else videoMonitor,
+                                        videoList = videoList,
+                                        progressMap = if (privateMode) emptyMap() else videoProgressMap,
+                                        showProgress = !privateMode && layoutPrefs.showVideoProgressOnHome,
+                                        inlinePlayingUri = inlineVideoUri,
+                                        inlineIsPlaying = inlineIsPlaying,
+                                        onVideoClick = { video ->
+                                            if (inlineVideoUri == video.contentUriString) holder.togglePlayPause()
+                                            else playMonitorVideo(video)
+                                        },
+                                        onVideoLongClick = { videoForOptions = it },
+                                        onOpenAllClick = { navController.navigateSafely(Screen.VideoFolders.route) }
+                                    )
                                 }
                             }
                             HomeSectionId.YOUR_MIX.name -> {
@@ -912,16 +882,19 @@ fun HomeScreen(
                                             key = "your_mix_placeholder",
                                             contentType = "your_mix_placeholder"
                                         ) {
-                                            if (shouldShowYourMixLoadingPlaceholder) {
-                                                YourMixLoadingPlaceholder()
-                                            } else {
-                                                YourMixEmptyPlaceholder(
-                                                    onRefresh = {
-                                                        homePlaceholderRefreshGeneration++
-                                                        settingsViewModel.refreshLibrary()
-                                                        playerViewModel.forceUpdateDailyMix()
-                                                    }
-                                                )
+                                            HomeHeroCard {
+                                                if (allSongs.isNotEmpty()) musicMonitor()
+                                                if (shouldShowYourMixLoadingPlaceholder) {
+                                                    YourMixLoadingPlaceholder()
+                                                } else {
+                                                    YourMixEmptyPlaceholder(
+                                                        onRefresh = {
+                                                            homePlaceholderRefreshGeneration++
+                                                            settingsViewModel.refreshLibrary()
+                                                            playerViewModel.forceUpdateDailyMix()
+                                                        }
+                                                    )
+                                                }
                                             }
                                         }
                                     } else {
@@ -930,6 +903,7 @@ fun HomeScreen(
                                             contentType = "your_mix_hero"
                                         ) {
                                             YourMixHeroCard(
+                                                headerContent = if (allSongs.isEmpty()) null else musicMonitor,
                                                 songs = yourMixSongs,
                                                 subtitle = yourMixSubtitle,
                                                 wide = wideLibrary,
@@ -1330,6 +1304,7 @@ private fun YourMixEmptyPlaceholder(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun YourMixHeroCard(
+    headerContent: (@Composable () -> Unit)? = null,
     songs: List<Song>,
     subtitle: String,
     wide: Boolean,
@@ -1538,6 +1513,9 @@ private fun YourMixHeroCard(
             )
             .padding(18.dp)
     ) {
+      Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Music monitor, unified into this card (2026-12-28).
+        headerContent?.invoke()
         if (wide) {
             Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                 Column(
@@ -1561,6 +1539,259 @@ private fun YourMixHeroCard(
                 artStrip()
                 playButton()
                 previewList()
+            }
+        }
+      }
+    }
+}
+
+
+/**
+ * Shared hero-card shell (2026-12-28): one gradient/theme family for the
+ * music hero (monitor + Your Mix) and the video hero (Continue Watching
+ * monitor + same-folder list), following the Your Mix card appearance.
+ */
+@Composable
+private fun HomeHeroCard(
+    modifier: Modifier = Modifier,
+    appearanceViewModel: AppearanceViewModel = hiltViewModel(),
+    content: @Composable () -> Unit
+) {
+    val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
+    val mixPalette = effectivePalette(appearance.yourMixCard.palette, appearance.homeSectionPalette)
+    val colors = mixPalette?.let { MaterialTheme.colorScheme.withPalette(it) }
+        ?: MaterialTheme.colorScheme
+    val cardShape = appearance.yourMixCard.effectiveCorners.toShape()
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clip(cardShape)
+            .background(
+                brush = Brush.linearGradient(
+                    listOf(
+                        colors.primaryContainer,
+                        colors.secondaryContainer,
+                        colors.tertiaryContainer
+                    )
+                ),
+                shape = cardShape
+            )
+            .padding(18.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) { content() }
+    }
+}
+
+/**
+ * Continue Watching video hero (2026-12-28): the video monitor unified
+ * with a Your-Mix-like list — the recent video's same-folder videos by
+ * date added, newest first, the recent one highlighted at its natural
+ * position. Tapping a row plays it in the monitor above.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun VideoHeroCard(
+    monitor: (@Composable () -> Unit)?,
+    videoList: HomeVideoList,
+    progressMap: Map<String, VideoProgressEntry>,
+    showProgress: Boolean,
+    inlinePlayingUri: String?,
+    inlineIsPlaying: Boolean,
+    onVideoClick: (VideoItem) -> Unit,
+    onVideoLongClick: (VideoItem) -> Unit,
+    onOpenAllClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    appearanceViewModel: AppearanceViewModel = hiltViewModel()
+) {
+    val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
+    val mixPalette = effectivePalette(appearance.yourMixCard.palette, appearance.homeSectionPalette)
+    val colors = mixPalette?.let { MaterialTheme.colorScheme.withPalette(it) }
+        ?: MaterialTheme.colorScheme
+    val folderName = videoList.folderPath?.substringAfterLast('/')?.ifBlank { null }
+    val totalDurationMs = remember(videoList.queue) { videoList.queue.sumOf { it.durationMs } }
+
+    HomeHeroCard(modifier = modifier, appearanceViewModel = appearanceViewModel) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onOpenAllClick),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.home_continue_only),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = RoundedSans,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 24.sp,
+                        lineHeight = 32.sp
+                    ),
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = folderName ?: stringResource(R.string.home_continue_watching_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface.copy(alpha = 0.74f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (videoList.queue.isNotEmpty()) {
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MixStatChip(
+                        text = stringResource(R.string.home_video_count_label, videoList.queue.size),
+                        onClick = onOpenAllClick
+                    )
+                    MixStatChip(
+                        text = HomeMediaFilter.formatCompactMixDuration(totalDurationMs),
+                        onClick = onOpenAllClick
+                    )
+                }
+            }
+        }
+
+        if (videoList.queue.isEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = stringResource(R.string.video_no_videos_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = stringResource(R.string.video_no_videos_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface.copy(alpha = 0.74f),
+                    textAlign = TextAlign.Center
+                )
+                TextButton(onClick = onOpenAllClick) {
+                    Text(stringResource(R.string.home_video_library))
+                }
+            }
+        } else {
+            monitor?.invoke()
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                videoList.visible.forEachIndexed { index, video ->
+                    val isCurrent = index == videoList.currentVisibleIndex
+                    val progress = progressMap[video.contentUriString]
+                    val progressFraction = if (showProgress && progress != null && video.durationMs > 0) {
+                        (progress.positionMs.toFloat() / video.durationMs).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .combinedClickable(
+                                onClick = { onVideoClick(video) },
+                                onLongClick = { onVideoLongClick(video) }
+                            ),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isCurrent) {
+                                colors.primaryContainer.copy(alpha = 0.56f)
+                            } else {
+                                colors.surfaceContainer
+                            }
+                        ),
+                        elevation = CardDefaults.cardElevation(0.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp).fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            VideoThumbnail(
+                                video = video,
+                                progressFraction = progressFraction,
+                                modifier = Modifier
+                                    .width(84.dp)
+                                    .aspectRatio(16f / 9f)
+                                    .clip(RoundedCornerShape(10.dp))
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = video.displayTitle,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (isCurrent) colors.primary else colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = listOf(
+                                        HomeMediaFilter.cleanVideoSubtitle(
+                                            video,
+                                            stringResource(R.string.home_unknown_artist)
+                                        ),
+                                        formatDuration(video.durationMs)
+                                    ).joinToString(" · "),
+                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                                    color = colors.onSurface.copy(alpha = 0.72f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isCurrent) {
+                                Spacer(Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = when {
+                                        inlinePlayingUri == video.contentUriString && inlineIsPlaying ->
+                                            Icons.Rounded.Pause
+                                        inlinePlayingUri == video.contentUriString ->
+                                            Icons.Rounded.PlayArrow
+                                        else -> Icons.Rounded.Check
+                                    },
+                                    contentDescription = null,
+                                    tint = colors.primary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+                if (videoList.queue.size > videoList.visible.size) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = onOpenAllClick,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.home_continue_watching_view_all,
+                                    videoList.queue.size
+                                ),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.onSurface
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                contentDescription = null,
+                                tint = colors.onSurface,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

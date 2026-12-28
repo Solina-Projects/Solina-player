@@ -35,7 +35,6 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.PushPin
@@ -301,24 +300,6 @@ fun HomeCustomizationScreen(
                                         )
                                     }
                             }
-                            Text(
-                                text = stringResource(R.string.home_pref_recent_limit_title),
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                listOf(6, 12, 20).forEach { count ->
-                                    FilterChip(
-                                        selected = layoutPrefs.effectiveRecentLimit == count,
-                                        onClick = { viewModel.setRecentCardsLimit(count) },
-                                        label = { Text(text = "$count") }
-                                    )
-                                }
-                            }
                             Spacer(Modifier.height(2.dp))
                             Text(
                                 text = stringResource(R.string.home_pref_density_title),
@@ -469,24 +450,6 @@ fun HomeCustomizationScreen(
                     )
                 }
 
-                item(key = "home_visual_recent_music") {
-                    RecentCardsSection(
-                        title = stringResource(R.string.appearance_recent_music_cards_title),
-                        recent = appearance.effectiveRecentMusicCards,
-                        onChange = { appearanceViewModel.setRecentMusicCards(it) },
-                        onReset = { appearanceViewModel.resetRecentMusicCards() }
-                    )
-                }
-
-                item(key = "home_visual_recent_video") {
-                    RecentCardsSection(
-                        title = stringResource(R.string.appearance_recent_video_cards_title),
-                        recent = appearance.effectiveRecentVideoCards,
-                        onChange = { appearanceViewModel.setRecentVideoCards(it) },
-                        onReset = { appearanceViewModel.resetRecentVideoCards() }
-                    )
-                }
-
                 item(key = "home_visual_your_mix") {
                     CardSection(
                         title = stringResource(R.string.appearance_your_mix_title),
@@ -535,8 +498,7 @@ private val HomeSectionId.titleRes: Int
         HomeSectionId.ENTRY_CARDS -> R.string.home_section_entry_cards
         HomeSectionId.QUICK_SHORTCUTS -> R.string.home_section_quick_shortcuts
         HomeSectionId.COUNTS -> R.string.home_section_counts
-        HomeSectionId.RECENT_MUSIC -> R.string.home_section_recent_music
-        HomeSectionId.RECENT_VIDEOS -> R.string.home_section_recent_videos
+        HomeSectionId.CONTINUE_WATCHING -> R.string.home_section_continue_watching
         HomeSectionId.YOUR_MIX -> R.string.home_section_your_mix
         HomeSectionId.DAILY_MIX -> R.string.home_section_daily_mix
         HomeSectionId.RECENTLY_PLAYED -> R.string.home_section_recently_played
@@ -549,8 +511,7 @@ private val HomeSectionId.iconVector: ImageVector
         HomeSectionId.ENTRY_CARDS -> Icons.Rounded.GridView
         HomeSectionId.QUICK_SHORTCUTS -> Icons.Rounded.Bolt
         HomeSectionId.COUNTS -> Icons.Rounded.GridView
-        HomeSectionId.RECENT_MUSIC -> Icons.Rounded.LibraryMusic
-        HomeSectionId.RECENT_VIDEOS -> Icons.Rounded.VideoLibrary
+        HomeSectionId.CONTINUE_WATCHING -> Icons.Rounded.VideoLibrary
         HomeSectionId.YOUR_MIX -> Icons.Rounded.QueueMusic
         HomeSectionId.DAILY_MIX -> Icons.Rounded.AutoAwesome
         HomeSectionId.RECENTLY_PLAYED -> Icons.Rounded.History

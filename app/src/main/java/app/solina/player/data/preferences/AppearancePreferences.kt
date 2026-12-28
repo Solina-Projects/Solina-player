@@ -287,37 +287,6 @@ data class CardAppearance(
 }
 
 /**
- * Home "Recently added" cards (round 15, wave 2, C3): until now their
- * width, thumb, corners, fonts and gaps were all hardcoded. Card
- * width scale 80–130% of the old 104/118 dp, own font scale 85–125%
- * (on top of the hardcoded 11/10/9 sp bases), gap between cards
- * 0–16 dp, per-corner radii (old 14 dp, inner thumb 10 dp).
- */
-@Serializable
-data class RecentCardsAppearance(
-    val scalePercent: Int = 100,
-    /** Legacy single corner radius — see [BarAppearance.cornerDp]. */
-    val cornerDp: Int = 14,
-    val corners: CornerRadii? = null,
-    val fontScalePercent: Int = 100,
-    val gapDp: Int = 8
-) {
-    /** 0.8x–1.3x card width, sanitised. */
-    val scale: Float get() = (scalePercent.coerceIn(80, 130) / 100f)
-    /** 0.85x–1.25x, sanitised. */
-    val fontScale: Float get() = (fontScalePercent.coerceIn(85, 125) / 100f)
-    /** Gap between cards, 0–16 dp. */
-    val gap: Int get() = gapDp.coerceIn(0, 16)
-
-    /** The four corner radii: the stored per-corner values, or the old single value on all four. */
-    val effectiveCorners: CornerRadii get() = corners ?: CornerRadii.all(cornerDp)
-
-    /** Fill unset per-corner values from the old single radius. */
-    fun migrated(): RecentCardsAppearance =
-        if (corners == null) copy(corners = CornerRadii.all(cornerDp)) else this
-}
-
-/**
  * Library / search / video-list rows (round 15, wave 2, C4): the row
  * corner radius. The song row's highlight morph still animates from
  * this radius to the 50 dp pill — this only moves its resting
@@ -389,19 +358,6 @@ data class AppearanceSettings(
      * the player.
      */
     val listFontScalePercent: Int = 100,
-    /** Home "Recently added" cards (round 15, wave 2, C3). Legacy
-     * shared block — kept so an old stored look still decodes; the
-     * split blocks below win when set (see [migrated]). */
-    val recentCards: RecentCardsAppearance = RecentCardsAppearance(),
-    /**
-     * Round 16: the recently-added music cards and video cards are
-     * tuned separately now — independent size, corners, font and gap.
-     * Null means "not split yet" — [migrated] copies the shared
-     * [recentCards] block into both, so the user's current settings
-     * carry over to music and video unchanged.
-     */
-    val recentMusicCards: RecentCardsAppearance? = null,
-    val recentVideoCards: RecentCardsAppearance? = null,
     /** Library / search / video-list row corners (round 15, wave 2, C4). */
     val listRows: ListRowsAppearance = ListRowsAppearance(),
     /**
@@ -431,24 +387,15 @@ data class AppearanceSettings(
             palette = floatingMusicBarPalette
         )
 
-    /** The recently-added music cards: the split block, or the shared one. */
-    val effectiveRecentMusicCards: RecentCardsAppearance
-        get() = recentMusicCards ?: recentCards
-
-    /** The recently-added video cards: the split block, or the shared one. */
-    val effectiveRecentVideoCards: RecentCardsAppearance
-        get() = recentVideoCards ?: recentCards
-
     /**
      * Migrate a stored look to the current model (round 15, wave 2):
      * any per-corner block that is still null gets the old single
      * radius on all four corners, and glass gets its single values on
      * both surface groups. Idempotent — running it twice changes nothing.
      *
-     * Round 16: the floating music bar and the split recent-cards
-     * blocks are filled in the same way — the floating bar from
-     * today's shape + the stored palette, the recent-cards splits
-     * from the shared block — and the floating-bar palette string is
+     * Round 16: the floating music bar block is filled in the same
+     * way — from today's shape + the stored palette — and the
+     * floating-bar palette string is
      * re-synced from the block, so MainActivity (which reads the
      * string) and the Appearance screen (which writes the block)
      * never disagree.
@@ -463,9 +410,6 @@ data class AppearanceSettings(
         ),
         floatingMusicBarPalette = floatingMusicBar?.palette ?: floatingMusicBarPalette,
         homeCards = homeCards.migrated(),
-        recentCards = recentCards.migrated(),
-        recentMusicCards = (recentMusicCards ?: recentCards).migrated(),
-        recentVideoCards = (recentVideoCards ?: recentCards).migrated(),
         yourMixCard = yourMixCard.migrated(),
         glass = glass.migrated()
     )
@@ -622,21 +566,6 @@ class AppearancePreferences @Inject constructor(
         )
     }
 
-    suspend fun resetRecentCards() =
-        update {
-            it.copy(
-                recentCards = RecentCardsAppearance(),
-                recentMusicCards = RecentCardsAppearance(),
-                recentVideoCards = RecentCardsAppearance()
-            )
-        }
-
-    suspend fun resetRecentMusicCards() =
-        update { it.copy(recentMusicCards = RecentCardsAppearance()) }
-
-    suspend fun resetRecentVideoCards() =
-        update { it.copy(recentVideoCards = RecentCardsAppearance()) }
-
     suspend fun resetListRows() =
         update { it.copy(listRows = ListRowsAppearance()) }
 
@@ -661,8 +590,6 @@ class AppearancePreferences @Inject constructor(
         it.copy(
             homeSectionPalette = AppearancePaletteNames.DEFAULT,
             homeCards = CardAppearance(),
-            recentMusicCards = RecentCardsAppearance(),
-            recentVideoCards = RecentCardsAppearance(),
             yourMixCard = CardAppearance(cornerDp = 30),
             homeMusicBar = BarAppearance(),
             homeVideoBar = BarAppearance()
@@ -687,8 +614,7 @@ class AppearancePreferences @Inject constructor(
     suspend fun resetVideoAppearance() = update {
         it.copy(
             videoSectionPalette = AppearancePaletteNames.DEFAULT,
-            sectionVideoBar = BarAppearance(),
-            recentVideoCards = RecentCardsAppearance()
+            sectionVideoBar = BarAppearance()
         )
     }
 

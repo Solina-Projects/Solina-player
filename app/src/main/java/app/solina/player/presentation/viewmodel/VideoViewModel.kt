@@ -104,10 +104,6 @@ class VideoViewModel @Inject constructor(
         .map { it.size }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
-    val recentVideos: StateFlow<List<VideoItem>> = videos
-        .map { it.take(RECENT_VIDEOS_LIMIT) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
     val videoProgressMap = videoPlaybackHolder.progress
 
     // Resolve only accessible items and remove deleted files before applying the limit.
@@ -209,7 +205,6 @@ class VideoViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     companion object {
-        const val RECENT_VIDEOS_LIMIT = 12
         const val UNFINISHED_VIDEOS_LIMIT = 4
     }
 

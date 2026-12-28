@@ -51,7 +51,6 @@ import app.solina.player.data.preferences.AppearancePaletteNames
 import app.solina.player.data.preferences.BarAppearance
 import app.solina.player.data.preferences.CardAppearance
 import app.solina.player.data.preferences.CornerRadii
-import app.solina.player.data.preferences.RecentCardsAppearance
 import app.solina.player.presentation.components.appearancePaletteColors
 
 /** Shared section heading across Home, Music, Video and Global customisation screens. */
@@ -326,40 +325,6 @@ internal fun CardSection(
         PaletteChips(
             selected = card.palette,
             onSelect = { onChange(card.copy(palette = it)) }
-        )
-    }
-}
-
-/** One "recently added" row's controls: size, per-corner radii, font size and gap. */
-@Composable
-internal fun RecentCardsSection(
-    title: String,
-    recent: RecentCardsAppearance,
-    onChange: (RecentCardsAppearance) -> Unit,
-    onReset: () -> Unit
-) {
-    AppearanceSectionCard(title = title, onReset = onReset) {
-        PercentSlider(
-            label = stringResource(R.string.appearance_size),
-            value = recent.scalePercent,
-            range = 80..130,
-            onChange = { onChange(recent.copy(scalePercent = it)) }
-        )
-        CornerControls(
-            corners = recent.effectiveCorners,
-            onChange = { onChange(recent.copy(corners = it)) }
-        )
-        PercentSlider(
-            label = stringResource(R.string.appearance_font_size_title),
-            value = recent.fontScalePercent,
-            range = 85..125,
-            onChange = { onChange(recent.copy(fontScalePercent = it)) }
-        )
-        DpSlider(
-            label = stringResource(R.string.appearance_gap),
-            value = recent.gapDp,
-            range = 0..16,
-            onChange = { onChange(recent.copy(gapDp = it)) }
         )
     }
 }

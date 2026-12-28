@@ -102,9 +102,6 @@
     <string name="home_video_card_subtitle">Movies and clips on your device</string>
     <string name="home_music_count_label">%1$d songs</string>
     <string name="home_video_count_label">%1$d videos</string>
-    <string name="home_recent_music_title">Recently added music</string>
-    <string name="home_continue_recent_videos_title">Continue watching &amp; new videos</string>
-    <string name="home_recent_videos_title">Recently added videos</string>
     <string name="home_see_all">See all</string>
     <string name="home_monitor_hero_title">Enjoy Your Music</string>
     <string name="home_monitor_hero_subtitle">Anywhere, Anytime</string>
@@ -119,9 +116,10 @@
     <string name="home_customize_move_down">Move down</string>
     <string name="home_section_entry_cards">Music / Video chooser</string>
     <string name="home_section_counts">Music and video counts</string>
-    <string name="home_section_recent_music">Recently added music</string>
-    <string name="home_section_recent_videos">Recently added videos</string>
     <string name="home_section_your_mix">Your Mix</string>
+    <string name="home_section_continue_watching">Continue watching</string>
+    <string name="home_continue_watching_subtitle">Latest videos, newest first</string>
+    <string name="home_continue_watching_view_all">View all %1$d videos</string>
     <string name="home_section_daily_mix">Daily Mix</string>
     <string name="home_section_recently_played">Recently played</string>
     <string name="home_section_stats">Listening stats</string>
@@ -325,7 +323,6 @@
     <string name="home_pref_video_progress_subtitle">Show watched progress strips on Home video thumbnails</string>
     <string name="home_pref_video_stats_title">Video summary in Stats card</string>
     <string name="home_pref_video_stats_subtitle">Include local video count &amp; in-progress items in Listening stats</string>
-    <string name="home_pref_recent_limit_title">Items per recent row</string>
     <string name="home_pref_density_title">Section spacing density</string>
     <string name="home_pref_density_compact">Compact</string>
     <string name="home_pref_density_comfortable">Balanced</string>
