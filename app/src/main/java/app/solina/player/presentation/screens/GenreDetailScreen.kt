@@ -546,11 +546,11 @@ fun GenreDetailScreen(
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Button(
                                 onClick = {
-                                    if (uiState.songs.isNotEmpty()) {
-                                        playerViewModel.showAndPlaySong(
-                                            uiState.sortedSongs.random(),
-                                            uiState.sortedSongs,
-                                            genreShuffleLabel
+                                    if (uiState.sortedSongs.isNotEmpty()) {
+                                        playerViewModel.playSongsShuffled(
+                                            songsToPlay = uiState.sortedSongs,
+                                            queueName = genreShuffleLabel,
+                                            startAtZero = true
                                         )
                                         showSortSheet = false
                                     }
