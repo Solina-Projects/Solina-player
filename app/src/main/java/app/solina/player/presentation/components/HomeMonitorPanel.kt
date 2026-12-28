@@ -76,14 +76,14 @@ import app.solina.player.ui.theme.RoundedSans
 import app.solina.player.utils.formatDuration
 
 /** Height of the Home monitor panel: ~17.85% of the screen height (15% less than round 2's 21%). */
-private const val MONITOR_HEIGHT_FRACTION = 0.1785f
+private const val MONITOR_HEIGHT_FRACTION = 0.1517f
 
 private enum class MonitorMode { HERO, MUSIC, VIDEO }
 
 /**
- * Home monitor panel (Home redesign, 2026-12-02): a full-width panel at the
- * very top of Home, ~18% of the screen height (15% less than round 2's
- * 21%, 2026-12-02 round 3).
+ * Home monitor panel: embedded at the top of the music hero card
+ * (music only) and the Continue Watching video hero card (video only),
+ * ~15% of the screen height (15% less than before, 2026-12-28).
  *
  * What it shows, in priority order:
  * - the video that is playing in the app video holder,
@@ -129,6 +129,9 @@ fun HomeMonitorPanel(
     onResize: (Int) -> Unit,
     monitorSize: Int = 1,
     scopeMode: HomeMode = HomeMode.ALL,
+    // Hero-card round (2026-12-28): embedded inside a hero card, so the
+    // panel drops its own outer margin and uses the card's inner radius.
+    embedded: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val stablePlayerState by playerViewModel.stablePlayerState.collectAsStateWithLifecycle()
@@ -144,17 +147,22 @@ fun HomeMonitorPanel(
     val inlineDurationMs by holder.durationMs.collectAsStateWithLifecycle()
     val holderCurrentVideo by holder.currentVideo.collectAsStateWithLifecycle()
 
-    val activeVideo = inlineVideo ?: holderCurrentVideo ?: resumeVideo
+    // scopeMode is a hard constraint in the hero cards: the music card's
+    // monitor never shows video and the video card's never shows music,
+    // even while the other kind is playing.
+    val activeVideo = if (scopeMode == HomeMode.AUDIO) null
+        else inlineVideo ?: holderCurrentVideo ?: resumeVideo
     // Round 2: the live song, or the persisted last-played one when the
     // player has nothing (stopped / restarted) — its position is the
     // saved one, not the live playback position.
-    val monitorSong = currentSong ?: lastPlayedSong
+    val monitorSong = if (scopeMode == HomeMode.VIDEO) null
+        else currentSong ?: lastPlayedSong
     val monitorPositionMs = if (currentSong != null) musicPositionMs else lastPlayedPositionMs
     var overrideMode by remember(scopeMode, inlineIsPlaying, isMusicPlaying,
         activeVideo?.contentUriString, monitorSong?.id) { mutableStateOf<MonitorMode?>(null) }
     val mode = overrideMode ?: when {
         inlineIsPlaying && activeVideo != null -> MonitorMode.VIDEO
-        isMusicPlaying -> MonitorMode.MUSIC
+        isMusicPlaying && monitorSong != null -> MonitorMode.MUSIC
         scopeMode == HomeMode.VIDEO && activeVideo != null -> MonitorMode.VIDEO
         scopeMode == HomeMode.AUDIO && monitorSong != null -> MonitorMode.MUSIC
         monitorSong != null && activeVideo != null ->
@@ -179,12 +187,14 @@ fun HomeMonitorPanel(
     }
 
     val screenHeight = LocalConfiguration.current.screenHeightDp.dp
+    // Every size is 15% shorter than before (2026-12-28): compact
+    // 144→122dp, standard 196–230→167–196dp, large 250–340→213–289dp.
     val panelHeight = when (monitorSize) {
-        0 -> 144.dp
-        2 -> (screenHeight * 0.31f).coerceIn(250.dp, 340.dp)
-        else -> (screenHeight * MONITOR_HEIGHT_FRACTION).coerceIn(196.dp, 230.dp)
+        0 -> 122.dp
+        2 -> (screenHeight * 0.2635f).coerceIn(213.dp, 289.dp)
+        else -> (screenHeight * MONITOR_HEIGHT_FRACTION).coerceIn(167.dp, 196.dp)
     }
-    val panelShape = RoundedCornerShape(24.dp)
+    val panelShape = RoundedCornerShape(if (embedded) 20.dp else 24.dp)
     val animatedHeight by animateDpAsState(panelHeight, label = "Monitor height")
     val palette by playerViewModel.currentAlbumArtColorSchemePair.collectAsStateWithLifecycle()
     val coverColor = if (MaterialTheme.colorScheme.background.luminance() < 0.5f)
@@ -195,7 +205,7 @@ fun HomeMonitorPanel(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp)
+            .padding(horizontal = if (embedded) 0.dp else 16.dp)
             .height(animatedHeight *
                 LocalConfiguration.current.fontScale.coerceIn(1f, 1.5f))
             .clip(panelShape)
