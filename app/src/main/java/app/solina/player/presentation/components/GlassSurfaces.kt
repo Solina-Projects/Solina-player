@@ -236,6 +236,7 @@ fun GlassModalBottomSheet(
     tonalElevation: Dp? = null,
     scrimColor: Color = BottomSheetDefaults.ScrimColor,
     dragHandle: @Composable (() -> Unit)? = { BottomSheetDefaults.DragHandle() },
+    sheetGesturesEnabled: Boolean = true,
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.windowInsets },
     appearanceViewModel: AppearanceViewModel = hiltViewModel(),
     content: @Composable ColumnScope.() -> Unit
@@ -254,6 +255,7 @@ fun GlassModalBottomSheet(
         tonalElevation = if (glassOn) 0.dp else (tonalElevation ?: BottomSheetDefaults.Elevation),
         scrimColor = scrimColor,
         dragHandle = dragHandle,
+        sheetGesturesEnabled = sheetGesturesEnabled,
         contentWindowInsets = contentWindowInsets
     ) {
         Column(
