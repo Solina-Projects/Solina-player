@@ -1704,6 +1704,7 @@ interface MusicDao {
             )
         )
         GROUP BY artists.id
+        HAVING COUNT(DISTINCT songs.id) >= :minTracks
         ORDER BY
             CASE WHEN :sortOrder IN ('artist_name_az', 'artist_name_za') THEN CASE WHEN artists.name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
             CASE WHEN :sortOrder = 'artist_name_az' THEN artists.name_sort_key END ASC,
@@ -1717,7 +1718,8 @@ interface MusicDao {
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean,
         filterMode: Int,
-        sortOrder: String
+        sortOrder: String,
+        minTracks: Int = 1
     ): PagingSource<Int, ArtistEntity>
 
     /**
@@ -1745,6 +1747,7 @@ interface MusicDao {
             )
         )
         GROUP BY artists.id
+        HAVING COUNT(DISTINCT songs.id) >= :minTracks
         ORDER BY
             CASE WHEN :sortOrder IN ('artist_name_az', 'artist_name_za') THEN CASE WHEN artists.name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
             CASE WHEN :sortOrder = 'artist_name_az' THEN artists.name_sort_key END ASC,
@@ -1758,7 +1761,8 @@ interface MusicDao {
         allowedParentDirs: List<String>,
         applyDirectoryFilter: Boolean,
         filterMode: Int,
-        sortOrder: String
+        sortOrder: String,
+        minTracks: Int = 1
     ): PagingSource<Int, ArtistEntity>
 
     @Query("""
@@ -1780,6 +1784,7 @@ interface MusicDao {
             )
         )
         GROUP BY artists.id
+        HAVING COUNT(DISTINCT songs.id) >= :minTracks
         ORDER BY
             CASE WHEN :sortOrder IN ('artist_name_az', 'artist_name_za') THEN CASE WHEN artists.name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
             CASE WHEN :sortOrder = 'artist_name_az' THEN artists.name_sort_key END ASC,
@@ -1796,7 +1801,48 @@ interface MusicDao {
         filterMode: Int,
         sortOrder: String,
         limit: Int,
-        offset: Int
+        offset: Int,
+        minTracks: Int = 1
+    ): List<ArtistEntity>
+
+    /** Album-artist variant of [getArtistsPage]; see [getArtistsPaginatedByAlbumArtist]. */
+    @Query("""
+        SELECT artists.id, artists.name, artists.image_url, artists.custom_image_uri, artists.name_sort_key, artists.name_search_text,
+               COUNT(DISTINCT songs.id) AS track_count
+        FROM songs
+        INNER JOIN artists ON artists.id = songs.album_artist_id
+        WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
+        AND (
+            :filterMode = 0
+            OR (
+                :filterMode = 1
+                AND songs.source_type = 0
+            )
+            OR (
+                :filterMode = 2
+                AND songs.source_type != 0
+            )
+        )
+        GROUP BY artists.id
+        HAVING COUNT(DISTINCT songs.id) >= :minTracks
+        ORDER BY
+            CASE WHEN :sortOrder IN ('artist_name_az', 'artist_name_za') THEN CASE WHEN artists.name_sort_key = char(65535) THEN 1 ELSE 0 END END ASC,
+            CASE WHEN :sortOrder = 'artist_name_az' THEN artists.name_sort_key END ASC,
+            CASE WHEN :sortOrder = 'artist_name_za' THEN artists.name_sort_key END DESC,
+            CASE WHEN :sortOrder = 'artist_num_songs_desc' THEN track_count END DESC,
+            CASE WHEN :sortOrder = 'artist_num_songs_asc' THEN track_count END ASC,
+            artists.name_sort_key ASC,
+            artists.id ASC
+        LIMIT :limit OFFSET :offset
+    """)
+    suspend fun getArtistsPageByAlbumArtist(
+        allowedParentDirs: List<String>,
+        applyDirectoryFilter: Boolean,
+        filterMode: Int,
+        sortOrder: String,
+        limit: Int,
+        offset: Int,
+        minTracks: Int = 1
     ): List<ArtistEntity>
 
     /**

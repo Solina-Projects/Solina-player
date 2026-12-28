@@ -53,6 +53,7 @@
     <string name="setcat_filtering">فیلتر کردن</string>
     <string name="setcat_min_song_duration">حداقل مدت آهنگ</string>
     <string name="setcat_min_tracks_per_album">حداقل آهنگ در هر آلبوم</string>
+    <string name="setcat_min_tracks_per_artist">حداقل آهنگ در هر خواننده</string>
     <string name="setcat_album_art_cache_limit">حد حافظهٔ پنهان جلد آلبوم</string>
     <string name="setcat_sync_scanning">همگام‌سازی و اسکن</string>
     <string name="setcat_sync_full_rescan_label">در حال اسکن کامل</string>
