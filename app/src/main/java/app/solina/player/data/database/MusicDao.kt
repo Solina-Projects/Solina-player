@@ -56,6 +56,7 @@ private const val SONG_DETAIL_PROJECTION = """
     songs.album_artist_sort_key AS album_artist_sort_key,
     songs.folder_sort_key AS folder_sort_key,
     songs.file_name_sort_key AS file_name_sort_key,
+    songs.genre_sort_key AS genre_sort_key,
     songs.title_search_text AS title_search_text,
     songs.artist_search_text AS artist_search_text
 """
@@ -69,7 +70,7 @@ private const val SONG_LIST_PROJECTION = """
     artist_user_edited, album_user_edited, genre_user_edited,
     mb_recording_id, mb_release_id, mb_artist_id, size_bytes,
     title_sort_key, artist_sort_key, album_sort_key, album_artist_sort_key,
-    folder_sort_key, file_name_sort_key, title_search_text, artist_search_text
+    folder_sort_key, file_name_sort_key, genre_sort_key, title_search_text, artist_search_text
 """
 
 data class DeviceCapabilitySongRow(
