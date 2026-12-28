@@ -11,6 +11,8 @@ import app.solina.player.data.model.Song
 import app.solina.player.data.repository.ArtistImageRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -44,6 +46,8 @@ import app.solina.player.data.preferences.PlaylistPreferencesRepository
 import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.ui.theme.GenreThemeUtils
 import app.solina.player.utils.DirectoryFilterUtils
+import app.solina.player.utils.normalizeLyricSearchQuery
+import app.solina.player.utils.lyricsContainPhrase
 import app.solina.player.utils.GenreParser
 import app.solina.player.utils.LogUtils
 import app.solina.player.utils.NaturalSort
@@ -61,6 +65,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.sync.Mutex
@@ -100,6 +105,7 @@ class MusicRepositoryImpl @Inject constructor(
         // Ranked in SQL before this cap, so exact/prefix matches always survive; 500 keeps a
         // one-letter query from materializing the whole library into the search list.
         private const val SEARCH_RESULTS_LIMIT = 500
+        private const val LYRIC_SEARCH_BATCH_SIZE = 32
         private const val UNKNOWN_GENRE_NAME = "Unknown"
         private const val UNKNOWN_GENRE_ID = "unknown"
         /** Songs per by-id query, under SQLite's 999 bound-variable limit. */
@@ -582,6 +588,42 @@ class MusicRepositoryImpl @Inject constructor(
         }.flowOn(Dispatchers.IO)
     }
 
+    private fun searchSongsByLyrics(query: String): Flow<List<SearchResultItem>> {
+        val phrase = normalizeLyricSearchQuery(query)
+        if (phrase.isEmpty()) return flowOf(emptyList())
+
+        return combine(
+            userPreferencesRepository.allowedDirectoriesFlow,
+            userPreferencesRepository.blockedDirectoriesFlow,
+            ::Pair
+        ).mapLatest { (allowedDirs, blockedDirs) ->
+            val (allowedParents, applyFilter) = computeAllowedDirs(allowedDirs, blockedDirs)
+            val matchingIds = ArrayList<Long>(SEARCH_RESULTS_LIMIT)
+            var afterId = Long.MIN_VALUE
+            while (matchingIds.size < SEARCH_RESULTS_LIMIT) {
+                val rows = musicDao.getSongLyricSearchBatch(
+                    afterId, allowedParents, applyFilter, LYRIC_SEARCH_BATCH_SIZE
+                )
+                if (rows.isEmpty()) break
+                for (row in rows) {
+                    currentCoroutineContext().ensureActive()
+                    if (lyricsContainPhrase(row.content, phrase)) {
+                        matchingIds.add(row.id)
+                        if (matchingIds.size == SEARCH_RESULTS_LIMIT) break
+                    }
+                }
+                if (rows.size < LYRIC_SEARCH_BATCH_SIZE) break
+                afterId = rows.last().id
+            }
+            if (matchingIds.isEmpty()) {
+                emptyList()
+            } else {
+                musicDao.getSongsByIdsListSimple(matchingIds)
+                    .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+                    .map { SearchResultItem.SongItem(it.toSong()) }
+            }
+        }.flowOn(Dispatchers.IO)
+    }
 
     override fun searchAlbums(query: String, minTracks: Int): Flow<List<Album>> {
         if (query.isBlank()) return flowOf(emptyList())
@@ -652,6 +694,7 @@ class MusicRepositoryImpl @Inject constructor(
                 SearchFilterType.ALBUMS -> searchAlbums(query, minTracks).map { albums -> albums.map { SearchResultItem.AlbumItem(it) } }
                 SearchFilterType.ARTISTS -> searchArtists(query).map { artists -> artists.map { SearchResultItem.ArtistItem(it) } }
                 SearchFilterType.PLAYLISTS -> playlistsFlow.map { playlists -> playlists.map { SearchResultItem.PlaylistItem(it) } }
+                SearchFilterType.LYRICS -> searchSongsByLyrics(query)
             }
         }.flowOn(Dispatchers.Default)
     }

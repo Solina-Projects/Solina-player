@@ -82,6 +82,8 @@ data class DeviceCapabilitySongRow(
     val sourceType: Int
 )
 
+data class SongLyricSearchRow(val id: Long, val content: String)
+
 /**
  * Single-pass audio aggregates for the diagnostic performance report.
  * Computed in one SQL pass so it stays cheap even on large libraries —
@@ -467,12 +469,24 @@ interface MusicDao {
     @Query("""
         SELECT songs.* FROM songs
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND (songs.title_search_text LIKE '%' || :token1 || '%' OR songs.artist_search_text LIKE '%' || :token1 || '%')
-        AND (songs.title_search_text LIKE '%' || :token2 || '%' OR songs.artist_search_text LIKE '%' || :token2 || '%')
-        AND (songs.title_search_text LIKE '%' || :token3 || '%' OR songs.artist_search_text LIKE '%' || :token3 || '%')
-        AND (songs.title_search_text LIKE '%' || :token4 || '%' OR songs.artist_search_text LIKE '%' || :token4 || '%')
-        AND (songs.title_search_text LIKE '%' || :token5 || '%' OR songs.artist_search_text LIKE '%' || :token5 || '%')
-        AND (songs.title_search_text LIKE '%' || :token6 || '%' OR songs.artist_search_text LIKE '%' || :token6 || '%')
+        AND (songs.title_search_text LIKE '%' || :token1 || '%' OR songs.artist_search_text LIKE '%' || :token1 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token1 || '%'))
+        AND (songs.title_search_text LIKE '%' || :token2 || '%' OR songs.artist_search_text LIKE '%' || :token2 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token2 || '%'))
+        AND (songs.title_search_text LIKE '%' || :token3 || '%' OR songs.artist_search_text LIKE '%' || :token3 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token3 || '%'))
+        AND (songs.title_search_text LIKE '%' || :token4 || '%' OR songs.artist_search_text LIKE '%' || :token4 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token4 || '%'))
+        AND (songs.title_search_text LIKE '%' || :token5 || '%' OR songs.artist_search_text LIKE '%' || :token5 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token5 || '%'))
+        AND (songs.title_search_text LIKE '%' || :token6 || '%' OR songs.artist_search_text LIKE '%' || :token6 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token6 || '%'))
         ORDER BY
             CASE
                 WHEN songs.title_search_text = :phrase THEN 0
@@ -530,6 +544,23 @@ interface MusicDao {
             limit = Int.MAX_VALUE
         )
     }
+
+    @Query("""
+        SELECT songs.id, COALESCE(NULLIF(lyrics.content, ''), songs.lyrics) AS content
+        FROM songs
+        LEFT JOIN lyrics ON lyrics.songId = songs.id
+        WHERE songs.id > :afterId
+        AND (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
+        AND COALESCE(NULLIF(lyrics.content, ''), NULLIF(songs.lyrics, '')) IS NOT NULL
+        ORDER BY songs.id
+        LIMIT :limit
+    """)
+    suspend fun getSongLyricSearchBatch(
+        afterId: Long,
+        allowedParentDirs: List<String>,
+        applyDirectoryFilter: Boolean,
+        limit: Int
+    ): List<SongLyricSearchRow>
 
     @Query("SELECT COUNT(*) FROM songs")
     fun getSongCount(): Flow<Int>
@@ -1204,12 +1235,24 @@ interface MusicDao {
     @Query("""
         SELECT songs.* FROM songs
         WHERE (:applyDirectoryFilter = 0 OR songs.id < 0 OR songs.parent_directory_path IN (:allowedParentDirs))
-        AND (songs.title_search_text LIKE '%' || :token1 || '%' OR songs.artist_search_text LIKE '%' || :token1 || '%')
-        AND (songs.title_search_text LIKE '%' || :token2 || '%' OR songs.artist_search_text LIKE '%' || :token2 || '%')
-        AND (songs.title_search_text LIKE '%' || :token3 || '%' OR songs.artist_search_text LIKE '%' || :token3 || '%')
-        AND (songs.title_search_text LIKE '%' || :token4 || '%' OR songs.artist_search_text LIKE '%' || :token4 || '%')
-        AND (songs.title_search_text LIKE '%' || :token5 || '%' OR songs.artist_search_text LIKE '%' || :token5 || '%')
-        AND (songs.title_search_text LIKE '%' || :token6 || '%' OR songs.artist_search_text LIKE '%' || :token6 || '%')
+        AND (songs.title_search_text LIKE '%' || :token1 || '%' OR songs.artist_search_text LIKE '%' || :token1 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token1 || '%'))
+        AND (songs.title_search_text LIKE '%' || :token2 || '%' OR songs.artist_search_text LIKE '%' || :token2 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token2 || '%'))
+        AND (songs.title_search_text LIKE '%' || :token3 || '%' OR songs.artist_search_text LIKE '%' || :token3 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token3 || '%'))
+        AND (songs.title_search_text LIKE '%' || :token4 || '%' OR songs.artist_search_text LIKE '%' || :token4 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token4 || '%'))
+        AND (songs.title_search_text LIKE '%' || :token5 || '%' OR songs.artist_search_text LIKE '%' || :token5 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token5 || '%'))
+        AND (songs.title_search_text LIKE '%' || :token6 || '%' OR songs.artist_search_text LIKE '%' || :token6 || '%'
+            OR EXISTS (SELECT 1 FROM song_artist_cross_ref JOIN artists ON artists.id = song_artist_cross_ref.artist_id
+                       WHERE song_artist_cross_ref.song_id = songs.id AND artists.name_search_text LIKE '%' || :token6 || '%'))
         ORDER BY
             CASE
                 WHEN songs.title_search_text = :phrase THEN 0

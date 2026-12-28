@@ -5,6 +5,7 @@ import app.solina.player.data.database.GenreSongCountRow
 import app.solina.player.data.database.MusicDao
 import app.solina.player.data.database.SearchHistoryDao
 import app.solina.player.data.database.SongEntity
+import app.solina.player.data.database.SongLyricSearchRow
 import app.solina.player.data.database.AlbumEntity
 import app.solina.player.data.database.ArtistEntity
 import app.solina.player.data.model.Playlist
@@ -483,6 +484,23 @@ class MusicRepositoryImplTest {
 
             assertEquals(all.filterIsInstance<SearchResultItem.SongItem>(), songs)
             assertEquals(listOf("1", "2"), songs.map { (it as SearchResultItem.SongItem).song.id })
+        }
+
+        @Test
+        fun `lyrics filter finds a phrase in a later batch without running metadata search`() = runTest {
+            val earlyBatch = (1L..32L).map { SongLyricSearchRow(it, "Another verse") }
+            coEvery { mockMusicDao.getSongLyricSearchBatch(Long.MIN_VALUE, any(), any(), 32) } returns earlyBatch
+            coEvery { mockMusicDao.getSongLyricSearchBatch(32L, any(), any(), 32) } returns listOf(
+                SongLyricSearchRow(33L, "[00:11.10]We'll meet—again")
+            )
+            coEvery { mockMusicDao.getSongsByIdsListSimple(listOf(33L)) } returns listOf(
+                auroraSongs.first().copy(id = 33L)
+            )
+
+            val results = musicRepository.searchAll("well meet again", SearchFilterType.LYRICS).first()
+
+            assertEquals(listOf("33"), results.filterIsInstance<SearchResultItem.SongItem>().map { it.song.id })
+            verify(exactly = 0) { mockMusicDao.searchSongsLimited(any(), any(), any(), any()) }
         }
 
         @Test
