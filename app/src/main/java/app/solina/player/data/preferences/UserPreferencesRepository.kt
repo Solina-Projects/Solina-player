@@ -2538,6 +2538,27 @@ constructor(
     }
 
     /**
+     * Stored sort-sheet layout (enabled methods + order) for one sheet context,
+     * e.g. "library_SONGS" or "genre_songs". Null means defaults. The encoding is
+     * owned by SortSheetConfig; this layer only persists the opaque string.
+     */
+    fun sortSheetConfigFlow(contextKey: String): Flow<String?> = dataStore.data
+        .map { preferences ->
+            preferences[stringPreferencesKey("sort_sheet_config_$contextKey")]
+        }.distinctUntilChanged()
+
+    suspend fun saveSortSheetConfig(contextKey: String, rawConfig: String?) {
+        dataStore.edit { preferences ->
+            val key = stringPreferencesKey("sort_sheet_config_$contextKey")
+            if (rawConfig == null) {
+                preferences.remove(key)
+            } else {
+                preferences[key] = rawConfig
+            }
+        }
+    }
+
+    /**
      * One-shot backfill of the Folders tab for orders saved before it existed.
      *
      * The stored order doubles as the list of *visible* tabs, so this must never run more

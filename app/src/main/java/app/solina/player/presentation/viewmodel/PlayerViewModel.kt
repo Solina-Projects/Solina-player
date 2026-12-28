@@ -4609,6 +4609,15 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    fun sortSheetConfigFlow(contextKey: String): Flow<String?> =
+        userPreferencesRepository.sortSheetConfigFlow(contextKey)
+
+    fun saveSortSheetConfig(contextKey: String, rawConfig: String?) {
+        viewModelScope.launch {
+            userPreferencesRepository.saveSortSheetConfig(contextKey, rawConfig)
+        }
+    }
+
     fun selectSongForInfo(song: Song) {
         _selectedSongForInfo.value = song
         viewModelScope.launch {
