@@ -31,12 +31,22 @@ jobs:
           distribution: temurin
           java-version: "21"
       - uses: gradle/actions/setup-gradle@v6.2.0
-      - run: bash gradlew :app:assembleDebug :app:testDebugUnitTest -Psolina.enableAbiSplits=false --continue
+      # ABI splits on: one assembleDebug produces armeabi-v7a + arm64-v8a +
+      # universal debug APKs. Universal goes in the usual artifact below, the
+      # smaller arm64-v8a build gets its own artifact for the POCO F7.
+      - run: bash gradlew :app:assembleDebug :app:testDebugUnitTest -Psolina.enableAbiSplits=true --continue
       - uses: actions/upload-artifact@v7.0.1
         if: always()
         with:
           name: Solina-debug-${{ github.sha }}
           path: |
-            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/debug/*universal*.apk
             app/build/reports/tests/testDebugUnitTest/
+          retention-days: 7
+      - uses: actions/upload-artifact@v7.0.1
+        if: always()
+        with:
+          name: Solina-debug-arm64-v8a-${{ github.sha }}
+          path: app/build/outputs/apk/debug/*arm64-v8a*.apk
+          if-no-files-found: error
           retention-days: 7
