@@ -530,7 +530,14 @@ fun GenreDetailScreen(
             }
 
             if (showSortSheet) {
+                val sortManageConfig by remember(playerViewModel) {
+                    playerViewModel.sortSheetConfigFlow("genre_songs")
+                }.collectAsStateWithLifecycle(initialValue = null)
                 LibrarySortBottomSheet(
+                    manageConfig = sortManageConfig,
+                    onManageConfigChange = { rawConfig ->
+                        playerViewModel.saveSortSheetConfig("genre_songs", rawConfig)
+                    },
                     title = stringResource(R.string.presentation_batch_g_genre_sort_title),
                     options = remember { SortOption.GENRE_SONGS.toImmutableList() },
                     selectedOption = uiState.sortOption,

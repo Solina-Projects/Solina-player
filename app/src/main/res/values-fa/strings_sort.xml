@@ -27,6 +27,14 @@
     <string name="sort_method_disc_number">شماره دیسک</string>
     <string name="sort_method_bitrate">نرخ بیت</string>
     <string name="sort_method_format">فرمت</string>
+    <string name="sort_manage_edit_cd">ویرایش گزینه‌های مرتب‌سازی</string>
+    <string name="sort_manage_done_cd">پایان ویرایش گزینه‌های مرتب‌سازی</string>
+    <string name="sort_manage_hint">گزینه‌ها را فعال یا غیرفعال کنید و با فلش‌ها بالا و پایین ببرید</string>
+    <string name="sort_manage_reset">بازنشانی به پیش‌فرض</string>
+    <string name="sort_manage_move_up_cd">بردن به بالا</string>
+    <string name="sort_manage_move_down_cd">بردن به پایین</string>
+    <string name="sort_manage_enable_cd">فعال کردن %1$s</string>
+    <string name="sort_manage_disable_cd">غیرفعال کردن %1$s</string>
     <string name="queue_sort_title">مرتب‌سازی صف</string>
     <string name="queue_sort_shuffle_again">تصادفی دوباره</string>
 </resources>

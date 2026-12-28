@@ -27,6 +27,14 @@
     <string name="sort_method_disc_number">Disc Number</string>
     <string name="sort_method_bitrate">Bitrate</string>
     <string name="sort_method_format">Format</string>
+    <string name="sort_manage_edit_cd">Edit sort options</string>
+    <string name="sort_manage_done_cd">Finish editing sort options</string>
+    <string name="sort_manage_hint">Turn options on or off and move them with the arrows</string>
+    <string name="sort_manage_reset">Reset to defaults</string>
+    <string name="sort_manage_move_up_cd">Move up</string>
+    <string name="sort_manage_move_down_cd">Move down</string>
+    <string name="sort_manage_enable_cd">Enable %1$s</string>
+    <string name="sort_manage_disable_cd">Disable %1$s</string>
     <string name="queue_sort_title">Sort Queue</string>
     <string name="queue_sort_shuffle_again">Shuffle Again</string>
 </resources>

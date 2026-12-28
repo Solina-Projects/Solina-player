@@ -1275,8 +1275,16 @@ fun PlaylistDetailScreen(
             SortOption.SongDateModifiedAsc
         )
 
+        val sortManageConfig by remember(playerViewModel) {
+            playerViewModel.sortSheetConfigFlow("playlist_songs")
+        }.collectAsStateWithLifecycle(initialValue = null)
+
         LibrarySortBottomSheet(
             title = sortSheetTitle,
+            manageConfig = sortManageConfig,
+            onManageConfigChange = { rawConfig ->
+                playerViewModel.saveSortSheetConfig("playlist_songs", rawConfig)
+            },
             options = songSortOptions,
             selectedOption = currentSortOption,
             onDismiss = { playerViewModel.hideSortingSheet() },

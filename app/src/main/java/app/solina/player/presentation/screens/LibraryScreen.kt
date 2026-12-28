@@ -1303,8 +1303,35 @@ fun LibraryScreen(
                                 (!playerUiState.isFoldersPlaylistView || playerUiState.currentFolder != null)
                             val isGenresTab = currentTabId == LibraryTabId.GENRES
 
+                            val sortManageContextKey = "library_${currentTabId.storageKey}"
+                            val sortManageConfig by remember(sortManageContextKey) {
+                                playerViewModel.sortSheetConfigFlow(sortManageContextKey)
+                            }.collectAsStateWithLifecycle(initialValue = null)
+                            val folderSongManageConfig by remember(playerViewModel) {
+                                playerViewModel.sortSheetConfigFlow("library_folder_songs")
+                            }.collectAsStateWithLifecycle(initialValue = null)
+
                             LibrarySortBottomSheet(
                                 title = stringResource(R.string.presentation_batch_d_sort_by),
+                                manageConfig = sortManageConfig,
+                                onManageConfigChange = { rawConfig ->
+                                    playerViewModel.saveSortSheetConfig(
+                                        sortManageContextKey,
+                                        rawConfig
+                                    )
+                                },
+                                defaultDisabledMethodKeys = if (currentTabId == LibraryTabId.SONGS) {
+                                    SortOption.SONGS_DEFAULT_DISABLED_METHOD_KEYS
+                                } else {
+                                    emptySet()
+                                },
+                                secondaryManageConfig = folderSongManageConfig,
+                                onSecondaryManageConfigChange = { rawConfig ->
+                                    playerViewModel.saveSortSheetConfig(
+                                        "library_folder_songs",
+                                        rawConfig
+                                    )
+                                },
                                 options = sanitizedSortOptions,
                                 selectedOption = selectedOptionForSheet,
                                 onDismiss = { playerViewModel.hideSortingSheet() },
