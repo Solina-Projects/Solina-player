@@ -101,6 +101,61 @@ class ExternalUriResolverTest {
         assertFalse(ExternalUriResolver.isPermissionDeniedMessage(""))
     }
 
+    /**
+     * Regression test for the Telegram Plus "Permission Denial" bug.
+     *
+     * Telegram grants read access for the exact FileProvider URI it sends,
+     * with %20/%5B-style escapes. Screen.VideoPlayer.createRoute Uri.encode()s
+     * it for the route and Navigation percent-decodes the argument once, back
+     * to the original string. The player must use that string unchanged: the
+     * old extra URLDecoder.decode turned %20 into a literal space, the URI no
+     * longer matched the grant, and Android denied access.
+     *
+     * Uri.encode/decode are Android stubs in JVM tests, so this mirrors their
+     * percent-codec semantics for the characters involved.
+     */
+    @Test
+    fun videoRouteRoundTrip_playerInputEqualsGrantedTelegramUri() {
+        val grantedUri =
+            "content://org.telegram.plus.provider/media/Android/data/org.telegram.plus" +
+                "/files/Telegram/Telegram%20Files/" +
+                "%5B%40AniPlus%5D%20Nozomanu%20Fushi%20no%20Boukensha%20-%201%20%5B480p%5D.mkv"
+
+        val route = "video_player/" + percentEncode(grantedUri)
+        val navigationArgument = percentDecode(route.removePrefix("video_player/"))
+
+        // What VideoPlayerScreen now passes to the player: the argument as-is.
+        assertEquals(grantedUri, navigationArgument)
+
+        // The old double-decode mangled it — this is what broke the grant.
+        val doubleDecoded = java.net.URLDecoder.decode(navigationArgument, "UTF-8")
+        assertFalse(doubleDecoded == grantedUri)
+        assertTrue(doubleDecoded.contains("Telegram Files"))
+    }
+
+    private fun percentEncode(value: String): String = buildString {
+        for (byte in value.toByteArray(Charsets.UTF_8)) {
+            val c = byte.toInt().toChar()
+            if (c.isLetterOrDigit() || c in "-_.~") append(c)
+            else append('%').append("%02X".format(byte.toInt() and 0xFF))
+        }
+    }
+
+    private fun percentDecode(value: String): String {
+        val bytes = mutableListOf<Byte>()
+        var i = 0
+        while (i < value.length) {
+            if (value[i] == '%' && i + 2 < value.length) {
+                bytes += value.substring(i + 1, i + 3).toInt(16).toByte()
+                i += 3
+            } else {
+                value[i].toString().toByteArray(Charsets.UTF_8).forEach { bytes += it }
+                i++
+            }
+        }
+        return String(bytes.toByteArray(), Charsets.UTF_8)
+    }
+
     @Test
     fun isPermissionDeniedError_walksCauseChain() {
         val wrapped = RuntimeException(

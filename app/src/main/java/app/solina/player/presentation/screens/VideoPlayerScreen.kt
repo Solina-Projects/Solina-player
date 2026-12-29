@@ -180,7 +180,6 @@ import app.solina.player.presentation.viewmodel.VideoPlayerViewModel
 import app.solina.player.utils.PhoneOrientationPolicy
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import java.net.URLDecoder
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -345,9 +344,13 @@ fun VideoPlayerScreen(
         }
     }
 
-    val decodedUri = remember(videoUri) {
-        runCatching { URLDecoder.decode(videoUri, "UTF-8") }.getOrElse { videoUri }
-    }
+    // Navigation already decoded the route argument back to the exact URI
+    // string the sender granted us. Do NOT decode again: URLDecoder would
+    // turn %20 into a literal space (and + into a space, %5B into [), the
+    // URI would no longer match the granted one, and Android would deny
+    // access — the Telegram Plus "Permission Denial" bug. The URI must stay
+    // byte-identical from intent to ExoPlayer.
+    val decodedUri = videoUri
 
     // A user-selected position, including zero, takes precedence over auto-resume.
     // Do not jump back to the original timestamp after configuration changes.

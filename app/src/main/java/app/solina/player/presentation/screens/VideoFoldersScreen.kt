@@ -99,7 +99,6 @@ import app.solina.player.presentation.navigation.navigateSafely
 import app.solina.player.presentation.viewmodel.AppearanceViewModel
 import app.solina.player.presentation.viewmodel.VideoViewModel
 import app.solina.player.utils.formatDuration
-import java.net.URLDecoder
 
 private enum class FolderViewMode { ALL_FOLDERS, FILES, FOLDERS }
 
@@ -1328,10 +1327,10 @@ fun VideoFolderDetailScreen(
     folderPathArg: String,
     videoViewModel: VideoViewModel = hiltViewModel()
 ) {
-    val folderPath = remember(folderPathArg) {
-        runCatching { URLDecoder.decode(folderPathArg, "UTF-8") }
-            .getOrElse { folderPathArg }
-    }
+    // Navigation already decoded the route argument; decoding again would
+    // mangle folder names containing % or + (same double-decode bug as the
+    // video player URI).
+    val folderPath = folderPathArg
     val allVideos by videoViewModel.videos.collectAsStateWithLifecycle()
     val progressMap by videoViewModel.videoProgressMap.collectAsStateWithLifecycle()
     val folderVideos = remember(allVideos, folderPath) {
