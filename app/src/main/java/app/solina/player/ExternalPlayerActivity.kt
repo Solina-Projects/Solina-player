@@ -21,6 +21,11 @@ import androidx.media3.common.util.UnstableApi
 import app.solina.player.data.preferences.AppThemeMode
 import app.solina.player.data.preferences.ThemePreferencesRepository
 import app.solina.player.data.preferences.ThemePreset
+import app.solina.player.utils.ExternalUriResolver
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -81,7 +86,7 @@ class ExternalPlayerActivity : ComponentActivity() {
             intent.action == Intent.ACTION_VIEW && intent.data != null -> {
                 intent.data?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
-                    playerViewModel.playExternalUri(uri)
+                    playExternalAudio(uri)
                 }
                 clearExternalIntentPayload(intent)
             }
@@ -89,10 +94,22 @@ class ExternalPlayerActivity : ComponentActivity() {
             intent.action == Intent.ACTION_SEND && intent.type?.startsWith("audio/") == true -> {
                 resolveStreamUri(intent)?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
-                    playerViewModel.playExternalUri(uri)
+                    playExternalAudio(uri)
                 }
                 clearExternalIntentPayload(intent)
             }
+        }
+    }
+
+    /** Same no-grant sender protection as MainActivity, for external audio. */
+    private fun playExternalAudio(uri: Uri) {
+        lifecycleScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                ExternalUriResolver.resolve(
+                    applicationContext, uri, ExternalUriResolver.MediaKind.AUDIO
+                )
+            }
+            playerViewModel.playExternalUri(resolved.uri)
         }
     }
 

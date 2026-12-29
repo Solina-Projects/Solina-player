@@ -1325,7 +1325,8 @@ fun VideoPlaybackErrorOverlay(
     onRetry: () -> Unit,
     onRetrySoftware: () -> Unit,
     onNext: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onPickFile: (() -> Unit)? = null
 ) {
     Surface(
         shape = RoundedCornerShape(24.dp),
@@ -1346,13 +1347,25 @@ fun VideoPlaybackErrorOverlay(
                 modifier = Modifier.size(40.dp)
             )
             Text(
-                text = stringResource(R.string.video_error_title),
+                text = stringResource(
+                    if (error.isPermissionDenied) R.string.video_error_permission_title
+                    else R.string.video_error_title
+                ),
                 color = Color.White,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center
             )
-            if (error.message.isNotBlank()) {
+            if (error.isPermissionDenied) {
+                // Never dump the raw SecurityException on the user: explain the
+                // missing read grant and the ways around it, in their language.
+                Text(
+                    text = stringResource(R.string.video_error_permission_message),
+                    color = Color.White.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center
+                )
+            } else if (error.message.isNotBlank()) {
                 Text(
                     text = error.message,
                     color = Color.White.copy(alpha = 0.7f),
@@ -1366,6 +1379,17 @@ fun VideoPlaybackErrorOverlay(
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                if (error.isPermissionDenied && onPickFile != null) {
+                    Button(
+                        onClick = onPickFile,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = videoAccentColor,
+                            contentColor = Color.Black
+                        )
+                    ) {
+                        Text(stringResource(R.string.video_error_pick_file))
+                    }
+                }
                 Button(
                     onClick = onRetry,
                     colors = ButtonDefaults.buttonColors(
@@ -1377,7 +1401,7 @@ fun VideoPlaybackErrorOverlay(
                     Spacer(Modifier.width(6.dp))
                     Text(stringResource(R.string.video_error_retry))
                 }
-                if (error.canRetrySoftware) {
+                if (error.canRetrySoftware && !error.isPermissionDenied) {
                     OutlinedButton(onClick = onRetrySoftware) {
                         Text(stringResource(R.string.video_error_try_software), color = Color.White)
                     }

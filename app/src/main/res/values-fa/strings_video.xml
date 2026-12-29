@@ -261,6 +261,9 @@
     <string name="video_error_retry">تلاش مجدد</string>
     <string name="video_error_try_software">پخش با رمزگشای نرم‌افزاری</string>
     <string name="video_error_next">ویدیوی بعدی</string>
+    <string name="video_error_permission_title">به این فایل دسترسی نداریم</string>
+    <string name="video_error_permission_message">برنامه‌ای که این ویدیو را فرستاده، اجازه خواندن فایل را به سولینا پلیر نداده است، برای همین از آنجا پخش نمی‌شود. فایل را از همان برنامه برای سولینا پلیر به اشتراک بگذارید، یا اول آن را در دانلودها یا گالری ذخیره کنید و بعد دوباره بازش کنید. خودتان هم می‌توانید فایل را انتخاب کنید:</string>
+    <string name="video_error_pick_file">انتخاب فایل</string>
     <string name="video_resume_prompt_title">ادامه از %1$s؟</string>
     <string name="video_resume_continue">ادامه</string>
     <string name="video_resume_start_over">از ابتدا</string>

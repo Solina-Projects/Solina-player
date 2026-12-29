@@ -168,13 +168,16 @@ import app.solina.player.ui.theme.resolveAppWideNowPlayingColorSchemePair
 import app.solina.player.ui.theme.LocalShowScrollbar
 import app.solina.player.utils.AppLocaleManager
 import app.solina.player.utils.CrashHandler
+import app.solina.player.utils.ExternalUriResolver
 import app.solina.player.utils.LogUtils
 import app.solina.player.utils.PhoneOrientationPolicy
 import app.solina.player.utils.shouldKeepScreenAwake
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -591,9 +594,9 @@ class MainActivity : ComponentActivity() {
                 intent.data?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
                     if (isVideoIntent(intent, uri)) {
-                        _pendingVideoNavigation.value = Screen.VideoPlayer.createRoute(uri.toString())
+                        openExternalVideo(uri)
                     } else {
-                        playerViewModel.playExternalUri(uri)
+                        playExternalAudio(uri)
                     }
                 }
                 clearExternalIntentPayload(intent)
@@ -602,7 +605,7 @@ class MainActivity : ComponentActivity() {
             intent.action == android.content.Intent.ACTION_SEND && intent.type?.startsWith("video/") == true -> {
                 resolveStreamUri(intent)?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
-                    _pendingVideoNavigation.value = Screen.VideoPlayer.createRoute(uri.toString())
+                    openExternalVideo(uri)
                 }
                 clearExternalIntentPayload(intent)
             }
@@ -610,7 +613,7 @@ class MainActivity : ComponentActivity() {
             intent.action == android.content.Intent.ACTION_SEND && intent.type?.startsWith("audio/") == true -> {
                 resolveStreamUri(intent)?.let { uri ->
                     persistUriPermissionIfNeeded(intent, uri)
-                    playerViewModel.playExternalUri(uri)
+                    playExternalAudio(uri)
                 }
                 clearExternalIntentPayload(intent)
             }
@@ -631,6 +634,35 @@ class MainActivity : ComponentActivity() {
         }
     }
     
+    /**
+     * Some senders (Telegram Plus via the chooser) hand over a FileProvider URI
+     * without a usable read grant. Resolve off the main thread: readable URI
+     * as-is, else a readable MediaStore copy / file path, else the original
+     * URI so the player can show the localized permission-denied explanation.
+     */
+    private fun openExternalVideo(uri: android.net.Uri) {
+        lifecycleScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                ExternalUriResolver.resolve(
+                    applicationContext, uri, ExternalUriResolver.MediaKind.VIDEO
+                )
+            }
+            _pendingVideoNavigation.value =
+                Screen.VideoPlayer.createRoute(resolved.uri.toString())
+        }
+    }
+
+    private fun playExternalAudio(uri: android.net.Uri) {
+        lifecycleScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                ExternalUriResolver.resolve(
+                    applicationContext, uri, ExternalUriResolver.MediaKind.AUDIO
+                )
+            }
+            playerViewModel.playExternalUri(resolved.uri)
+        }
+    }
+
     private fun resolveStreamUri(intent: Intent): android.net.Uri? {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent.getParcelableExtra(android.content.Intent.EXTRA_STREAM, android.net.Uri::class.java)?.let { return it }

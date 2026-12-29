@@ -30,6 +30,7 @@ import app.solina.player.data.preferences.LastPlaybackKind
 import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.data.repository.VideoRepository
 import app.solina.player.data.service.VideoPlaybackService
+import app.solina.player.utils.ExternalUriResolver
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +53,9 @@ import kotlin.math.abs
 data class VideoPlaybackError(
     val uri: String,
     val message: String,
-    val canRetrySoftware: Boolean
+    val canRetrySoftware: Boolean,
+    /** Sender app gave no read grant for this URI (e.g. Telegram Plus FileProvider). */
+    val isPermissionDenied: Boolean = false
 )
 
 /**
@@ -373,10 +376,14 @@ class VideoPlaybackHolder @Inject constructor(
                 scope.launch(Dispatchers.Main) { retryWithSoftwareDecoder() }
                 return
             }
+            val permissionDenied = ExternalUriResolver.isPermissionDeniedError(error) ||
+                ExternalUriResolver.isPermissionDeniedMessage(message)
             _playbackError.value = VideoPlaybackError(
                 uri = uri,
                 message = message,
-                canRetrySoftware = canRetrySw
+                // A software decoder cannot fix a missing URI read grant.
+                canRetrySoftware = canRetrySw && !permissionDenied,
+                isPermissionDenied = permissionDenied
             )
         }
     }

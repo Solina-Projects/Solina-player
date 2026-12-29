@@ -261,6 +261,9 @@
     <string name="video_error_retry">Retry</string>
     <string name="video_error_try_software">Try software decoder</string>
     <string name="video_error_next">Next video</string>
+    <string name="video_error_permission_title">No access to this file</string>
+    <string name="video_error_permission_message">The app that sent this video did not give Solina Player permission to read it, so it cannot be played from there. Share the file to Solina Player from that app, or save it to Downloads or the Gallery first, then open it again. You can also pick the file yourself:</string>
+    <string name="video_error_pick_file">Pick file</string>
     <string name="video_resume_prompt_title">Resume from %1$s?</string>
     <string name="video_resume_continue">Resume</string>
     <string name="video_resume_start_over">Start over</string>

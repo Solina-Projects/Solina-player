@@ -531,6 +531,23 @@ fun VideoPlayerScreen(
             videoPlayerViewModel.exportClip(context, source, target, clipStart, clipEnd)
         }
     }
+    // Recovery for permission-denied external videos (sender gave no read
+    // grant): let the user pick the file through the system picker, which
+    // grants a persistable read permission we can actually play from.
+    val videoFilePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            context.contentResolver.takePersistableUriPermission(
+                uri,
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+        }
+        videoPlayerViewModel.clearError()
+        videoPlayerViewModel.play(uri.toString())
+        poke()
+    }
     val subtitlePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -1487,7 +1504,8 @@ fun VideoPlayerScreen(
                     videoPlayerViewModel.clearError()
                     videoPlayerViewModel.seekToNext()
                 },
-                modifier = Modifier.align(Alignment.Center)
+                modifier = Modifier.align(Alignment.Center),
+                onPickFile = { videoFilePicker.launch(arrayOf("video/*")) }
             )
         }
 
