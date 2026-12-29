@@ -165,7 +165,10 @@ object ExternalUriResolver {
 
     /** Last path segment of a URI string, URL-decoded; null when absent. */
     fun displayNameFromUriString(uriString: String): String? {
-        val path = uriString.substringBefore('?').substringBefore('#')
+        val withoutQuery = uriString.substringBefore('?').substringBefore('#')
+        // Strip scheme + authority so content://host/ has no display name.
+        val path = withoutQuery.substringAfter("://", withoutQuery)
+            .substringAfter('/', "")
         val last = path.trimEnd('/').substringAfterLast('/', "")
         if (last.isBlank()) return null
         return runCatching { URLDecoder.decode(last, "UTF-8") }.getOrDefault(last)
