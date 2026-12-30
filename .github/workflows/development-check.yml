@@ -4,6 +4,7 @@ on:
     branches: [solina-development]
     paths:
       - "app/**"
+      - "rust/**"
       - "gradle/**"
       - "gradle.properties"
       - "*.gradle.kts"
@@ -21,7 +22,7 @@ jobs:
   debug:
     if: github.ref == 'refs/heads/solina-development'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,11 +31,25 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
+      - name: Install Rust (core engines)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi
+      - name: Cache Rust core build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/solina-core/target
+          key: solina-core-${{ hashFiles('rust/solina-core/Cargo.toml', 'rust/solina-core/src/**/*.rs') }}
+          restore-keys: solina-core-
       - uses: gradle/actions/setup-gradle@v6.2.0
       # ABI splits on so the universal debug APK keeps its split name.
       # Universal debug goes in the usual artifact below; the arm64-v8a
       # artifact is the STANDARD (signed release) build further down,
       # not debug.
+      - name: Rust core host tests
+        run: cargo test --manifest-path rust/solina-core/Cargo.toml
       - run: bash gradlew :app:assembleDebug :app:testDebugUnitTest -Psolina.enableAbiSplits=true --continue
       - uses: actions/upload-artifact@v7.0.1
         if: always()

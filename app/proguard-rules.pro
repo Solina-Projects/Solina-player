@@ -73,3 +73,6 @@
     public static int d(...);
     public static int i(...);
 }
+
+# Rust JNI bridge: native method names must survive R8
+-keep class app.solina.player.data.rust.SolinaCore { *; }

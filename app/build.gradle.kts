@@ -337,3 +337,22 @@ dependencies {
 tasks.withType<Test> {
     useJUnitPlatform()
 }
+
+// Rust core (rust/solina-core): build libsolina_core.so for the shipped ABIs
+// and stage it into src/main/jniLibs before packaging. Skippable for
+// Kotlin-only work with -Psolina.skipRust=true; the app then runs every
+// engine through its Kotlin fallback.
+val skipRust = providers.gradleProperty("solina.skipRust").getOrElse("false").toBoolean()
+val buildRustAndroid = tasks.register<Exec>("buildRustAndroid") {
+    description = "Builds the Rust core .so for armeabi-v7a and arm64-v8a"
+    group = "build"
+    workingDir = rootProject.projectDir
+    commandLine("bash", "rust/build-android.sh")
+    inputs.dir(rootProject.file("rust/solina-core/src"))
+    inputs.file(rootProject.file("rust/solina-core/Cargo.toml"))
+    outputs.dir(project.file("src/main/jniLibs"))
+    onlyIf { !skipRust }
+}
+tasks.named("preBuild") {
+    dependsOn(buildRustAndroid)
+}

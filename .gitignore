@@ -45,3 +45,7 @@ markdown.xml
 /AGENTS.md
 
 graphify-out/
+
+# Rust core build outputs
+rust/solina-core/target/
+app/src/main/jniLibs/
