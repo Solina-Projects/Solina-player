@@ -747,18 +747,17 @@ private fun FileExplorerItem(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Box(
-            modifier = Modifier
-                .size(44.dp)
-                .clip(shape)
-                .background(containerColor),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Folder,
-                contentDescription = null,
-                tint = contentColor
+        // Shared two-tone folder tile (LibraryDesign), restated in error
+        // tones while the folder is blocked/excluded.
+        if (isBlocked) {
+            SolinaFolderIcon(
+                size = 44.dp,
+                tileColor = MaterialTheme.colorScheme.errorContainer,
+                backColor = MaterialTheme.colorScheme.error.copy(alpha = 0.38f),
+                frontColor = MaterialTheme.colorScheme.error
             )
+        } else {
+            SolinaFolderIcon(size = 44.dp)
         }
 
         Column(modifier = Modifier.weight(1f)) {

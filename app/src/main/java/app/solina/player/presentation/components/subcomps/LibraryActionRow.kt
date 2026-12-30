@@ -88,6 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.solina.player.R
 import app.solina.player.data.model.MusicFolder
+import app.solina.player.presentation.components.LibraryMainActionPill
 import app.solina.player.data.model.StorageFilter
 import app.solina.player.ui.theme.RoundedSans
 import java.io.File
@@ -235,53 +236,30 @@ private fun LibraryActionRowContent(
                     label = "ImportButtonStartCorner"
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val buttonContainerColor = MaterialTheme.colorScheme.tertiaryContainer
-                    val buttonContentColor = MaterialTheme.colorScheme.onTertiaryContainer
-                    
-                    FilledTonalButton(
+                    // Shared main-action pill (LibraryDesign): Video Play all
+                    // is the identical pill in the identical spot.
+                    val mainIcon = if (isPlaylistTab) Icons.AutoMirrored.Rounded.PlaylistAdd else Icons.Rounded.Shuffle
+                    val mainText = if (isPlaylistTab) {
+                        stringResource(R.string.library_action_new)
+                    } else {
+                        stringResource(R.string.shortcut_shuffle_short)
+                    }
+                    val mainContentDesc = if (isPlaylistTab) {
+                        stringResource(R.string.cd_create_new_playlist)
+                    } else {
+                        stringResource(R.string.cd_shuffle_play)
+                    }
+                    LibraryMainActionPill(
+                        text = mainText,
+                        icon = mainIcon,
+                        contentDescription = mainContentDesc,
                         onClick = onMainActionClick,
                         shape = RoundedCornerShape(
                             topStart = 26.dp, bottomStart = 26.dp,
-                            topEnd =  newButtonEndCorner, bottomEnd = newButtonEndCorner
+                            topEnd = newButtonEndCorner, bottomEnd = newButtonEndCorner
                         ),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = buttonContainerColor,
-                            contentColor = buttonContentColor
-                        ),
-                        elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp, pressedElevation = 6.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                        modifier = Modifier.height(genHeight)
-                    ) {
-                        val icon = if (isPlaylistTab) Icons.AutoMirrored.Rounded.PlaylistAdd else Icons.Rounded.Shuffle
-                        val text = if (isPlaylistTab) {
-                            stringResource(R.string.library_action_new)
-                        } else {
-                            stringResource(R.string.shortcut_shuffle_short)
-                        }
-                        val contentDesc = if (isPlaylistTab) {
-                            stringResource(R.string.cd_create_new_playlist)
-                        } else {
-                            stringResource(R.string.cd_shuffle_play)
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = contentDesc,
-                                modifier = Modifier.size(20.dp).rotate(iconRotation)
-                            )
-                            Text(
-                                modifier = Modifier.animateContentSize(),
-                                text = text,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
+                        iconModifier = Modifier.rotate(iconRotation)
+                    )
 
                     AnimatedVisibility(
                         visible = shouldShowImport,

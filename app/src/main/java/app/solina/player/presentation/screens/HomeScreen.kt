@@ -615,16 +615,6 @@ fun HomeScreen(
         needsScrollRestore = false
     }
 
-    val headerContainerColor by animateColorAsState(
-        targetValue = if (isScrolledPastThreshold) {
-            MaterialTheme.colorScheme.surfaceContainer
-        } else {
-            MaterialTheme.colorScheme.background
-        },
-        animationSpec = tween(durationMillis = 220),
-        label = "home_header_bg"
-    )
-
     Box(
         modifier = Modifier.fillMaxSize()
     ) {
@@ -632,45 +622,33 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                // Unified opaque header surface eliminates content bleeding behind SearchBar corners.
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(headerContainerColor)
-                ) {
-                    HomeGradientTopBar(
-                        onNavigationIconClick = {
-                            navController.navigateSafely(Screen.Settings.route)
-                        },
-                        onMoreOptionsClick = {
-                            showChangelogBottomSheet = true
-                        },
-                        onBetaClick = {
-                            showBetaInfoBottomSheet = true
-                        },
-                        onStreamingClick = {
-                            showStreamingProviderSheet = true
-                        },
-                        onMenuClick = onOpenSidebar,
-                        onCustomizeClick = {
-                            navController.navigateSafely(Screen.HomeCustomization.route)
-                        },
-                        onSearchClick = {
-                            navController.navigateSafely(Screen.Search.route)
-                        },
-                        showSearchAction = showTopBarSearchAction,
-                        showGreetingHeader = layoutPrefs.showGreetingHeader,
-                        showChangelogButton = layoutPrefs.showChangelogInTopBar,
-                        showBuildBadge = layoutPrefs.showBuildBadgeInTopBar,
-                        isScrolled = isScrolledPastThreshold
-                    )
-                    if (isScrolledPastThreshold) {
-                        HorizontalDivider(
-                            thickness = 0.5.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-                        )
-                    }
-                }
+                // Shared Home/Music/Video gradient header (LibraryDesign).
+                HomeGradientTopBar(
+                    onNavigationIconClick = {
+                        navController.navigateSafely(Screen.Settings.route)
+                    },
+                    onMoreOptionsClick = {
+                        showChangelogBottomSheet = true
+                    },
+                    onBetaClick = {
+                        showBetaInfoBottomSheet = true
+                    },
+                    onStreamingClick = {
+                        showStreamingProviderSheet = true
+                    },
+                    onMenuClick = onOpenSidebar,
+                    onCustomizeClick = {
+                        navController.navigateSafely(Screen.HomeCustomization.route)
+                    },
+                    onSearchClick = {
+                        navController.navigateSafely(Screen.Search.route)
+                    },
+                    showSearchAction = showTopBarSearchAction,
+                    showGreetingHeader = layoutPrefs.showGreetingHeader,
+                    showChangelogButton = layoutPrefs.showChangelogInTopBar,
+                    showBuildBadge = layoutPrefs.showBuildBadgeInTopBar,
+                    isScrolled = isScrolledPastThreshold
+                )
             }
         ) { innerPadding ->
             PullToRefreshBox(
@@ -871,6 +849,15 @@ fun HomeScreen(
                                             else playMonitorVideo(video)
                                         },
                                         onVideoLongClick = { videoForOptions = it },
+                                        onResumeClick = {
+                                            monitorVideo?.let { video ->
+                                                if (inlineVideoUri == video.contentUriString) {
+                                                    holder.togglePlayPause()
+                                                } else {
+                                                    playMonitorVideo(video)
+                                                }
+                                            }
+                                        },
                                         onOpenAllClick = { navController.navigateSafely(Screen.VideoFolders.route) }
                                     )
                                 }
@@ -1366,6 +1353,7 @@ private fun YourMixHeroCard(
             Spacer(modifier = Modifier.width(8.dp))
             IconButton(
                 onClick = onRefreshMix,
+                modifier = Modifier.size(48.dp),
                 colors = IconButtonDefaults.iconButtonColors(
                     containerColor = colors.surface.copy(alpha = 0.55f),
                     contentColor = colors.onSurface
@@ -1584,10 +1572,15 @@ private fun HomeHeroCard(
 }
 
 /**
- * Continue Watching video hero (2026-12-28): the video monitor unified
- * with a Your-Mix-like list — the recent video's same-folder videos by
- * date added, newest first, the recent one highlighted at its natural
- * position. Tapping a row plays it in the monitor above.
+ * Continue Watching video hero, mirrored on the Your Mix hero structure
+ * (UI unification, 2026-12-30): monitor at the top inside the same
+ * gradient card, then title (never crowded by chips) + subtitle with a
+ * circular resume button where Your Mix has refresh, a thumbnail-stack
+ * + chips meta row, a full-width tertiary resume button where Your Mix
+ * has Play today's mix, then the rows and View all. The Dec 28
+ * behaviour is unchanged: dedicated video-only monitor, same-folder
+ * videos date-added desc, recent highlighted at its natural position,
+ * 7-row window, fallback latest-added.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -1600,6 +1593,7 @@ private fun VideoHeroCard(
     inlineIsPlaying: Boolean,
     onVideoClick: (VideoItem) -> Unit,
     onVideoLongClick: (VideoItem) -> Unit,
+    onResumeClick: () -> Unit,
     onOpenAllClick: () -> Unit,
     modifier: Modifier = Modifier,
     appearanceViewModel: AppearanceViewModel = hiltViewModel()
@@ -1610,8 +1604,21 @@ private fun VideoHeroCard(
         ?: MaterialTheme.colorScheme
     val folderName = videoList.folderPath?.substringAfterLast('/')?.ifBlank { null }
     val totalDurationMs = remember(videoList.queue) { videoList.queue.sumOf { it.durationMs } }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val isInlinePlaying = inlineIsPlaying && inlinePlayingUri != null &&
+        videoList.queue.any { it.contentUriString == inlinePlayingUri }
+    val currentVideo = videoList.visible.getOrNull(videoList.currentVisibleIndex)
+    val currentProgress = currentVideo?.let { progressMap[it.contentUriString] }
+    val hasResumePosition = showProgress && currentProgress != null &&
+        currentProgress.positionMs > 0L
 
     HomeHeroCard(modifier = modifier, appearanceViewModel = appearanceViewModel) {
+        if (videoList.queue.isNotEmpty()) {
+            monitor?.invoke()
+        }
+        // Title row: identical to Your Mix (title + subtitle, circular
+        // action at the end). Chips live in the meta row below, so the
+        // title is never truncated by them.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1646,14 +1653,30 @@ private fun VideoHeroCard(
             }
             if (videoList.queue.isNotEmpty()) {
                 Spacer(modifier = Modifier.width(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    MixStatChip(
-                        text = stringResource(R.string.home_video_count_label, videoList.queue.size),
-                        onClick = onOpenAllClick
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(
+                            androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick
+                        )
+                        onResumeClick()
+                    },
+                    modifier = Modifier.size(48.dp),
+                    colors = IconButtonDefaults.iconButtonColors(
+                        containerColor = colors.surface.copy(alpha = 0.55f),
+                        contentColor = colors.onSurface
                     )
-                    MixStatChip(
-                        text = HomeMediaFilter.formatCompactMixDuration(totalDurationMs),
-                        onClick = onOpenAllClick
+                ) {
+                    Icon(
+                        imageVector = if (isInlinePlaying) {
+                            Icons.Rounded.Pause
+                        } else {
+                            Icons.Rounded.PlayArrow
+                        },
+                        contentDescription = stringResource(
+                            if (hasResumePosition) R.string.video_resume
+                            else R.string.home_video_action_play
+                        ),
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
@@ -1682,7 +1705,90 @@ private fun VideoHeroCard(
                 }
             }
         } else {
-            monitor?.invoke()
+            // Meta row: thumbnail stack + playing bars + count/duration
+            // chips, exactly where Your Mix puts artwork stack + chips.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    val stackVideos = remember(videoList.queue) { videoList.queue.take(5) }
+                    Box(
+                        modifier = Modifier
+                            .height(38.dp)
+                            .width((38 + 24 * (stackVideos.size - 1).coerceAtLeast(0)).dp)
+                    ) {
+                        stackVideos.forEachIndexed { index, video ->
+                            VideoThumbnail(
+                                video = video,
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .align(Alignment.CenterStart)
+                                    .offset(x = (24 * index).dp)
+                                    .clip(CircleShape)
+                                    .border(2.dp, colors.surface, CircleShape)
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    PlayingEqIcon(
+                        modifier = Modifier.size(width = 22.dp, height = 20.dp),
+                        color = colors.primary,
+                        isPlaying = isInlinePlaying
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MixStatChip(
+                        text = stringResource(R.string.home_video_count_label, videoList.queue.size),
+                        onClick = onOpenAllClick
+                    )
+                    MixStatChip(
+                        text = HomeMediaFilter.formatCompactMixDuration(totalDurationMs),
+                        onClick = onOpenAllClick
+                    )
+                }
+            }
+
+            // Full-width tertiary button, same place/height/radius as
+            // Play today's mix; resumes the monitor video (or pauses it
+            // while it is playing inline).
+            FilledTonalButton(
+                onClick = {
+                    haptic.performHapticFeedback(
+                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick
+                    )
+                    onResumeClick()
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = if (isInlinePlaying) colors.primary else colors.tertiaryContainer,
+                    contentColor = if (isInlinePlaying) colors.onPrimary else colors.onTertiaryContainer
+                )
+            ) {
+                Icon(
+                    imageVector = if (isInlinePlaying) {
+                        Icons.Rounded.Pause
+                    } else {
+                        Icons.Rounded.PlayArrow
+                    },
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = stringResource(
+                        if (hasResumePosition) R.string.video_resume
+                        else R.string.home_video_action_play
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 videoList.visible.forEachIndexed { index, video ->
                     val isCurrent = index == videoList.currentVisibleIndex
@@ -1697,7 +1803,12 @@ private fun VideoHeroCard(
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(16.dp))
                             .combinedClickable(
-                                onClick = { onVideoClick(video) },
+                                onClick = {
+                                    haptic.performHapticFeedback(
+                                        androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick
+                                    )
+                                    onVideoClick(video)
+                                },
                                 onLongClick = { onVideoLongClick(video) }
                             ),
                         shape = RoundedCornerShape(16.dp),
@@ -1710,56 +1821,72 @@ private fun VideoHeroCard(
                         ),
                         elevation = CardDefaults.cardElevation(0.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(10.dp).fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            VideoThumbnail(
-                                video = video,
-                                progressFraction = progressFraction,
-                                modifier = Modifier
-                                    .width(84.dp)
-                                    .aspectRatio(16f / 9f)
-                                    .clip(RoundedCornerShape(10.dp))
-                            )
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = video.displayTitle,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
-                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                    color = if (isCurrent) colors.primary else colors.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                        Column {
+                            Row(
+                                modifier = Modifier.padding(11.dp).fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                VideoThumbnail(
+                                    video = video,
+                                    progressFraction = 0f,
+                                    modifier = Modifier
+                                        .width(82.dp)
+                                        .height(46.dp)
+                                        .clip(RoundedCornerShape(10.dp))
                                 )
-                                Text(
-                                    text = listOf(
-                                        HomeMediaFilter.cleanVideoSubtitle(
-                                            video,
-                                            stringResource(R.string.home_unknown_artist)
-                                        ),
-                                        formatDuration(video.durationMs)
-                                    ).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-                                    color = colors.onSurface.copy(alpha = 0.72f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = video.displayTitle,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 15.sp),
+                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isCurrent) colors.primary else colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = listOf(
+                                            HomeMediaFilter.cleanVideoSubtitle(
+                                                video,
+                                                stringResource(R.string.home_unknown_artist)
+                                            ),
+                                            formatDuration(video.durationMs)
+                                        ).joinToString(" · "),
+                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                                        color = colors.onSurface.copy(alpha = 0.72f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isCurrent) {
+                                    Spacer(Modifier.width(12.dp))
+                                    PlayingEqIcon(
+                                        modifier = Modifier.size(width = 18.dp, height = 16.dp),
+                                        color = colors.primary,
+                                        isPlaying = isInlinePlaying
+                                    )
+                                }
                             }
-                            if (isCurrent) {
-                                Spacer(Modifier.width(8.dp))
-                                Icon(
-                                    imageVector = when {
-                                        inlinePlayingUri == video.contentUriString && inlineIsPlaying ->
-                                            Icons.Rounded.Pause
-                                        inlinePlayingUri == video.contentUriString ->
-                                            Icons.Rounded.PlayArrow
-                                        else -> Icons.Rounded.Check
-                                    },
-                                    contentDescription = null,
-                                    tint = colors.primary,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                            // Watched-progress thin bar under the row,
+                            // only where a saved position exists.
+                            if (progressFraction > 0.01f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 11.dp)
+                                        .padding(bottom = 8.dp)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.onSurface.copy(alpha = 0.14f))
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(progressFraction)
+                                            .height(3.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.primary)
+                                    )
+                                }
                             }
                         }
                     }

@@ -26,12 +26,15 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Favorite
@@ -45,21 +48,15 @@ import androidx.compose.material.icons.rounded.DashboardCustomize
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.ViewList
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -71,7 +68,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
@@ -85,6 +86,19 @@ import app.solina.player.data.model.VideoProgressEntry
 import app.solina.player.data.model.groupVideosByFolder
 import app.solina.player.data.model.parentFolderPath
 import app.solina.player.presentation.components.D3Reveal
+import app.solina.player.presentation.components.ExpressiveScrollBar
+import app.solina.player.presentation.components.LibraryGradientHeader
+import app.solina.player.presentation.components.LibraryHeaderButton
+import app.solina.player.presentation.components.LibraryListCard
+import app.solina.player.presentation.components.LibraryMainActionPill
+import app.solina.player.presentation.components.LibraryTogglePill
+import app.solina.player.presentation.components.LibraryTrailingCircleButton
+import app.solina.player.presentation.components.SolinaFolderIcon
+import app.solina.player.presentation.components.animatedScrollbarInset
+import app.solina.player.presentation.utils.SegmentedItemShapeDefaults
+import app.solina.player.presentation.utils.getSegmentedItemShape
+import app.solina.player.ui.theme.LocalShowScrollbar
+import app.solina.player.ui.theme.RoundedSans
 import app.solina.player.presentation.components.VideoSelectionActionsHost
 import app.solina.player.presentation.components.LocalFloatingOverlayBottomClearance
 import app.solina.player.presentation.components.VideoHiddenFoldersBanner
@@ -291,52 +305,91 @@ fun VideoFoldersScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(text = stringResource(R.string.video_folders_title)) },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null
-                        )
-                    }
+            // UI unification (2026-12-30): the identical gradient header,
+            // circular tonal buttons and pill tabs as the Music library,
+            // so Video folders read as the same design. The title keeps
+            // its text, one line at the Music title size; search,
+            // favourites, playlist and customize sit at the end of the
+            // tab row (the Music pencil slot), settings stays top-end.
+            LibraryGradientHeader(
+                titleContent = {
+                    LibraryHeaderButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.auth_cd_back),
+                        onClick = { navController.popBackStack() }
+                    )
+                    Text(
+                        text = stringResource(R.string.video_folders_title),
+                        fontFamily = RoundedSans,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 34.sp,
+                        letterSpacing = 0.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                 },
                 actions = {
-                    IconButton(onClick = {
-                        navController.navigateSafely(Screen.Search.route)
-                    }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = stringResource(R.string.video_folders_search_hint)
-                        )
-                    }
-                    IconButton(onClick = { showFavouritesDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Favorite,
-                            contentDescription = stringResource(R.string.video_favourites_title)
-                        )
-                    }
-                    IconButton(onClick = { showPlaylistDialog = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlaylistPlay,
-                            contentDescription = stringResource(R.string.video_playlist_title)
-                        )
-                    }
-                    IconButton(onClick = {
-                        navController.navigateSafely(Screen.VideoCustomization.route)
-                    }) {
-                        Icon(
-                            imageVector = Icons.Rounded.DashboardCustomize,
-                            contentDescription = stringResource(R.string.video_customize_title)
-                        )
-                    }
-                    IconButton(onClick = { showSettings = true }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Tune,
-                            contentDescription = stringResource(R.string.video_folders_settings)
-                        )
-                    }
+                    LibraryHeaderButton(
+                        icon = Icons.Rounded.Tune,
+                        contentDescription = stringResource(R.string.video_folders_settings),
+                        onClick = { showSettings = true }
+                    )
+                },
+                belowContent = {
+                    LibraryTabRow(
+                        labels = listOf(
+                            stringResource(R.string.video_folders_sort_name),
+                            stringResource(R.string.video_folders_sort_count)
+                        ).map { it.uppercase(LocalLocale.current.platformLocale) },
+                        // No pill when the settings-dialog sort is neither
+                        // Name nor Count, instead of pretending it is Name.
+                        selectedIndex = when (folderSort) {
+                            FolderSort.TITLE, FolderSort.NAME -> 0
+                            FolderSort.COUNT -> 1
+                            else -> -1
+                        },
+                        onTabSelected = { index ->
+                            videoViewModel.setVideoFoldersSort(
+                                if (index == 0) FolderSort.TITLE.name else FolderSort.COUNT.name
+                            )
+                        },
+                        trailingContent = {
+                            Row(
+                                modifier = Modifier.padding(start = 4.dp, end = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                LibraryHeaderButton(
+                                    icon = Icons.Rounded.Search,
+                                    contentDescription = stringResource(R.string.video_folders_search_hint),
+                                    onClick = {
+                                        navController.navigateSafely(Screen.Search.route)
+                                    }
+                                )
+                                LibraryHeaderButton(
+                                    icon = Icons.Rounded.Favorite,
+                                    contentDescription = stringResource(R.string.video_favourites_title),
+                                    onClick = { showFavouritesDialog = true }
+                                )
+                                LibraryHeaderButton(
+                                    icon = Icons.Rounded.PlaylistPlay,
+                                    contentDescription = stringResource(R.string.video_playlist_title),
+                                    onClick = { showPlaylistDialog = true }
+                                )
+                                LibraryHeaderButton(
+                                    icon = Icons.Rounded.DashboardCustomize,
+                                    contentDescription = stringResource(R.string.video_customize_title),
+                                    onClick = {
+                                        navController.navigateSafely(Screen.VideoCustomization.route)
+                                    }
+                                )
+                            }
+                        }
+                    )
                 }
             )
         }
@@ -344,31 +397,84 @@ fun VideoFoldersScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp)
+                .padding(top = padding.calculateTopPadding())
         ) {
-            // Folder settings: sort order + show full paths.
+            // Music action row: tertiary Play all pill at the start (the
+            // Shuffle spot), the count as the breadcrumb-style label,
+            // then the grouped layout + sort tonal circles at the end.
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, start = 10.dp, end = 10.dp)
+                    .height(42.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                FilterChip(
-                    selected = folderSort == FolderSort.TITLE,
-                    onClick = { videoViewModel.setVideoFoldersSort(FolderSort.TITLE.name) },
-                    label = { Text(text = stringResource(R.string.video_folders_sort_name)) }
-                )
-                FilterChip(
-                    selected = folderSort == FolderSort.COUNT,
-                    onClick = { videoViewModel.setVideoFoldersSort(FolderSort.COUNT.name) },
-                    label = { Text(text = stringResource(R.string.video_folders_sort_count)) }
-                )
-                Spacer(Modifier.weight(1f))
+                if (playAllVideos.isNotEmpty()) {
+                    LibraryMainActionPill(
+                        text = stringResource(R.string.video_play_all),
+                        icon = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
+                        onClick = {
+                            navController.navigateSafely(
+                                Screen.VideoPlayer.createRoute(
+                                    startUri = playAllVideos.first().contentUriString,
+                                    queueUris = playAllVideos.map { it.contentUriString }
+                                )
+                            )
+                        }
+                    )
+                    Spacer(Modifier.width(12.dp))
+                }
                 Text(
-                    text = stringResource(R.string.video_folders_show_paths),
-                    style = MaterialTheme.typography.bodyMedium
+                    text = pluralStringResource(R.plurals.video_count, playAllVideos.size, playAllVideos.size),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = RoundedSans,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
-                Switch(
+                Spacer(Modifier.width(8.dp))
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = { videoViewModel.toggleVideoFoldersViewMode() },
+                    shape = RoundedCornerShape(
+                        topStart = 26.dp, bottomStart = 26.dp,
+                        topEnd = 8.dp, bottomEnd = 8.dp
+                    ),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isGrid) Icons.Rounded.ViewList else Icons.Rounded.GridView,
+                        contentDescription = stringResource(
+                            if (isGrid) R.string.video_folders_layout_list
+                            else R.string.video_folders_layout_grid
+                        )
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                androidx.compose.material3.FilledTonalIconButton(
+                    onClick = { showSettings = true },
+                    shape = RoundedCornerShape(
+                        topStart = 8.dp, bottomStart = 8.dp,
+                        topEnd = 26.dp, bottomEnd = 26.dp
+                    ),
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                        contentDescription = stringResource(R.string.cd_sort_options)
+                    )
+                }
+            }
+            // Show-paths in the same pill language, not a foreign row.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, top = 2.dp)
+            ) {
+                LibraryTogglePill(
+                    label = stringResource(R.string.video_folders_show_paths),
                     checked = showPaths,
                     onCheckedChange = { showPaths = it }
                 )
@@ -378,38 +484,9 @@ fun VideoFoldersScreen(
                 VideoHiddenFoldersBanner(
                     hiddenFolderCount = hiddenFolderCount,
                     onShowAllFolders = { videoViewModel.clearHiddenFolders() },
-                    onManageHiddenFolders = { manageHidden = true }
+                    onManageHiddenFolders = { manageHidden = true },
+                    modifier = Modifier.padding(horizontal = 12.dp)
                 )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = pluralStringResource(R.plurals.video_count, playAllVideos.size, playAllVideos.size),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
-                if (playAllVideos.isNotEmpty()) {
-                    Button(
-                        onClick = {
-                            navController.navigateSafely(
-                                Screen.VideoPlayer.createRoute(
-                                    startUri = playAllVideos.first().contentUriString,
-                                    queueUris = playAllVideos.map { it.contentUriString }
-                                )
-                            )
-                        }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(text = stringResource(R.string.video_play_all))
-                    }
-                }
             }
             Spacer(Modifier.height(8.dp))
             // Selection action row — in every view mode now that folders
@@ -432,7 +509,7 @@ fun VideoFoldersScreen(
                     onOptionsClick = { videoViewModel.openVideoSelectionSheet() },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -532,203 +609,271 @@ private fun VideoFolderList(
     onFolderToggle: (VideoFolder) -> Unit = {},
     onFolderLongClick: (VideoFolder) -> Unit = {}
 ) {
-    val bottomPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingOverlayBottomClearance.current)
-    // A folder counts as selected when every video inside it is selected.
+    // Music list tokens: 12 dp start inset, animated scrollbar inset at
+    // the end, 4 dp between segmented cards, floating-bar clearance.
+    val bottomClearance = LocalFloatingOverlayBottomClearance.current
     val isFolderSelected: (VideoFolder) -> Boolean = { folder ->
         folder.videos.isNotEmpty() &&
             folder.videos.all { it.contentUriString in selectedUris }
     }
-    // Staggered tile reveal (d3motion gemini-image): each card fades in
-    // once, in order, when the list first loads.
     val revealedKeys = rememberRevealedKeys()
+    val itemCount = folders.size + if (showAllVideosCard) 1 else 0
     if (isGrid) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 144.dp),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = bottomPadding,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (showAllVideosCard) {
-                item {
-                    AllVideosCard(
-                        count = allVideosCount,
-                        durationMs = allVideosDurationMs,
-                        onClick = onAllVideosClick
-                    )
-                }
-            }
-            itemsIndexed(folders, key = { _, folder -> folder.path.ifBlank { "unknown" } }) { index, folder ->
-                D3Reveal(
-                    key = folder.path.ifBlank { "unknown" },
-                    index = index,
-                    revealed = revealedKeys
-                ) {
-                VideoFolderGridCard(
-                    folder = folder,
-                    showPath = showPaths,
-                    selected = isFolderSelected(folder),
-                    onLongClick = { onFolderLongClick(folder) },
-                    onClick = {
-                        if (isSelectionMode) {
-                            onFolderToggle(folder)
-                        } else {
-                            navController.navigateSafely(
-                                Screen.VideoFolderDetail.createRoute(folder.path)
-                            )
-                        }
-                    },
-                    onPlayAll = {
-                        navController.navigateSafely(
-                            Screen.VideoPlayer.createRoute(
-                                startUri = folder.videos.first().contentUriString,
-                                queueUris = folder.videos.map { it.contentUriString }
-                            )
+        val gridState = rememberLazyGridState()
+        Box(modifier = Modifier.fillMaxSize()) {
+            val showScrollbar = LocalShowScrollbar.current &&
+                (gridState.canScrollForward || gridState.canScrollBackward)
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 150.dp),
+                state = gridState,
+                modifier = Modifier
+                    .padding(start = 12.dp, end = animatedScrollbarInset(showScrollbar, 22.dp, 12.dp))
+                    .fillMaxSize()
+                    .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomClearance),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (showAllVideosCard) {
+                    item {
+                        AllVideosCard(
+                            count = allVideosCount,
+                            durationMs = allVideosDurationMs,
+                            onClick = onAllVideosClick,
+                            grid = true
                         )
                     }
-                )
+                }
+                itemsIndexed(folders, key = { _, folder -> folder.path.ifBlank { "unknown" } }) { index, folder ->
+                    D3Reveal(
+                        key = folder.path.ifBlank { "unknown" },
+                        index = index,
+                        revealed = revealedKeys
+                    ) {
+                        VideoFolderGridCard(
+                            folder = folder,
+                            showPath = showPaths,
+                            selected = isFolderSelected(folder),
+                            onLongClick = { onFolderLongClick(folder) },
+                            onClick = {
+                                if (isSelectionMode) {
+                                    onFolderToggle(folder)
+                                } else {
+                                    navController.navigateSafely(
+                                        Screen.VideoFolderDetail.createRoute(folder.path)
+                                    )
+                                }
+                            },
+                            onPlayAll = {
+                                navController.navigateSafely(
+                                    Screen.VideoPlayer.createRoute(
+                                        startUri = folder.videos.first().contentUriString,
+                                        queueUris = folder.videos.map { it.contentUriString }
+                                    )
+                                )
+                            }
+                        )
+                    }
                 }
             }
+            ExpressiveScrollBar(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp, top = 16.dp, bottom = bottomClearance + 16.dp),
+                gridState = gridState
+            )
         }
     } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = bottomPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (showAllVideosCard) {
-                item {
-                    AllVideosCard(
-                        count = allVideosCount,
-                        durationMs = allVideosDurationMs,
-                        onClick = onAllVideosClick
+        val listState = rememberLazyListState()
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .padding(
+                        start = 12.dp,
+                        end = animatedScrollbarInset(
+                            LocalShowScrollbar.current &&
+                                (listState.canScrollForward || listState.canScrollBackward),
+                            22.dp, 12.dp
+                        )
                     )
-                }
-            }
-            itemsIndexed(folders, key = { _, folder -> folder.path.ifBlank { "unknown" } }) { index, folder ->
-                D3Reveal(
-                    key = folder.path.ifBlank { "unknown" },
-                    index = index,
-                    revealed = revealedKeys
-                ) {
-                VideoFolderRow(
-                    folder = folder,
-                    showPath = showPaths,
-                    selected = isFolderSelected(folder),
-                    onLongClick = { onFolderLongClick(folder) },
-                    onClick = {
-                        if (isSelectionMode) {
-                            onFolderToggle(folder)
-                        } else {
-                            navController.navigateSafely(
-                                Screen.VideoFolderDetail.createRoute(folder.path)
-                            )
-                        }
-                    },
-                    onPlayAll = {
-                        navController.navigateSafely(
-                            Screen.VideoPlayer.createRoute(
-                                startUri = folder.videos.first().contentUriString,
-                                queueUris = folder.videos.map { it.contentUriString }
-                            )
+                    .fillMaxSize()
+                    .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomClearance),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (showAllVideosCard) {
+                    item {
+                        AllVideosCard(
+                            count = allVideosCount,
+                            durationMs = allVideosDurationMs,
+                            onClick = onAllVideosClick,
+                            shape = getSegmentedItemShape(0, itemCount)
                         )
                     }
-                )
+                }
+                itemsIndexed(folders, key = { _, folder -> folder.path.ifBlank { "unknown" } }) { index, folder ->
+                    D3Reveal(
+                        key = folder.path.ifBlank { "unknown" },
+                        index = index,
+                        revealed = revealedKeys
+                    ) {
+                        VideoFolderRow(
+                            folder = folder,
+                            showPath = showPaths,
+                            selected = isFolderSelected(folder),
+                            shape = getSegmentedItemShape(
+                                index + if (showAllVideosCard) 1 else 0,
+                                itemCount
+                            ),
+                            onLongClick = { onFolderLongClick(folder) },
+                            onClick = {
+                                if (isSelectionMode) {
+                                    onFolderToggle(folder)
+                                } else {
+                                    navController.navigateSafely(
+                                        Screen.VideoFolderDetail.createRoute(folder.path)
+                                    )
+                                }
+                            },
+                            onPlayAll = {
+                                navController.navigateSafely(
+                                    Screen.VideoPlayer.createRoute(
+                                        startUri = folder.videos.first().contentUriString,
+                                        queueUris = folder.videos.map { it.contentUriString }
+                                    )
+                                )
+                            }
+                        )
+                    }
                 }
             }
+            ExpressiveScrollBar(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp, top = 16.dp, bottom = bottomClearance + 16.dp),
+                listState = listState
+            )
         }
     }
 }
 
 @Composable
-private fun VideoFilesList(
+internal fun VideoFilesList(
     videos: List<VideoItem>,
     progressMap: Map<String, VideoProgressEntry>,
     isGrid: Boolean,
     navController: NavController,
-    // Round 22: long-press multi-selection.
     selectedUris: Set<String> = emptySet(),
     isSelectionMode: Boolean = false,
     onVideoToggle: (VideoItem) -> Unit = {},
     onVideoLongClick: (VideoItem) -> Unit = {}
 ) {
-    val bottomPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingOverlayBottomClearance.current)
-    // Staggered tile reveal (d3motion gemini-image): each card fades in
-    // once, in order, when the list first loads.
+    val bottomClearance = LocalFloatingOverlayBottomClearance.current
     val revealedKeys = rememberRevealedKeys()
     if (isGrid) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 144.dp),
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = bottomPadding,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
-                D3Reveal(
-                    key = video.id,
-                    index = index,
-                    revealed = revealedKeys
-                ) {
-                VideoFileGridCard(
-                    video = video,
-                    progressFraction = progressMap[video.contentUriString]?.fraction ?: 0f,
-                    selected = video.contentUriString in selectedUris,
-                    onLongClick = { onVideoLongClick(video) },
-                    onClick = {
-                        if (isSelectionMode) {
-                            onVideoToggle(video)
-                        } else {
-                            navController.navigateSafely(
-                                // Round 16, item 1a: the tapped video starts
-                                // a queue of the whole visible file list, so
-                                // playback auto-advances instead of stopping.
-                                Screen.VideoPlayer.createRoute(
-                                    startUri = video.contentUriString,
-                                    queueUris = videos.map { it.contentUriString }
-                                )
-                            )
-                        }
+        val gridState = rememberLazyGridState()
+        Box(modifier = Modifier.fillMaxSize()) {
+            val showScrollbar = LocalShowScrollbar.current &&
+                (gridState.canScrollForward || gridState.canScrollBackward)
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 150.dp),
+                state = gridState,
+                modifier = Modifier
+                    .padding(start = 12.dp, end = animatedScrollbarInset(showScrollbar, 22.dp, 12.dp))
+                    .fillMaxSize()
+                    .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomClearance),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
+                    D3Reveal(
+                        key = video.id,
+                        index = index,
+                        revealed = revealedKeys
+                    ) {
+                        VideoFileGridCard(
+                            video = video,
+                            progressFraction = progressMap[video.contentUriString]?.fraction ?: 0f,
+                            selected = video.contentUriString in selectedUris,
+                            onLongClick = { onVideoLongClick(video) },
+                            onClick = {
+                                if (isSelectionMode) {
+                                    onVideoToggle(video)
+                                } else {
+                                    navController.navigateSafely(
+                                        Screen.VideoPlayer.createRoute(
+                                            startUri = video.contentUriString,
+                                            queueUris = videos.map { it.contentUriString }
+                                        )
+                                    )
+                                }
+                            }
+                        )
                     }
-                )
                 }
             }
+            ExpressiveScrollBar(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp, top = 16.dp, bottom = bottomClearance + 16.dp),
+                gridState = gridState
+            )
         }
     } else {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = bottomPadding,
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
-                D3Reveal(
-                    key = video.id,
-                    index = index,
-                    revealed = revealedKeys
-                ) {
-                VideoFileRow(
-                    video = video,
-                    progressFraction = progressMap[video.contentUriString]?.fraction ?: 0f,
-                    selected = video.contentUriString in selectedUris,
-                    onLongClick = { onVideoLongClick(video) },
-                    onClick = {
-                        if (isSelectionMode) {
-                            onVideoToggle(video)
-                        } else {
-                            navController.navigateSafely(
-                                // Round 16, item 1a: the tapped video starts
-                                // a queue of the whole visible file list, so
-                                // playback auto-advances instead of stopping.
-                                Screen.VideoPlayer.createRoute(
-                                    startUri = video.contentUriString,
-                                    queueUris = videos.map { it.contentUriString }
-                                )
-                            )
-                        }
+        val listState = rememberLazyListState()
+        Box(modifier = Modifier.fillMaxSize()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .padding(
+                        start = 12.dp,
+                        end = animatedScrollbarInset(
+                            LocalShowScrollbar.current &&
+                                (listState.canScrollForward || listState.canScrollBackward),
+                            22.dp, 12.dp
+                        )
+                    )
+                    .fillMaxSize()
+                    .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
+                contentPadding = PaddingValues(top = 4.dp, bottom = bottomClearance),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                itemsIndexed(videos, key = { _, video -> video.id }) { index, video ->
+                    D3Reveal(
+                        key = video.id,
+                        index = index,
+                        revealed = revealedKeys
+                    ) {
+                        VideoFileRow(
+                            video = video,
+                            progressFraction = progressMap[video.contentUriString]?.fraction ?: 0f,
+                            selected = video.contentUriString in selectedUris,
+                            shape = getSegmentedItemShape(index, videos.size),
+                            onLongClick = { onVideoLongClick(video) },
+                            onClick = {
+                                if (isSelectionMode) {
+                                    onVideoToggle(video)
+                                } else {
+                                    navController.navigateSafely(
+                                        Screen.VideoPlayer.createRoute(
+                                            startUri = video.contentUriString,
+                                            queueUris = videos.map { it.contentUriString }
+                                        )
+                                    )
+                                }
+                            }
+                        )
                     }
-                )
                 }
             }
+            ExpressiveScrollBar(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 4.dp, top = 16.dp, bottom = bottomClearance + 16.dp),
+                listState = listState
+            )
         }
     }
 }
@@ -737,37 +882,42 @@ private fun VideoFilesList(
 private fun AllVideosCard(
     count: Int,
     durationMs: Long,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    shape: androidx.compose.ui.graphics.Shape = SegmentedItemShapeDefaults.CardSingleShape,
+    grid: Boolean = false
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer
-        ),
-        elevation = CardDefaults.cardElevation(0.dp)
+    // Same card as a folder row, with tertiary folder tones so the
+    // aggregate entry is told apart from a real folder at a glance.
+    LibraryListCard(
+        shape = if (grid) SegmentedItemShapeDefaults.LibraryContainerShape else shape,
+        selected = false,
+        onClick = onClick
     ) {
-        Row(
-            modifier = Modifier.padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.FolderCopy,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(36.dp)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+        if (grid) {
+            Column(modifier = Modifier.padding(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    SolinaFolderIcon(
+                        size = 56.dp,
+                        tileColor = MaterialTheme.colorScheme.tertiaryContainer,
+                        backColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.38f),
+                        frontColor = MaterialTheme.colorScheme.tertiary
+                    )
+                    Spacer(Modifier.weight(1f))
+                    LibraryTrailingCircleButton(
+                        icon = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(R.string.video_play_all),
+                        onClick = onClick
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 Text(
                     text = stringResource(R.string.video_all_videos),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = RoundedSans),
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
-                Spacer(Modifier.height(4.dp))
                 Text(
                     text = pluralStringResource(
                         R.plurals.video_folder_summary_plural,
@@ -775,15 +925,53 @@ private fun AllVideosCard(
                         count,
                         formatDuration(durationMs)
                     ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
-                contentDescription = stringResource(R.string.video_play_all),
-                tint = MaterialTheme.colorScheme.primary
-            )
+        } else {
+            Row(
+                modifier = Modifier.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                SolinaFolderIcon(
+                    size = 50.dp,
+                    tileColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    backColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.38f),
+                    frontColor = MaterialTheme.colorScheme.tertiary
+                )
+                Spacer(Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = stringResource(R.string.video_all_videos),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = pluralStringResource(
+                            R.plurals.video_folder_summary_plural,
+                            count,
+                            count,
+                            formatDuration(durationMs)
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                LibraryTrailingCircleButton(
+                    icon = Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(R.string.video_play_all),
+                    onClick = onClick
+                )
+            }
         }
     }
 }
@@ -794,46 +982,37 @@ private fun VideoFolderRow(
     showPath: Boolean,
     onClick: () -> Unit,
     onPlayAll: () -> Unit,
-    // Folder selection: long-press selects the folder's videos.
     selected: Boolean = false,
-    onLongClick: () -> Unit = {}
+    onLongClick: () -> Unit = {},
+    shape: androidx.compose.ui.graphics.Shape = SegmentedItemShapeDefaults.CardSingleShape
 ) {
     val folderName = folder.name.ifBlank {
         stringResource(R.string.video_folder_unknown)
     }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            }
-        ),
-        elevation = CardDefaults.cardElevation(0.dp)
+    // Identical tokens to the Music folder card: surfaceContainerLow,
+    // segmented shape, 12 dp padding, 50 dp tile, bold titleMedium,
+    // bodySmall muted subtitle; play + chevron in the tonal circles
+    // the song rows use for heart + overflow.
+    LibraryListCard(
+        shape = shape,
+        selected = selected,
+        onClick = onClick,
+        onLongClick = onLongClick
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Rounded.Folder,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(36.dp)
-            )
-            Spacer(Modifier.width(12.dp))
+            SolinaFolderIcon(size = 50.dp)
+            Spacer(Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = folderName,
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(Modifier.height(4.dp))
                 Text(
                     text = pluralStringResource(
                         R.plurals.video_folder_summary_plural,
@@ -841,8 +1020,10 @@ private fun VideoFolderRow(
                         folder.videos.size,
                         formatDuration(folder.totalDurationMs)
                     ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (showPath && folder.path.isNotBlank()) {
                     Text(
@@ -854,20 +1035,21 @@ private fun VideoFolderRow(
                     )
                 }
             }
-            IconButton(onClick = onPlayAll) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = stringResource(R.string.video_play_all),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
+            Spacer(Modifier.width(8.dp))
+            LibraryTrailingCircleButton(
+                icon = Icons.Rounded.PlayArrow,
+                contentDescription = stringResource(R.string.video_play_all),
+                onClick = onPlayAll
+            )
+            Spacer(Modifier.width(8.dp))
             if (selected) {
                 VideoSelectionCheckOverlay(selected = true)
             } else {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                LibraryTrailingCircleButton(
+                    icon = Icons.AutoMirrored.Rounded.ArrowForwardIos,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    onClick = null,
+                    iconSize = 18.dp
                 )
             }
         }
@@ -880,64 +1062,55 @@ private fun VideoFolderGridCard(
     showPath: Boolean,
     onClick: () -> Unit,
     onPlayAll: () -> Unit,
-    // Folder selection: long-press selects the folder's videos.
     selected: Boolean = false,
     onLongClick: () -> Unit = {}
 ) {
     val folderName = folder.name.ifBlank {
         stringResource(R.string.video_folder_unknown)
     }
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            }
-        ),
-        elevation = CardDefaults.cardElevation(0.dp)
+    // Music folder-playlist grid card tokens: container shape, 10 dp
+    // padding, bold RoundedSans title, bodySmall subtitle.
+    LibraryListCard(
+        shape = SegmentedItemShapeDefaults.LibraryContainerShape,
+        selected = selected,
+        onClick = onClick,
+        onLongClick = onLongClick
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Rounded.Folder,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(29.dp)
-                )
+                SolinaFolderIcon(size = 56.dp)
                 Spacer(Modifier.weight(1f))
                 if (selected) {
                     VideoSelectionCheckOverlay(selected = true)
+                    Spacer(Modifier.width(8.dp))
                 }
-                IconButton(onClick = onPlayAll) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.video_play_all),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
+                LibraryTrailingCircleButton(
+                    icon = Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(R.string.video_play_all),
+                    onClick = onPlayAll
+                )
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = folderName,
-                style = MaterialTheme.typography.titleMedium,
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = RoundedSans),
+                fontWeight = FontWeight.Bold,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
-            Spacer(Modifier.height(4.dp))
             Text(
                 text = pluralStringResource(
-                        R.plurals.video_folder_summary_plural,
-                        folder.videos.size,
-                        folder.videos.size,
+                    R.plurals.video_folder_summary_plural,
+                    folder.videos.size,
+                    folder.videos.size,
                     formatDuration(folder.totalDurationMs)
                 ),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
             )
             if (showPath && folder.path.isNotBlank()) {
                 Text(
@@ -945,7 +1118,8 @@ private fun VideoFolderGridCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 4.dp)
                 )
             }
         }
@@ -953,42 +1127,41 @@ private fun VideoFolderGridCard(
 }
 
 @Composable
-private fun VideoFileRow(
+internal fun VideoFileRow(
     video: VideoItem,
     progressFraction: Float = 0f,
     onClick: () -> Unit,
-    // Round 22: long-press multi-selection.
     selected: Boolean = false,
     onLongClick: () -> Unit = {},
-    // Round 15, wave 2, C2 + C4: row corners + list font size from the
-    // appearance settings (same controls as the music library rows).
+    shape: androidx.compose.ui.graphics.Shape = SegmentedItemShapeDefaults.CardSingleShape,
     appearanceViewModel: AppearanceViewModel = hiltViewModel()
 ) {
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
     val listFontScale = appearance.listFontScale
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = RoundedCornerShape(appearance.listRows.cornerRadiusDp.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            }
-        ),
-        elevation = CardDefaults.cardElevation(0.dp)
+    // Identical tokens to the song row: segmented surfaceContainerLow
+    // card, 13/12 dp padding, 50 dp artwork tile at 10 dp radius,
+    // semibold bodyLarge title, bodyMedium muted subtitle, tonal
+    // trailing circle. Video rows have no heart/overflow action, so
+    // the circle carries the existing play affordance.
+    LibraryListCard(
+        shape = shape,
+        selected = selected,
+        onClick = onClick,
+        onLongClick = onLongClick
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 13.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box {
                 VideoThumbnail(
                     video = video,
                     progressFraction = progressFraction,
-                    modifier = Modifier.size(width = 112.dp, height = 64.dp)
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
                 VideoSelectionCheckOverlay(
                     selected = selected,
@@ -997,40 +1170,36 @@ private fun VideoFileRow(
                         .padding(4.dp)
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = video.displayTitle,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontSize = MaterialTheme.typography.titleMedium.fontSize * listFontScale
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        fontSize = MaterialTheme.typography.bodyLarge.fontSize * listFontScale
                     ),
+                    fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = formatDuration(video.durationMs),
+                    text = listOfNotNull(
+                        formatDuration(video.durationMs),
+                        video.formatLabel
+                    ).joinToString(" • "),
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontSize = MaterialTheme.typography.bodyMedium.fontSize * listFontScale
                     ),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
-                video.formatLabel?.let { formatLabel ->
-                    Text(
-                        text = formatLabel,
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = MaterialTheme.typography.bodySmall.fontSize * listFontScale
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
-            Icon(
-                imageVector = Icons.Rounded.PlayArrow,
+            Spacer(Modifier.width(8.dp))
+            LibraryTrailingCircleButton(
+                icon = Icons.Rounded.PlayArrow,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
+                onClick = onClick
             )
         }
     }
@@ -1041,25 +1210,16 @@ private fun VideoFileGridCard(
     video: VideoItem,
     progressFraction: Float = 0f,
     onClick: () -> Unit,
-    // Round 22: long-press multi-selection.
     selected: Boolean = false,
     onLongClick: () -> Unit = {}
 ) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceContainer
-            }
-        ),
-        elevation = CardDefaults.cardElevation(0.dp)
+    LibraryListCard(
+        shape = SegmentedItemShapeDefaults.LibraryContainerShape,
+        selected = selected,
+        onClick = onClick,
+        onLongClick = onLongClick
     ) {
-        Column {
+        Column(modifier = Modifier.padding(10.dp)) {
             Box {
                 VideoThumbnail(
                     video = video,
@@ -1067,6 +1227,7 @@ private fun VideoFileGridCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
+                        .clip(RoundedCornerShape(14.dp))
                 )
                 VideoSelectionCheckOverlay(
                     selected = selected,
@@ -1075,20 +1236,22 @@ private fun VideoFileGridCard(
                         .padding(8.dp)
                 )
             }
-            Column(modifier = Modifier.padding(12.dp)) {
-                Text(
-                    text = video.displayTitle,
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = formatDuration(video.durationMs),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = video.displayTitle,
+                style = MaterialTheme.typography.titleMedium.copy(fontFamily = RoundedSans),
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+            Text(
+                text = formatDuration(video.durationMs),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+            )
         }
     }
 }
@@ -1348,32 +1511,35 @@ fun VideoFolderDetailScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
+            LibraryGradientHeader(
+                titleContent = {
+                    LibraryHeaderButton(
+                        icon = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = stringResource(R.string.auth_cd_back),
+                        onClick = { navController.popBackStack() }
+                    )
                     Text(
                         text = folderName,
+                        fontFamily = RoundedSans,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 34.sp,
+                        letterSpacing = 0.sp,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = null
-                        )
-                    }
-                },
                 actions = {
-                    IconButton(onClick = {
-                        navController.navigateSafely(Screen.VideoCustomization.route)
-                    }) {
-                        Icon(
-                            imageVector = Icons.Rounded.DashboardCustomize,
-                            contentDescription = stringResource(R.string.video_customize_title)
-                        )
-                    }
+                    LibraryHeaderButton(
+                        icon = Icons.Rounded.DashboardCustomize,
+                        contentDescription = stringResource(R.string.video_customize_title),
+                        onClick = {
+                            navController.navigateSafely(Screen.VideoCustomization.route)
+                        }
+                    )
                 }
             )
         }
@@ -1381,25 +1547,20 @@ fun VideoFolderDetailScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp)
+                .padding(top = padding.calculateTopPadding())
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, start = 10.dp, end = 10.dp)
+                    .height(42.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = pluralStringResource(
-                        R.plurals.video_folder_summary_plural,
-                        folderVideos.size,
-                        folderVideos.size,
-                        formatDuration(folderVideos.sumOf { it.durationMs })
-                    ),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f)
-                )
                 if (folderVideos.isNotEmpty()) {
-                    Button(
+                    LibraryMainActionPill(
+                        text = stringResource(R.string.video_play_all),
+                        icon = Icons.Rounded.PlayArrow,
+                        contentDescription = null,
                         onClick = {
                             navController.navigateSafely(
                                 Screen.VideoPlayer.createRoute(
@@ -1408,18 +1569,26 @@ fun VideoFolderDetailScreen(
                                 )
                             )
                         }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = null
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text(text = stringResource(R.string.video_play_all))
-                    }
+                    )
+                    Spacer(Modifier.width(12.dp))
                 }
+                Text(
+                    text = pluralStringResource(
+                        R.plurals.video_folder_summary_plural,
+                        folderVideos.size,
+                        folderVideos.size,
+                        formatDuration(folderVideos.sumOf { it.durationMs })
+                    ),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = RoundedSans,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
             }
             Spacer(Modifier.height(8.dp))
-            // Round 22: selection action row (same component as music).
             if (isSelectionMode) {
                 SelectionActionRow(
                     selectedCount = selectedUris.size,
@@ -1430,42 +1599,60 @@ fun VideoFolderDetailScreen(
                     onOptionsClick = { videoViewModel.openVideoSelectionSheet() },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 4.dp)
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
                 )
                 Spacer(Modifier.height(8.dp))
             }
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(top = 12.dp, bottom = LocalFloatingOverlayBottomClearance.current),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(folderVideos, key = { it.id }) { video ->
-                    VideoFileRow(
-                        video = video,
-                        progressFraction = progressMap[video.contentUriString]?.fraction ?: 0f,
-                        selected = video.contentUriString in selectedUris,
-                        onLongClick = {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            videoViewModel.enterVideoSelection(video.contentUriString)
-                        },
-                        onClick = {
-                            if (isSelectionMode) {
-                                videoViewModel.toggleVideoSelection(video.contentUriString)
-                            } else {
-                                navController.navigateSafely(
-                                    // Round 16, item 1a: the tapped video
-                                    // starts a queue of the whole folder, so
-                                    // playback auto-advances instead of
-                                    // stopping at the end of one video.
-                                    Screen.VideoPlayer.createRoute(
-                                        startUri = video.contentUriString,
-                                        queueUris = folderVideos.map { it.contentUriString }
+            val listState = rememberLazyListState()
+            val bottomClearance = LocalFloatingOverlayBottomClearance.current
+            Box(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .padding(
+                            start = 12.dp,
+                            end = animatedScrollbarInset(
+                                LocalShowScrollbar.current &&
+                                    (listState.canScrollForward || listState.canScrollBackward),
+                                22.dp, 12.dp
+                            )
+                        )
+                        .fillMaxSize()
+                        .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
+                    contentPadding = PaddingValues(top = 4.dp, bottom = bottomClearance),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    itemsIndexed(folderVideos, key = { _, video -> video.id }) { index, video ->
+                        VideoFileRow(
+                            video = video,
+                            progressFraction = progressMap[video.contentUriString]?.fraction ?: 0f,
+                            selected = video.contentUriString in selectedUris,
+                            shape = getSegmentedItemShape(index, folderVideos.size),
+                            onLongClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                videoViewModel.enterVideoSelection(video.contentUriString)
+                            },
+                            onClick = {
+                                if (isSelectionMode) {
+                                    videoViewModel.toggleVideoSelection(video.contentUriString)
+                                } else {
+                                    navController.navigateSafely(
+                                        Screen.VideoPlayer.createRoute(
+                                            startUri = video.contentUriString,
+                                            queueUris = folderVideos.map { it.contentUriString }
+                                        )
                                     )
-                                )
+                                }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
+                ExpressiveScrollBar(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp, top = 16.dp, bottom = bottomClearance + 16.dp),
+                    listState = listState
+                )
             }
         }
         // Round 22: selection bottom sheet + dialogs + permission launchers.
@@ -1508,41 +1695,16 @@ private fun VideoFavouritesCollectionDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .heightIn(max = 320.dp)
+                        .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(videos, key = { it.contentUriString }) { video ->
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPlayVideo(video, videos) }
-                                .padding(vertical = 4.dp)
-                        ) {
-                            VideoThumbnail(
-                                video = video,
-                                modifier = Modifier.size(width = 76.dp, height = 44.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = video.displayTitle,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = formatDuration(video.durationMs),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                    itemsIndexed(videos, key = { _, video -> video.contentUriString }) { index, video ->
+                        VideoFileRow(
+                            video = video,
+                            shape = getSegmentedItemShape(index, videos.size),
+                            onClick = { onPlayVideo(video, videos) }
+                        )
                     }
                 }
             }
@@ -1586,46 +1748,60 @@ private fun VideoPlaylistCollectionDialog(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .heightIn(max = 320.dp)
+                        .clip(SegmentedItemShapeDefaults.LibraryContainerShape),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    items(entries, key = { it.uri }) { entry ->
+                    itemsIndexed(entries, key = { _, entry -> entry.uri }) { index, entry ->
                         val matched = videoLookup[entry.uri]
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onPlayUri(entry.uri, uris) }
-                                .padding(vertical = 4.dp)
+                        LibraryListCard(
+                            shape = getSegmentedItemShape(index, entries.size),
+                            selected = false,
+                            onClick = { onPlayUri(entry.uri, uris) }
                         ) {
-                            if (matched != null) {
-                                VideoThumbnail(
-                                    video = matched,
-                                    modifier = Modifier.size(width = 76.dp, height = 44.dp)
-                                )
-                                Spacer(Modifier.width(10.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = matched?.displayTitle ?: entry.title,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                val dur = matched?.durationMs ?: 0L
-                                if (dur > 0L) {
-                                    Text(
-                                        text = formatDuration(dur),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 13.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (matched != null) {
+                                    VideoThumbnail(
+                                        video = matched,
+                                        modifier = Modifier
+                                            .size(50.dp)
+                                            .clip(RoundedCornerShape(10.dp))
                                     )
+                                } else {
+                                    SolinaFolderIcon(size = 50.dp)
                                 }
-                            }
-                            IconButton(onClick = { onRemoveEntry(entry.uri) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Delete,
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = matched?.displayTitle ?: entry.title,
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val dur = matched?.durationMs ?: 0L
+                                    if (dur > 0L) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = formatDuration(dur),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                LibraryTrailingCircleButton(
+                                    icon = Icons.Rounded.Delete,
                                     contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    onClick = { onRemoveEntry(entry.uri) },
+                                    iconSize = 18.dp
                                 )
                             }
                         }

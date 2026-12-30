@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -75,7 +74,6 @@ import app.solina.player.presentation.components.ToggleSegmentButton
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -245,7 +243,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import racra.compose.smooth_corner_rect_library.AbsoluteSmoothCornerShape
-import androidx.compose.material3.FilledIconButton
 import app.solina.player.presentation.components.GlassModalBottomSheet
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
@@ -273,7 +270,10 @@ import androidx.paging.LoadState
 import app.solina.player.presentation.components.ExpressiveScrollBar
 import app.solina.player.presentation.components.animatedScrollbarInset
 import app.solina.player.ui.theme.LocalShowScrollbar
+import app.solina.player.presentation.components.LibraryGradientHeader
+import app.solina.player.presentation.components.LibraryHeaderButton
 import app.solina.player.presentation.components.LibrarySortBottomSheet
+import app.solina.player.presentation.components.SolinaFolderIcon
 import app.solina.player.presentation.library.KeepUnscrolledListAtTop
 import app.solina.player.presentation.library.sortFolderSongs
 import timber.log.Timber
@@ -806,8 +806,6 @@ fun LibraryScreen(
         navBarCompactMode, useNavigationRail, LocalFloatingMusicBarHeight.current
     )
 
-    val dm = LocalSolinaPlayerDarkTheme.current
-
     val iconRotation by transition.animateFloat(
         label = "Action Button Icon Rotation",
         transitionSpec = {
@@ -822,39 +820,15 @@ fun LibraryScreen(
 
     val currentTabTitle = visibleCurrentTabId.displayTitle()
 
-    // Compact modern header: the gradient is derived from the current theme's colour
-    // scheme (primary/secondary containers), so it follows light/dark and the phone's
-    // dynamic/system colour instead of a fixed pink/red. Stronger in dark, softer in light.
-    val colorScheme = MaterialTheme.colorScheme
-    val headerGradient = Brush.verticalGradient(
-        colors = listOf(
-            colorScheme.primaryContainer.copy(alpha = if (dm) 0.55f else 0.42f),
-            colorScheme.secondaryContainer.copy(alpha = if (dm) 0.38f else 0.30f),
-            colorScheme.surfaceContainer.copy(alpha = 0.12f)
-        )
-    )
-
     Scaffold(
         // Page background behind the header/sheet corners: the old pink
         // gradient showed through the rounded corners as red artifacts.
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Column(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
-                    .background(headerGradient)
-            ) {
-                // Compact header row (52 dp + status inset) instead of the
-                // 64 dp TopAppBar: title and actions only, no empty band.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .height(52.dp)
-                        .padding(start = 16.dp, end = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
+            // Shared Music/Video gradient header (LibraryDesign): Video
+            // folders render the identical header, tabs and cards.
+            LibraryGradientHeader(
+                titleContent = {
                     Box(modifier = Modifier.weight(1f)) {
                         if (isCompactNavigation) {
                             LibraryNavigationCompactTitle(
@@ -885,73 +859,42 @@ fun LibraryScreen(
                                 fontWeight = FontWeight.ExtraBold,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontSize = 34.sp, // net ~29sp after the 0.85 section font scale
-                                letterSpacing = 0.sp
+                                letterSpacing = 0.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
-                    FilledIconButton(
-                            modifier = Modifier.size(36.dp),
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.primary
-                            ),
-                            onClick = { showMusicToolsSheet = true }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Tune,
-                                contentDescription = stringResource(R.string.music_tools_title),
-                                modifier = Modifier.size(20.dp)
-                            )
+                },
+                actions = {
+                    LibraryHeaderButton(
+                        icon = Icons.Rounded.Tune,
+                        contentDescription = stringResource(R.string.music_tools_title),
+                        onClick = { showMusicToolsSheet = true }
+                    )
+                    LibraryHeaderButton(
+                        icon = Icons.Rounded.DashboardCustomize,
+                        contentDescription = stringResource(R.string.music_customize_title),
+                        onClick = {
+                            navController.navigateSafely(Screen.MusicCustomization.route)
                         }
-                        FilledIconButton(
-                            modifier = Modifier.size(36.dp),
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.primary
-                            ),
-                            onClick = {
-                                navController.navigateSafely(Screen.MusicCustomization.route)
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.DashboardCustomize,
-                                contentDescription = stringResource(R.string.music_customize_title),
-                                modifier = Modifier.size(20.dp)
-                            )
+                    )
+                    LibraryHeaderButton(
+                        icon = Icons.Rounded.Bookmark,
+                        contentDescription = stringResource(R.string.audio_bookmarks_cd_open),
+                        onClick = {
+                            navController.navigateSafely(Screen.AudioBookmarks.route)
                         }
-                        FilledIconButton(
-                            modifier = Modifier.size(36.dp),
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.primary
-                            ),
-                            onClick = {
-                                navController.navigateSafely(Screen.AudioBookmarks.route)
-                            }
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Bookmark,
-                                contentDescription = stringResource(R.string.audio_bookmarks_cd_open),
-                                modifier = Modifier.size(20.dp)
-                            )
+                    )
+                    LibraryHeaderButton(
+                        painter = painterResource(R.drawable.rounded_settings_24),
+                        contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd),
+                        onClick = {
+                            navController.navigateSafely(Screen.Settings.route)
                         }
-                        FilledIconButton(
-                            modifier = Modifier.size(36.dp),
-                            colors = IconButtonDefaults.filledIconButtonColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                contentColor = MaterialTheme.colorScheme.primary
-                            ),
-                            onClick = {
-                                navController.navigateSafely(Screen.Settings.route)
-                            }
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.rounded_settings_24),
-                                contentDescription = stringResource(R.string.presentation_batch_d_open_settings_cd),
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                }
+                    )
+                },
+                belowContent = {
                 if (!isCompactNavigation) {
                     // Draggable gliding pill (2026-12-27): selected tab bold and 10%
                     // bigger on a pill that can be dragged between tabs; every tab
@@ -988,7 +931,8 @@ fun LibraryScreen(
                         modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)
                     )
                 }
-            }
+                }
+            )
         }
     ) { innerScaffoldPadding ->
         // Starts from the current state rather than defaults: coming back to Library with a
@@ -3420,14 +3364,9 @@ fun FolderListItem(
         )
     ) {
         Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_folder),
-                contentDescription = stringResource(R.string.presentation_batch_d_cd_folder),
-                modifier = Modifier
-                    .size(48.dp)
-                    .background(MaterialTheme.colorScheme.primaryContainer, ShapeCache.expressiveClover)
-                    .padding(8.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
+            SolinaFolderIcon(
+                size = 50.dp,
+                contentDescription = stringResource(R.string.presentation_batch_d_cd_folder)
             )
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {

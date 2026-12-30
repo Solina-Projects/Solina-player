@@ -46,6 +46,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.solina.player.BuildConfig
 import app.solina.player.R
 import app.solina.player.data.cloud.CloudFeatures
@@ -105,7 +106,14 @@ fun GenreGradientTopBar(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * Home header on the shared Music/Video header design (LibraryDesign,
+ * 2026-12-30): the same gradient, 52 dp row, padding and 36 dp circular
+ * tonal buttons as the Library and Video folders headers. Home keeps
+ * its greeting + app-name title block; search is the one accent-filled
+ * primary action, customize next, settings last — the same order as
+ * Music (customize, settings) and Video (search first, settings last).
+ */
 @Composable
 fun HomeGradientTopBar(
     onNavigationIconClick: () -> Unit,
@@ -121,15 +129,12 @@ fun HomeGradientTopBar(
     showBuildBadge: Boolean = false,
     isScrolled: Boolean = false,
 ) {
-    val surfaceContainer = MaterialTheme.colorScheme.surfaceContainer
     SolinaPlayerStatusBarStyle(
-        color = if (isScrolled) surfaceContainer else MaterialTheme.colorScheme.background
-    )
-
-    val animatedAlpha by animateFloatAsState(
-        targetValue = if (isScrolled) 1f else 0f,
-        animationSpec = tween(durationMillis = 220),
-        label = "topbar_alpha_transition"
+        color = if (isScrolled) {
+            MaterialTheme.colorScheme.surfaceContainer
+        } else {
+            MaterialTheme.colorScheme.background
+        }
     )
 
     val greetingRes = remember {
@@ -142,169 +147,98 @@ fun HomeGradientTopBar(
         }
     }
 
-    TopAppBar(
-        modifier = Modifier.background(surfaceContainer.copy(alpha = animatedAlpha)),
-        title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.padding(start = 4.dp)
+    LibraryGradientHeader(
+        titleContent = {
+            LibraryHeaderButton(
+                icon = Icons.Rounded.Menu,
+                contentDescription = stringResource(R.string.sidebar_open),
+                onClick = onMenuClick
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
                 if (showGreetingHeader) {
-                    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-                        Text(
-                            text = stringResource(greetingRes),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = RoundedSans,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                } else {
                     Text(
-                        text = stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = RoundedSans,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        text = stringResource(greetingRes),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                if (showBuildBadge) {
-                    FilledTonalButton(
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        onClick = onBetaClick
-                    ) {
-                        Text(
-                            text = when (BuildConfig.BUILD_TYPE) {
-                                "release" -> stringResource(R.string.presentation_batch_g_topbar_build_stable)
-                                "debug" -> stringResource(R.string.presentation_batch_g_topbar_build_debug)
-                                else -> BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() }
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-        },
-        navigationIcon = {
-            FilledIconButton(
-                modifier = Modifier.padding(start = 12.dp),
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface
-                ),
-                onClick = onMenuClick
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Menu,
-                    contentDescription = stringResource(R.string.sidebar_open)
+                Text(
+                    text = stringResource(R.string.app_name),
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = RoundedSans,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 24.sp,
+                        lineHeight = 28.sp
+                    ),
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
+            }
+            if (showBuildBadge) {
+                FilledTonalButton(
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    onClick = onBetaClick
+                ) {
+                    Text(
+                        text = when (BuildConfig.BUILD_TYPE) {
+                            "release" -> stringResource(R.string.presentation_batch_g_topbar_build_stable)
+                            "debug" -> stringResource(R.string.presentation_batch_g_topbar_build_debug)
+                            else -> BuildConfig.BUILD_TYPE.replaceFirstChar { it.uppercase() }
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
         },
         actions = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                modifier = Modifier.padding(end = 12.dp)
+            AnimatedVisibility(
+                visible = showSearchAction,
+                enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.85f),
+                exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.85f)
             ) {
-                AnimatedVisibility(
-                    visible = showSearchAction,
-                    enter = fadeIn(tween(180)) + scaleIn(tween(180), initialScale = 0.85f),
-                    exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = 0.85f)
-                ) {
-                    FilledIconButton(
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.primaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        onClick = onSearchClick
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Search,
-                            contentDescription = stringResource(R.string.cd_search_icon),
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                if (CloudFeatures.ENABLED) {
-                    FilledIconButton(
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        onClick = onStreamingClick
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Cloud,
-                            contentDescription = stringResource(R.string.presentation_batch_g_streaming_title)
-                        )
-                    }
-                }
-
-                FilledIconButton(
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    onClick = onCustomizeClick
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.DashboardCustomize,
-                        contentDescription = stringResource(R.string.home_customize_title),
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-
-                if (showChangelogButton) {
-                    FilledIconButton(
-                        colors = IconButtonDefaults.filledIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        ),
-                        onClick = onMoreOptionsClick
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.round_newspaper_24),
-                            contentDescription = stringResource(R.string.presentation_batch_g_topbar_cd_changelog)
-                        )
-                    }
-                }
-
-                FilledIconButton(
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        contentColor = MaterialTheme.colorScheme.onSurface
-                    ),
-                    onClick = onNavigationIconClick
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.rounded_settings_24),
-                        contentDescription = stringResource(R.string.settings_top_bar_title)
-                    )
-                }
+                LibraryHeaderButton(
+                    icon = Icons.Rounded.Search,
+                    contentDescription = stringResource(R.string.cd_search_icon),
+                    onClick = onSearchClick,
+                    accent = true
+                )
             }
-        },
-        colors = topAppBarColors(
-            containerColor = Color.Transparent
-        )
+            if (CloudFeatures.ENABLED) {
+                LibraryHeaderButton(
+                    icon = Icons.Rounded.Cloud,
+                    contentDescription = stringResource(R.string.presentation_batch_g_streaming_title),
+                    onClick = onStreamingClick
+                )
+            }
+            LibraryHeaderButton(
+                icon = Icons.Rounded.DashboardCustomize,
+                contentDescription = stringResource(R.string.home_customize_title),
+                onClick = onCustomizeClick
+            )
+            if (showChangelogButton) {
+                LibraryHeaderButton(
+                    painter = painterResource(R.drawable.round_newspaper_24),
+                    contentDescription = stringResource(R.string.presentation_batch_g_topbar_cd_changelog),
+                    onClick = onMoreOptionsClick
+                )
+            }
+            LibraryHeaderButton(
+                painter = painterResource(R.drawable.rounded_settings_24),
+                contentDescription = stringResource(R.string.settings_top_bar_title),
+                onClick = onNavigationIconClick
+            )
+        }
     )
 }

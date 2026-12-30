@@ -82,9 +82,12 @@ internal fun LibraryTabRow(
     labels: List<String>,
     selectedIndex: Int,
     onTabSelected: (Int) -> Unit,
-    onEditTabsClick: () -> Unit,
-    editTabsContentDescription: String,
-    modifier: Modifier = Modifier
+    onEditTabsClick: () -> Unit = {},
+    editTabsContentDescription: String = "",
+    modifier: Modifier = Modifier,
+    // Video reuses the same pill tabs (Name/Count) with its own circular
+    // actions at the end of the row instead of the edit pencil.
+    trailingContent: (@Composable () -> Unit)? = null
 ) {
     val density = LocalDensity.current
     val layoutDirection = LocalLayoutDirection.current
@@ -130,7 +133,11 @@ internal fun LibraryTabRow(
     // except while the user is dragging it.
     LaunchedEffect(selectedIndex, tabWidthsPx, layoutDirection, dragging) {
         if (dragging) return@LaunchedEffect
-        val index = selectedIndex.coerceIn(0, (labels.size - 1).coerceAtLeast(0))
+        if (selectedIndex !in labels.indices) {
+            pillWidth.snapTo(0f)
+            return@LaunchedEffect
+        }
+        val index = selectedIndex
         if (labels.isEmpty() || tabWidthsPx.getOrElse(index) { 0 } == 0) {
             return@LaunchedEffect
         }
@@ -318,6 +325,10 @@ internal fun LibraryTabRow(
                     }
                 }
             }
+        }
+        if (trailingContent != null) {
+            trailingContent()
+            return@Row
         }
         // Pencil: fixed at the end of the row (left in RTL, right in LTR), outside the
         // scrollable strip, on its own filled circle so it is always visible and
