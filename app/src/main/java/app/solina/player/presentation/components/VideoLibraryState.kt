@@ -22,6 +22,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FolderOff
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -144,85 +151,63 @@ fun VideoLibraryEmptyState(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    // Distinct states, one shared visual language (LibraryDesign):
+    // permission off / all folders hidden / loading / truly empty.
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(24.dp)
-        ) {
-            when {
-                !hasVideoAccess -> {
-                    Text(
-                        text = stringResource(R.string.video_permission_needed_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center
+        when {
+            !hasVideoAccess -> SolinaEmptyState(
+                title = stringResource(R.string.video_permission_needed_title),
+                subtitle = stringResource(R.string.video_permission_needed_subtitle),
+                icon = Icons.Rounded.Lock,
+                action = {
+                    LibraryMainActionPill(
+                        text = stringResource(R.string.video_grant_access),
+                        icon = Icons.Rounded.LockOpen,
+                        contentDescription = null,
+                        onClick = onRequestVideoAccess
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.video_permission_needed_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = onRequestVideoAccess) {
-                        Text(stringResource(R.string.video_grant_access))
-                    }
                 }
+            )
 
-                rawVideoCount > 0 && hiddenFolderCount > 0 -> {
-                    Text(
-                        text = stringResource(R.string.video_hidden_folders_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.video_hidden_folders_subtitle, rawVideoCount),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Button(onClick = onShowAllFolders) {
-                        Text(stringResource(R.string.video_show_all_folders))
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedButton(onClick = onManageHiddenFolders) {
-                        Text(stringResource(R.string.video_manage_folder_visibility))
+            rawVideoCount > 0 && hiddenFolderCount > 0 -> SolinaEmptyState(
+                title = stringResource(R.string.video_hidden_folders_title),
+                subtitle = stringResource(R.string.video_hidden_folders_subtitle, rawVideoCount),
+                icon = Icons.Rounded.FolderOff,
+                action = {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        LibraryMainActionPill(
+                            text = stringResource(R.string.video_show_all_folders),
+                            icon = Icons.Rounded.Visibility,
+                            contentDescription = null,
+                            onClick = onShowAllFolders
+                        )
+                        OutlinedButton(onClick = onManageHiddenFolders) {
+                            Text(stringResource(R.string.video_manage_folder_visibility))
+                        }
                     }
                 }
+            )
 
-                !videosLoaded -> {
-                    CircularProgressIndicator()
-                    Spacer(Modifier.height(12.dp))
-                    Text(
-                        text = stringResource(R.string.video_loading_library),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
+            !videosLoaded -> SolinaLoadingState(
+                label = stringResource(R.string.video_loading_library)
+            )
 
-                else -> {
-                    Text(
-                        text = stringResource(R.string.video_no_videos_title),
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center
+            else -> SolinaEmptyState(
+                title = stringResource(R.string.video_no_videos_title),
+                subtitle = stringResource(R.string.video_no_videos_subtitle),
+                icon = Icons.Rounded.VideoLibrary,
+                action = {
+                    LibraryMainActionPill(
+                        text = stringResource(R.string.video_refresh_library),
+                        icon = Icons.Rounded.Refresh,
+                        contentDescription = null,
+                        onClick = onRefresh
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.video_no_videos_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    OutlinedButton(onClick = onRefresh) {
-                        Text(stringResource(R.string.video_refresh_library))
-                    }
                 }
-            }
+            )
         }
     }
 }

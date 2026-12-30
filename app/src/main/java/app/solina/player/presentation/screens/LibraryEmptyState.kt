@@ -26,6 +26,7 @@ import app.solina.player.R
 import app.solina.player.data.model.LibraryTabId
 import app.solina.player.data.model.StorageFilter
 import app.solina.player.presentation.components.LocalFloatingMusicBarHeight
+import app.solina.player.presentation.components.SolinaEmptyState
 import app.solina.player.ui.theme.RoundedSans
 
 private data class LibraryEmptySpec(
@@ -139,58 +140,19 @@ internal fun LibraryExpressiveEmptyState(
     modifier: Modifier = Modifier
 ) {
     val spec = remember(tabId, storageFilter) { libraryEmptySpec(tabId, storageFilter) }
-
     Box(
         modifier = modifier
             .fillMaxSize()
             .padding(
-                start = 28.dp,
-                end = 28.dp,
                 bottom = bottomBarHeight + LocalFloatingMusicBarHeight.current + 24.dp
             ),
         contentAlignment = Alignment.Center
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
-                tonalElevation = 2.dp
-            ) {
-                Box(
-                    modifier = Modifier.size(56.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(id = spec.iconRes),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
-                    )
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = stringResource(spec.titleRes),
-                    style = MaterialTheme.typography.titleLarge,
-                    fontFamily = RoundedSans,
-                    fontWeight = FontWeight.SemiBold,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = stringResource(spec.subtitleRes),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
+        // Shared Home/Music/Video empty-state language (LibraryDesign).
+        SolinaEmptyState(
+            title = stringResource(spec.titleRes),
+            subtitle = stringResource(spec.subtitleRes),
+            iconPainter = painterResource(id = spec.iconRes)
+        )
     }
 }

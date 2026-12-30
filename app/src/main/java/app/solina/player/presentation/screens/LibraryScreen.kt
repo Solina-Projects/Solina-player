@@ -274,6 +274,7 @@ import app.solina.player.presentation.components.LibraryGradientHeader
 import app.solina.player.presentation.components.LibraryHeaderButton
 import app.solina.player.presentation.components.LibrarySortBottomSheet
 import app.solina.player.presentation.components.SolinaFolderIcon
+import app.solina.player.presentation.components.SolinaLoadingState
 import app.solina.player.presentation.library.KeepUnscrolledListAtTop
 import app.solina.player.presentation.library.sortFolderSongs
 import timber.log.Timber
@@ -3091,9 +3092,10 @@ fun LibraryFoldersTab(
         Column(modifier = Modifier.fillMaxSize()) {
             when {
                 shouldShowLoading -> {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        LoadingIndicator()
-                    }
+                    SolinaLoadingState(
+                        label = stringResource(R.string.mini_player_loading_audio),
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
 
                 itemsToShow.isEmpty() && songsToShow.isEmpty() -> {

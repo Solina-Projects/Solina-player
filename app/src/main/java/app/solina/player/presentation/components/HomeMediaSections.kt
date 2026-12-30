@@ -9,14 +9,17 @@ import android.util.Size
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -30,9 +33,13 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import app.solina.player.data.model.Song
 import app.solina.player.data.model.VideoItem
+import app.solina.player.utils.EpisodeBadgeParser
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -122,7 +129,10 @@ private val thumbnailLocks = Array(32) { Mutex() }
 fun VideoThumbnail(
     video: VideoItem,
     modifier: Modifier = Modifier,
-    progressFraction: Float = 0f
+    progressFraction: Float = 0f,
+    // Episode badge (S01 E08) parsed confidently from the title; off by
+    // default so monitors/mini-bars stay clean, on in list rows.
+    showEpisodeBadge: Boolean = false
 ) {
     val context = LocalContext.current
     val uri = video.contentUriString
@@ -164,6 +174,37 @@ fun VideoThumbnail(
                 tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(28.dp)
             )
+        }
+        if (showEpisodeBadge) {
+            val badge = remember(video.displayTitle) {
+                EpisodeBadgeParser.badgeText(video.displayTitle)
+            }
+            if (badge != null) {
+                // Badge text is always LTR Western digits, even in RTL.
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalLayoutDirection provides LayoutDirection.Ltr
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = 4.dp, bottom = if (progressFraction > 0.01f) 7.dp else 4.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.92f)
+                            )
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = badge,
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontSize = 9.5.sp,
+                            lineHeight = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
         val clampedProgress = progressFraction.coerceIn(0f, 1f)
         if (clampedProgress > 0.01f) {
@@ -214,4 +255,27 @@ private fun decodeThumbnail(context: android.content.Context, video: VideoItem):
             runCatching { retriever.release() }
         }
     }.getOrNull()
+}
+
+/**
+ * The cached/decoded thumbnail bitmap for [video], for artwork colour
+ * extraction. Returns null when no frame can be decoded.
+ */
+suspend fun loadVideoThumbnailBitmap(
+    context: android.content.Context,
+    video: VideoItem
+): Bitmap? {
+    val cacheKey = "${video.contentUriString}#${video.dateModifiedSec}:${video.sizeBytes}"
+    VideoThumbnailCache.get(cacheKey)?.let { return it }
+    return withContext(Dispatchers.IO) {
+        val lock = thumbnailLocks[cacheKey.hashCode() and 31]
+        lock.withLock {
+            VideoThumbnailCache.get(cacheKey)
+                ?: thumbnailDecodeLimiter.withPermit {
+                    decodeThumbnail(context, video)?.also {
+                        VideoThumbnailCache.put(cacheKey, it)
+                    }
+                }
+        }
+    }
 }

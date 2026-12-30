@@ -39,6 +39,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.ButtonDefaults
@@ -114,7 +115,11 @@ import app.solina.player.presentation.components.HomeMode
 import app.solina.player.presentation.components.HomeModes
 import app.solina.player.presentation.components.HomeShelf
 import app.solina.player.presentation.components.HomeOptionsBottomSheet
+import app.solina.player.presentation.components.SolinaEmptyState
+import app.solina.player.presentation.components.SolinaLoadingState
 import app.solina.player.presentation.components.VideoThumbnail
+import app.solina.player.presentation.components.loadVideoThumbnailBitmap
+import app.solina.player.presentation.components.rememberAnimatedGradientColors
 import app.solina.player.presentation.components.RecentlyPlayedSection
 import app.solina.player.presentation.components.RecentlyPlayedSectionMinSongsToShow
 import app.solina.player.presentation.components.RecentlyPlayedSongOptionsSheet
@@ -146,7 +151,10 @@ import app.solina.player.presentation.viewmodel.StatsViewModel
 import app.solina.player.presentation.viewmodel.StreamingProviderLoginViewModel
 import app.solina.player.presentation.viewmodel.VideoViewModel
 import app.solina.player.presentation.viewmodel.sharedPlayerViewModel
+import app.solina.player.ui.theme.LocalSolinaPlayerDarkTheme
 import app.solina.player.ui.theme.RoundedSans
+import app.solina.player.ui.theme.extractSeedColor
+import app.solina.player.ui.theme.generateColorSchemeFromSeed
 import app.solina.player.utils.formatDuration
 import app.solina.player.ui.theme.ShapeCache
 import kotlinx.collections.immutable.ImmutableList
@@ -890,6 +898,13 @@ fun HomeScreen(
                                             contentType = "your_mix_hero"
                                         ) {
                                             YourMixHeroCard(
+                                                artworkScheme = run {
+                                                    val pair by playerViewModel
+                                                        .currentAlbumArtColorSchemePair
+                                                        .collectAsStateWithLifecycle()
+                                                    val dark = LocalSolinaPlayerDarkTheme.current
+                                                    pair?.let { if (dark) it.dark else it.light }
+                                                },
                                                 headerContent = if (allSongs.isEmpty()) null else musicMonitor,
                                                 songs = yourMixSongs,
                                                 subtitle = yourMixSubtitle,
@@ -1187,86 +1202,30 @@ fun HomeScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun YourMixLoadingPlaceholder() {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(256.dp)
-            .padding(16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        LoadingIndicator(
-            modifier = Modifier.size(128.dp),
-            color = MaterialTheme.colorScheme.primary
-        )
-    }
+    SolinaLoadingState(
+        label = stringResource(R.string.mini_player_loading_audio),
+        modifier = Modifier.padding(vertical = 8.dp)
+    )
 }
 
 @Composable
 private fun YourMixEmptyPlaceholder(
     onRefresh: () -> Unit
 ) {
-    val colors = MaterialTheme.colorScheme
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 256.dp)
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Surface(
-                modifier = Modifier.size(76.dp),
-                shape = ShapeCache.expressiveHero,
-                color = colors.secondaryContainer,
-                contentColor = colors.onSecondaryContainer
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        modifier = Modifier.size(34.dp)
-                    )
-                }
-            }
-
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.home_empty_placeholder_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.onSurface,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = stringResource(R.string.home_empty_placeholder_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
+    SolinaEmptyState(
+        title = stringResource(R.string.home_empty_placeholder_title),
+        subtitle = stringResource(R.string.home_empty_placeholder_subtitle),
+        icon = Icons.Rounded.MusicNote,
+        action = {
             FilledTonalButton(
                 onClick = onRefresh,
-                shape = AbsoluteSmoothCornerShape(
-                    cornerRadiusTL = 22.dp,
-                    smoothnessAsPercentTR = 60,
-                    cornerRadiusBR = 22.dp,
-                    smoothnessAsPercentTL = 60,
-                    cornerRadiusBL = 22.dp,
-                    smoothnessAsPercentBR = 60,
-                    cornerRadiusTR = 22.dp,
-                    smoothnessAsPercentBL = 60,
+                modifier = Modifier.height(48.dp),
+                shape = RoundedCornerShape(18.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                 )
             ) {
                 Icon(
@@ -1278,7 +1237,7 @@ private fun YourMixEmptyPlaceholder(
                 Text(text = stringResource(R.string.home_empty_placeholder_refresh))
             }
         }
-    }
+    )
 }
 
 /**
@@ -1291,6 +1250,7 @@ private fun YourMixEmptyPlaceholder(
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun YourMixHeroCard(
+    artworkScheme: androidx.compose.material3.ColorScheme? = null,
     headerContent: (@Composable () -> Unit)? = null,
     songs: List<Song>,
     subtitle: String,
@@ -1309,9 +1269,16 @@ private fun YourMixHeroCard(
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
     val mixCardAppearance = appearance.yourMixCard
     val mixPalette = effectivePalette(mixCardAppearance.palette, appearance.homeSectionPalette)
+    // Artwork gradient (2026-12-30): an explicit user palette still
+    // wins; otherwise the current song cover's scheme tints the card,
+    // falling back to the theme gradient when there is no art.
     val colors = mixPalette?.let { MaterialTheme.colorScheme.withPalette(it) }
+        ?: artworkScheme
         ?: MaterialTheme.colorScheme
     val cardShape = mixCardAppearance.effectiveCorners.toShape()
+    val gradientColors = rememberAnimatedGradientColors(
+        listOf(colors.primaryContainer, colors.secondaryContainer, colors.tertiaryContainer)
+    )
 
     val totalDurationMs = remember(songs) { songs.sumOf { it.duration } }
     val previewSongs = remember(songs) { songs.take(3) }
@@ -1490,13 +1457,7 @@ private fun YourMixHeroCard(
             .padding(horizontal = 16.dp)
             .clip(cardShape)
             .background(
-                brush = Brush.linearGradient(
-                    listOf(
-                        colors.primaryContainer,
-                        colors.secondaryContainer,
-                        colors.tertiaryContainer
-                    )
-                ),
+                brush = Brush.linearGradient(gradientColors),
                 shape = cardShape
             )
             .padding(18.dp)
@@ -1542,27 +1503,26 @@ private fun YourMixHeroCard(
 @Composable
 private fun HomeHeroCard(
     modifier: Modifier = Modifier,
+    artworkScheme: androidx.compose.material3.ColorScheme? = null,
     appearanceViewModel: AppearanceViewModel = hiltViewModel(),
     content: @Composable () -> Unit
 ) {
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
     val mixPalette = effectivePalette(appearance.yourMixCard.palette, appearance.homeSectionPalette)
     val colors = mixPalette?.let { MaterialTheme.colorScheme.withPalette(it) }
+        ?: artworkScheme
         ?: MaterialTheme.colorScheme
     val cardShape = appearance.yourMixCard.effectiveCorners.toShape()
+    val gradientColors = rememberAnimatedGradientColors(
+        listOf(colors.primaryContainer, colors.secondaryContainer, colors.tertiaryContainer)
+    )
     Box(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
             .clip(cardShape)
             .background(
-                brush = Brush.linearGradient(
-                    listOf(
-                        colors.primaryContainer,
-                        colors.secondaryContainer,
-                        colors.tertiaryContainer
-                    )
-                ),
+                brush = Brush.linearGradient(gradientColors),
                 shape = cardShape
             )
             .padding(18.dp)
@@ -1600,10 +1560,35 @@ private fun VideoHeroCard(
 ) {
     val appearance by appearanceViewModel.appearance.collectAsStateWithLifecycle()
     val mixPalette = effectivePalette(appearance.yourMixCard.palette, appearance.homeSectionPalette)
-    val colors = mixPalette?.let { MaterialTheme.colorScheme.withPalette(it) }
-        ?: MaterialTheme.colorScheme
     val folderName = videoList.folderPath?.substringAfterLast('/')?.ifBlank { null }
     val totalDurationMs = remember(videoList.queue) { videoList.queue.sumOf { it.durationMs } }
+    // Artwork gradient from the current video thumbnail, reusing the
+    // Kotlin seed extraction; null (no frame / extraction failure)
+    // falls back to the theme gradient in HomeHeroCard.
+    val heroContext = LocalContext.current
+    val heroDark = LocalSolinaPlayerDarkTheme.current
+    val currentVideoForArt = videoList.visible.getOrNull(videoList.currentVisibleIndex)
+        ?: videoList.queue.firstOrNull()
+    val artworkScheme by androidx.compose.runtime.produceState<
+        androidx.compose.material3.ColorScheme?
+    >(initialValue = null, currentVideoForArt?.contentUriString, heroDark) {
+        val video = currentVideoForArt
+        value = if (video == null) {
+            null
+        } else {
+            runCatching {
+                val bitmap = loadVideoThumbnailBitmap(heroContext, video)
+                if (bitmap == null) {
+                    null
+                } else {
+                    val pair = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                        generateColorSchemeFromSeed(extractSeedColor(bitmap))
+                    }
+                    if (heroDark) pair.dark else pair.light
+                }
+            }.getOrNull()
+        }
+    }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val isInlinePlaying = inlineIsPlaying && inlinePlayingUri != null &&
         videoList.queue.any { it.contentUriString == inlinePlayingUri }
@@ -1612,7 +1597,14 @@ private fun VideoHeroCard(
     val hasResumePosition = showProgress && currentProgress != null &&
         currentProgress.positionMs > 0L
 
-    HomeHeroCard(modifier = modifier, appearanceViewModel = appearanceViewModel) {
+    val colors = mixPalette?.let { MaterialTheme.colorScheme.withPalette(it) }
+        ?: artworkScheme
+        ?: MaterialTheme.colorScheme
+    HomeHeroCard(
+        modifier = modifier,
+        artworkScheme = artworkScheme,
+        appearanceViewModel = appearanceViewModel
+    ) {
         if (videoList.queue.isNotEmpty()) {
             monitor?.invoke()
         }
@@ -1683,27 +1675,17 @@ private fun VideoHeroCard(
         }
 
         if (videoList.queue.isEmpty()) {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.video_no_videos_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = colors.onSurface,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = stringResource(R.string.video_no_videos_subtitle),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.onSurface.copy(alpha = 0.74f),
-                    textAlign = TextAlign.Center
-                )
-                TextButton(onClick = onOpenAllClick) {
-                    Text(stringResource(R.string.home_video_library))
+            SolinaEmptyState(
+                title = stringResource(R.string.video_no_videos_title),
+                subtitle = stringResource(R.string.video_no_videos_subtitle),
+                icon = Icons.Rounded.VideoLibrary,
+                compact = true,
+                action = {
+                    TextButton(onClick = onOpenAllClick) {
+                        Text(stringResource(R.string.home_video_library))
+                    }
                 }
-            }
+            )
         } else {
             // Meta row: thumbnail stack + playing bars + count/duration
             // chips, exactly where Your Mix puts artwork stack + chips.
@@ -1829,6 +1811,7 @@ private fun VideoHeroCard(
                                 VideoThumbnail(
                                     video = video,
                                     progressFraction = 0f,
+                                    showEpisodeBadge = true,
                                     modifier = Modifier
                                         .width(82.dp)
                                         .height(46.dp)

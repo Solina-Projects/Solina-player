@@ -423,3 +423,208 @@ fun LibraryTogglePill(
         )
     }
 }
+
+/**
+ * Frame-clock animated gradient colours for the Home heroes: when the
+ * current song/video changes, the card gradient cross-fades to the new
+ * artwork colours over ~600 ms driven by withFrameNanos, so it still
+ * animates on ROMs with animator duration scale 0.
+ */
+@Composable
+fun rememberAnimatedGradientColors(
+    target: List<Color>,
+    durationMillis: Int = 600
+): List<Color> {
+    var displayed by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableStateOf(target)
+    }
+    androidx.compose.runtime.LaunchedEffect(target) {
+        if (displayed == target) return@LaunchedEffect
+        val from = displayed
+        val startNanos = androidx.compose.runtime.withFrameNanos { it }
+        while (true) {
+            val frameNanos = androidx.compose.runtime.withFrameNanos { it }
+            val fraction = ((frameNanos - startNanos) / 1_000_000f / durationMillis)
+                .coerceIn(0f, 1f)
+            val eased = fraction * fraction * (3f - 2f * fraction)
+            displayed = target.mapIndexed { index, color ->
+                androidx.compose.ui.graphics.lerp(
+                    from.getOrElse(index) { color },
+                    color,
+                    eased
+                )
+            }
+            if (fraction >= 1f) break
+        }
+    }
+    return displayed
+}
+
+/**
+ * The one empty-state language for Home, Music and Video: a 76 dp
+ * rounded-square tonal tile with the section glyph, RoundedSans title,
+ * muted subtitle and an optional recovery action, same spacing
+ * everywhere. Each caller keeps its own strings and recovery action;
+ * distinct states (permission off, folders hidden, truly empty) stay
+ * distinct, only the visual language is shared.
+ */
+@Composable
+fun SolinaEmptyState(
+    title: String,
+    subtitle: String,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    iconPainter: Painter? = null,
+    compact: Boolean = false,
+    action: (@Composable () -> Unit)? = null
+) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                horizontal = if (compact) 8.dp else 28.dp,
+                vertical = if (compact) 12.dp else 24.dp
+            ),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(76.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(MaterialTheme.colorScheme.secondaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                icon != null -> Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(34.dp)
+                )
+                iconPainter != null -> Icon(
+                    painter = iconPainter,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.size(34.dp)
+                )
+            }
+        }
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge,
+                fontFamily = RoundedSans,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+        action?.invoke()
+    }
+}
+
+/**
+ * The one loading language: skeleton song/video rows (segmented card,
+ * artwork tile, two text lines) with a frame-clock shimmer pulse, plus
+ * an optional localized label. Same skeleton on Home, Music and Video.
+ */
+@Composable
+fun SolinaLoadingState(
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    rows: Int = 3
+) {
+    var phase by androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableFloatStateOf(0f)
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        var lastNanos = androidx.compose.runtime.withFrameNanos { it }
+        while (true) {
+            val frameNanos = androidx.compose.runtime.withFrameNanos { it }
+            val deltaMillis = ((frameNanos - lastNanos) / 1_000_000f).coerceIn(0f, 100f)
+            lastNanos = frameNanos
+            phase = (phase + deltaMillis / 1200f) % 1f
+        }
+    }
+    val pulse = 0.5f + 0.5f * kotlin.math.sin(phase * 2f * Math.PI.toFloat())
+    val skeletonColor = androidx.compose.ui.graphics.lerp(
+        MaterialTheme.colorScheme.surfaceContainerHigh,
+        MaterialTheme.colorScheme.surfaceContainerHighest,
+        pulse
+    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        repeat(rows) { index ->
+            val shape = when {
+                rows == 1 -> RoundedCornerShape(24.dp)
+                index == 0 -> RoundedCornerShape(
+                    topStart = 24.dp, topEnd = 24.dp,
+                    bottomStart = 8.dp, bottomEnd = 8.dp
+                )
+                index == rows - 1 -> RoundedCornerShape(
+                    topStart = 8.dp, topEnd = 8.dp,
+                    bottomStart = 24.dp, bottomEnd = 24.dp
+                )
+                else -> RoundedCornerShape(8.dp)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                    .padding(horizontal = 13.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(skeletonColor)
+                )
+                Spacer(Modifier.width(14.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.7f)
+                            .height(16.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(skeletonColor)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(0.45f)
+                            .height(13.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(skeletonColor)
+                    )
+                }
+            }
+        }
+        if (label != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+        }
+    }
+}

@@ -1159,6 +1159,7 @@ internal fun VideoFileRow(
                 VideoThumbnail(
                     video = video,
                     progressFraction = progressFraction,
+                    showEpisodeBadge = true,
                     modifier = Modifier
                         .size(50.dp)
                         .clip(RoundedCornerShape(10.dp))
@@ -1224,6 +1225,7 @@ private fun VideoFileGridCard(
                 VideoThumbnail(
                     video = video,
                     progressFraction = progressFraction,
+                    showEpisodeBadge = true,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(16f / 9f)
@@ -1768,6 +1770,7 @@ private fun VideoPlaylistCollectionDialog(
                                 if (matched != null) {
                                     VideoThumbnail(
                                         video = matched,
+                                        showEpisodeBadge = true,
                                         modifier = Modifier
                                             .size(50.dp)
                                             .clip(RoundedCornerShape(10.dp))
