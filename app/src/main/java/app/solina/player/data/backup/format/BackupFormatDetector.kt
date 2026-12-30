@@ -1,5 +1,6 @@
 package app.solina.player.data.backup.format
 
+import app.solina.player.data.rust.CoreEngines
 import java.io.InputStream
 
 class BackupFormatDetector {
@@ -14,6 +15,17 @@ class BackupFormatDetector {
     }
 
     fun detect(header: ByteArray): Format {
+        // Rust backup engine first; Kotlin detection below is fallback.
+        CoreEngines.backupFormat(header)?.let { code ->
+            return when (code) {
+                1 -> Format.PXPL_V4_ENCRYPTED
+                2 -> Format.PXPL_V3_ZIP
+                3 -> Format.PXPL_V2_GZIP
+                4 -> Format.LEGACY_GZIP
+                5 -> Format.LEGACY_RAW
+                else -> Format.UNKNOWN
+            }
+        }
         if (header.size < 4) return Format.UNKNOWN
 
         val hasPxplMagic = header[0] == 'P'.code.toByte() &&

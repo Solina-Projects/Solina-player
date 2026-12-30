@@ -1,5 +1,6 @@
 package app.solina.player.data.backup.validation
 
+import app.solina.player.data.rust.CoreEngines
 import com.google.gson.JsonParser
 import app.solina.player.data.backup.model.BackupSection
 import app.solina.player.data.backup.model.BackupValidationResult
@@ -24,6 +25,37 @@ class ModuleSchemaValidator @Inject constructor(
     }
 
     fun validate(section: BackupSection, payload: String): BackupValidationResult {
+        // Rust backup engine structural precheck (JSON shape/entry caps).
+        // Detailed per-module checks below stay authoritative for old backups.
+        CoreEngines.validateModulePayload(section.key, payload)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { rustErrors ->
+                return BackupValidationResult.Invalid(
+                    rustErrors.map { raw ->
+                        val code = raw.substringBefore(':', "INVALID_JSON")
+                        ValidationError(
+                            code = code,
+                            message = raw.substringAfter(": ", raw),
+                            module = section.key,
+                        )
+                    }
+                )
+            }
+        // Rust detailed per-module validation; Kotlin checks below remain
+        // authoritative when Rust is unavailable or finds nothing.
+        CoreEngines.validateModuleDetailed(section.key, payload)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { rustErrors ->
+                return BackupValidationResult.Invalid(
+                    rustErrors.map { raw ->
+                        ValidationError(
+                            code = raw.substringBefore(':', "INVALID_MODULE"),
+                            message = raw.substringAfter(": ", raw),
+                            module = section.key,
+                        )
+                    }
+                )
+            }
         val errors = mutableListOf<ValidationError>()
 
         val jsonElement = try {

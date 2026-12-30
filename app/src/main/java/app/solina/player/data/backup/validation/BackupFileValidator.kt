@@ -9,6 +9,7 @@ import app.solina.player.data.backup.model.BackupManifest
 import app.solina.player.data.backup.model.BackupValidationResult
 import app.solina.player.data.backup.model.Severity
 import app.solina.player.data.backup.model.ValidationError
+import app.solina.player.data.rust.CoreEngines
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.InputStream
 import java.util.zip.ZipInputStream
@@ -85,6 +86,33 @@ class BackupFileValidator @Inject constructor(
         offset: Int,
         errors: MutableList<ValidationError>
     ) {
+        // Rust backup engine: central-directory scan + safety issues.
+        // Per-entry decompressed-size caps below still run when Rust passes,
+        // because only streaming decompression can prove those.
+        val rustIssues = runCatching {
+            context.contentResolver.openInputStream(uri)?.use { raw ->
+                val bytes = raw.readBytes()
+                if (bytes.size <= offset) null
+                else CoreEngines.scanZip(bytes.copyOfRange(offset, bytes.size))?.issues
+            }
+        }.getOrNull()
+        if (!rustIssues.isNullOrEmpty()) {
+            rustIssues.forEach { raw ->
+                val code = raw.substringBefore(':', "ZIP_CORRUPT")
+                errors.add(
+                    ValidationError(
+                        code = code,
+                        message = raw.substringAfter(": ", raw),
+                        severity = if (code == "ZIP_UNEXPECTED_ENTRY") {
+                            Severity.WARNING
+                        } else {
+                            Severity.ERROR
+                        },
+                    )
+                )
+            }
+            if (errors.any { it.severity == Severity.ERROR }) return
+        }
         try {
             context.contentResolver.openInputStream(uri)?.use { raw ->
                 skipFully(raw, offset)

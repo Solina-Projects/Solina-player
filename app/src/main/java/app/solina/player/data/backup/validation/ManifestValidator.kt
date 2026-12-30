@@ -1,6 +1,7 @@
 package app.solina.player.data.backup.validation
 
 import app.solina.player.data.backup.model.BackupManifest
+import app.solina.player.data.rust.CoreEngines
 import app.solina.player.data.backup.model.BackupSection
 import app.solina.player.data.backup.model.BackupValidationResult
 import app.solina.player.data.backup.model.Severity
@@ -13,6 +14,28 @@ import javax.inject.Singleton
 class ManifestValidator @Inject constructor() {
 
     fun validate(manifest: BackupManifest): BackupValidationResult {
+        // Rust backup engine first; Kotlin validation below is fallback.
+        CoreEngines.validateManifest(
+            schemaVersion = manifest.schemaVersion.toLong(),
+            createdAtMs = manifest.createdAt,
+            nowMs = System.currentTimeMillis(),
+            moduleKeys = manifest.modules.keys.toList(),
+            knownKeys = BackupSection.entries.map { it.key },
+            minVersion = BackupManifest.MIN_SUPPORTED_VERSION.toLong(),
+            currentVersion = BackupManifest.CURRENT_SCHEMA_VERSION.toLong(),
+        )?.let { issues ->
+            if (issues.isEmpty()) return BackupValidationResult.Valid
+            return BackupValidationResult.Invalid(
+                issues.map { issue ->
+                    ValidationError(
+                        code = issue.code,
+                        message = issue.message,
+                        module = issue.module,
+                        severity = if (issue.warning) Severity.WARNING else Severity.ERROR,
+                    )
+                }
+            )
+        }
         val errors = mutableListOf<ValidationError>()
 
         if (manifest.schemaVersion < BackupManifest.MIN_SUPPORTED_VERSION) {
@@ -68,6 +91,8 @@ class ManifestValidator @Inject constructor() {
         val expectedChecksum = manifest.modules[moduleKey]?.checksum ?: return false
         if (!expectedChecksum.startsWith("sha256:")) return false
 
+        CoreEngines.verifyChecksum(payload.toByteArray(Charsets.UTF_8), expectedChecksum)
+            ?.let { return it }
         val expectedHash = expectedChecksum.removePrefix("sha256:")
         val actualHash = sha256(payload.toByteArray(Charsets.UTF_8))
         return expectedHash.equals(actualHash, ignoreCase = true)
