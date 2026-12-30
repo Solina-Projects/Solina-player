@@ -1,6 +1,12 @@
 package app.solina.player.data.network.jellyfin
 
+import app.solina.player.data.jellyfin.model.JellyfinAlbum
+import app.solina.player.data.jellyfin.model.JellyfinArtist
 import app.solina.player.data.jellyfin.model.JellyfinCredentials
+import app.solina.player.data.jellyfin.model.JellyfinLibrary
+import app.solina.player.data.jellyfin.model.JellyfinPlaylist
+import app.solina.player.data.jellyfin.model.JellyfinSong
+import app.solina.player.data.rust.CoreEngines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -149,8 +155,26 @@ class JellyfinApiService @Inject constructor(
         }
     }
 
-    private suspend fun requestJson(path: String, params: Map<String, String> = emptyMap()): Result<JSONObject> {
-        return request(path, params).map { JSONObject(it) }
+    /**
+     * Parse a data-endpoint response body in the Rust engine. Only the raw
+     * body crosses; the access token, user id and Authorization header stay
+     * in Kotlin, the authenticateByName body is never sent here, and raw
+     * bodies are never logged. A Rust rejection is a failure, never an
+     * empty-list success, because sync deletes library songs absent from a
+     * successful fetch.
+     */
+    private suspend fun <T> requestParsed(
+        path: String,
+        params: Map<String, String> = emptyMap(),
+        parse: (String) -> T?
+    ): Result<T> {
+        return request(path, params).fold(
+            onSuccess = { raw ->
+                parse(raw)?.let { Result.success(it) }
+                    ?: Result.failure(Exception("Invalid response"))
+            },
+            onFailure = { Result.failure(it) }
+        )
     }
 
     suspend fun ping(): Result<Boolean> {
@@ -160,12 +184,9 @@ class JellyfinApiService @Inject constructor(
     /**
      * Get the user's media libraries (views), e.g. Music, Movies, Shows.
      */
-    suspend fun getUserViews(): Result<List<JSONObject>> {
+    suspend fun getUserViews(): Result<List<JellyfinLibrary>> {
         val cred = credentials ?: return Result.failure(Exception("No credentials"))
-        return requestJson("/Users/${cred.userId}/Views").map { response ->
-            val items = response.optJSONArray("Items")
-            (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }
-        }
+        return requestParsed("/Users/${cred.userId}/Views", parse = CoreEngines::jellyfinLibraries)
     }
 
     /**
@@ -175,7 +196,7 @@ class JellyfinApiService @Inject constructor(
         startIndex: Int = 0,
         limit: Int = 500,
         parentId: String? = null
-    ): Result<Pair<Int, List<JSONObject>>> {
+    ): Result<CoreEngines.CloudPage<JellyfinSong>> {
         val cred = credentials ?: return Result.failure(Exception("No credentials"))
         val params = mutableMapOf(
             "IncludeItemTypes" to "Audio",
@@ -188,12 +209,7 @@ class JellyfinApiService @Inject constructor(
         )
         parentId?.let { params["ParentId"] = it }
 
-        return requestJson("/Users/${cred.userId}/Items", params).map { response ->
-            val totalCount = response.optInt("TotalRecordCount", 0)
-            val items = response.optJSONArray("Items")
-            val list = (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }
-            Pair(totalCount, list)
-        }
+        return requestParsed("/Users/${cred.userId}/Items", params, CoreEngines::jellyfinSongs)
     }
 
     /**
@@ -202,7 +218,7 @@ class JellyfinApiService @Inject constructor(
     suspend fun getAlbums(
         startIndex: Int = 0,
         limit: Int = 500
-    ): Result<Pair<Int, List<JSONObject>>> {
+    ): Result<CoreEngines.CloudPage<JellyfinAlbum>> {
         val cred = credentials ?: return Result.failure(Exception("No credentials"))
         val params = mapOf(
             "IncludeItemTypes" to "MusicAlbum",
@@ -214,18 +230,13 @@ class JellyfinApiService @Inject constructor(
             "SortOrder" to "Ascending"
         )
 
-        return requestJson("/Users/${cred.userId}/Items", params).map { response ->
-            val totalCount = response.optInt("TotalRecordCount", 0)
-            val items = response.optJSONArray("Items")
-            val list = (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }
-            Pair(totalCount, list)
-        }
+        return requestParsed("/Users/${cred.userId}/Items", params, CoreEngines::jellyfinAlbums)
     }
 
     /**
      * Get songs in a specific album.
      */
-    suspend fun getAlbumItems(albumId: String): Result<List<JSONObject>> {
+    suspend fun getAlbumItems(albumId: String): Result<List<JellyfinSong>> {
         val cred = credentials ?: return Result.failure(Exception("No credentials"))
         val params = mapOf(
             "ParentId" to albumId,
@@ -235,26 +246,21 @@ class JellyfinApiService @Inject constructor(
             "SortOrder" to "Ascending"
         )
 
-        return requestJson("/Users/${cred.userId}/Items", params).map { response ->
-            val items = response.optJSONArray("Items")
-            (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }
-        }
+        return requestParsed("/Users/${cred.userId}/Items", params, CoreEngines::jellyfinSongs)
+            .map { it.items }
     }
 
     /**
      * Get all artists from the user's library.
      */
-    suspend fun getArtists(): Result<List<JSONObject>> {
+    suspend fun getArtists(): Result<List<JellyfinArtist>> {
         val cred = credentials ?: return Result.failure(Exception("No credentials"))
         val params = mapOf(
             "Fields" to "PrimaryImageAspectRatio",
             "UserId" to cred.userId!!
         )
 
-        return requestJson("/Artists", params).map { response ->
-            val items = response.optJSONArray("Items")
-            (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }
-        }
+        return requestParsed("/Artists", params, CoreEngines::jellyfinArtists)
     }
 
     /**
@@ -265,7 +271,7 @@ class JellyfinApiService @Inject constructor(
      * MediaType and a server-side filter would drop them. Non-audio playlists are rejected
      * client-side instead.
      */
-    suspend fun getPlaylists(): Result<List<JSONObject>> {
+    suspend fun getPlaylists(): Result<CoreEngines.CloudPage<JellyfinPlaylist>> {
         val cred = credentials ?: return Result.failure(Exception("No credentials"))
         val params = mapOf(
             "IncludeItemTypes" to "Playlist",
@@ -273,33 +279,29 @@ class JellyfinApiService @Inject constructor(
             "Fields" to "ChildCount"
         )
 
-        return requestJson("/Users/${cred.userId}/Items", params).map { response ->
-            val items = response.optJSONArray("Items")
-            (0 until (items?.length() ?: 0))
-                .mapNotNull { items?.optJSONObject(it) }
-                .filter { JellyfinResponseParser.isAudioPlaylist(it) }
-        }
+        return requestParsed("/Users/${cred.userId}/Items", params, CoreEngines::jellyfinPlaylists)
     }
 
     /**
      * Get the tracks of a playlist. Non-audio children of a mixed-content playlist are skipped.
      */
-    suspend fun getPlaylistItems(playlistId: String): Result<List<JSONObject>> {
+    suspend fun getPlaylistItems(
+        playlistId: String
+    ): Result<CoreEngines.CloudPage<JellyfinSong>> {
         val cred = credentials ?: return Result.failure(Exception("No credentials"))
         val params = mapOf(
             "Fields" to "MediaSources,Genres,Path",
             "UserId" to cred.userId!!
         )
 
-        return requestJson("/Playlists/$playlistId/Items", params).map { response ->
-            val items = response.optJSONArray("Items")
-            (0 until (items?.length() ?: 0))
-                .mapNotNull { items?.optJSONObject(it) }
-                .filter { JellyfinResponseParser.isAudioItem(it) }
-        }
+        return requestParsed(
+            "/Playlists/$playlistId/Items",
+            params,
+            CoreEngines::jellyfinPlaylistSongs
+        )
     }
 
-    suspend fun searchSongs(query: String, limit: Int = 30): Result<List<JSONObject>> {
+    suspend fun searchSongs(query: String, limit: Int = 30): Result<List<JellyfinSong>> {
         val cred = credentials ?: return Result.failure(Exception("No credentials"))
         val params = mapOf(
             "SearchTerm" to query,
@@ -309,10 +311,8 @@ class JellyfinApiService @Inject constructor(
             "Limit" to limit.toString()
         )
 
-        return requestJson("/Users/${cred.userId}/Items", params).map { response ->
-            val items = response.optJSONArray("Items")
-            (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }
-        }
+        return requestParsed("/Users/${cred.userId}/Items", params, CoreEngines::jellyfinSongs)
+            .map { it.items }
     }
 
     /**
@@ -344,20 +344,7 @@ class JellyfinApiService @Inject constructor(
     }
 
     suspend fun getLyrics(itemId: String): Result<String> {
-        val cred = credentials ?: return Result.failure(Exception("No credentials"))
-        return requestJson("/Audio/$itemId/Lyrics").map { response ->
-            val lyrics = response.optJSONArray("Lyrics")
-            if (lyrics != null && lyrics.length() > 0) {
-                val sb = StringBuilder()
-                for (i in 0 until lyrics.length()) {
-                    val line = lyrics.optJSONObject(i)
-                    val text = line?.optString("Text", "") ?: ""
-                    if (text.isNotBlank()) sb.appendLine(text)
-                }
-                sb.toString().trim()
-            } else {
-                ""
-            }
-        }
+        credentials ?: return Result.failure(Exception("No credentials"))
+        return requestParsed("/Audio/$itemId/Lyrics", parse = CoreEngines::jellyfinLyrics)
     }
 }

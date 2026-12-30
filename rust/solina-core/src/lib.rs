@@ -10,7 +10,9 @@
 pub mod audio;
 pub mod backup;
 pub mod backup2;
+pub mod cloud;
 pub mod intent;
+pub mod json;
 pub mod metadata;
 pub mod mix;
 pub mod mix_tables;
@@ -29,57 +31,57 @@ const MAX_PAYLOAD: usize = 64 * 1024 * 1024;
 // Binary protocol helpers (little-endian, u32 length-prefixed strings/bytes)
 // ---------------------------------------------------------------------------
 
-struct Reader<'a> {
+pub(crate) struct Reader<'a> {
     buf: &'a [u8],
     pos: usize,
 }
 
 impl<'a> Reader<'a> {
-    fn new(buf: &'a [u8]) -> Self {
+    pub(crate) fn new(buf: &'a [u8]) -> Self {
         Self { buf, pos: 0 }
     }
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+    pub(crate) fn take(&mut self, n: usize) -> Option<&'a [u8]> {
         let end = self.pos.checked_add(n)?;
         let slice = self.buf.get(self.pos..end)?;
         self.pos = end;
         Some(slice)
     }
-    fn u8(&mut self) -> Option<u8> {
+    pub(crate) fn u8(&mut self) -> Option<u8> {
         Some(self.take(1)?[0])
     }
-    fn bool(&mut self) -> Option<bool> {
+    pub(crate) fn bool(&mut self) -> Option<bool> {
         Some(self.u8()? != 0)
     }
-    fn i32(&mut self) -> Option<i32> {
+    pub(crate) fn i32(&mut self) -> Option<i32> {
         Some(i32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
-    fn i64(&mut self) -> Option<i64> {
+    pub(crate) fn i64(&mut self) -> Option<i64> {
         Some(i64::from_le_bytes(self.take(8)?.try_into().ok()?))
     }
-    fn u32(&mut self) -> Option<u32> {
+    pub(crate) fn u32(&mut self) -> Option<u32> {
         Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
     }
-    fn f64(&mut self) -> Option<f64> {
+    pub(crate) fn f64(&mut self) -> Option<f64> {
         Some(f64::from_bits(self.i64()? as u64))
     }
-    fn bytes(&mut self) -> Option<&'a [u8]> {
+    pub(crate) fn bytes(&mut self) -> Option<&'a [u8]> {
         let len = self.u32()? as usize;
         if len > MAX_PAYLOAD {
             return None;
         }
         self.take(len)
     }
-    fn string(&mut self) -> Option<String> {
+    pub(crate) fn string(&mut self) -> Option<String> {
         String::from_utf8(self.bytes()?.to_vec()).ok()
     }
-    fn opt_string(&mut self) -> Option<Option<String>> {
+    pub(crate) fn opt_string(&mut self) -> Option<Option<String>> {
         if self.bool()? {
             Some(Some(self.string()?))
         } else {
             Some(None)
         }
     }
-    fn count(&mut self, cap: u32) -> Option<usize> {
+    pub(crate) fn count(&mut self, cap: u32) -> Option<usize> {
         let n = self.u32()?;
         if n > cap {
             return None;
@@ -89,37 +91,37 @@ impl<'a> Reader<'a> {
 }
 
 #[derive(Default)]
-struct Writer {
-    buf: Vec<u8>,
+pub(crate) struct Writer {
+    pub(crate) buf: Vec<u8>,
 }
 
 impl Writer {
-    fn u8(&mut self, v: u8) {
+    pub(crate) fn u8(&mut self, v: u8) {
         self.buf.push(v);
     }
-    fn bool(&mut self, v: bool) {
+    pub(crate) fn bool(&mut self, v: bool) {
         self.u8(u8::from(v));
     }
-    fn i32(&mut self, v: i32) {
+    pub(crate) fn i32(&mut self, v: i32) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
-    fn i64(&mut self, v: i64) {
+    pub(crate) fn i64(&mut self, v: i64) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
-    fn u32(&mut self, v: u32) {
+    pub(crate) fn u32(&mut self, v: u32) {
         self.buf.extend_from_slice(&v.to_le_bytes());
     }
-    fn f64(&mut self, v: f64) {
+    pub(crate) fn f64(&mut self, v: f64) {
         self.i64(v.to_bits() as i64);
     }
-    fn bytes(&mut self, v: &[u8]) {
+    pub(crate) fn bytes(&mut self, v: &[u8]) {
         self.u32(v.len() as u32);
         self.buf.extend_from_slice(v);
     }
-    fn string(&mut self, v: &str) {
+    pub(crate) fn string(&mut self, v: &str) {
         self.bytes(v.as_bytes());
     }
-    fn opt_string(&mut self, v: &Option<String>) {
+    pub(crate) fn opt_string(&mut self, v: &Option<String>) {
         match v {
             Some(s) => {
                 self.bool(true);
@@ -1660,6 +1662,12 @@ pub fn dispatch(op: i32, input: &[u8]) -> Option<Vec<u8>> {
                 _ => return None,
             }
         }
+        // 36: Navidrome/Subsonic response parse (kind byte + zone table +
+        // raw body). None = invalid body; Kotlin fails the call, never an
+        // empty-list success.
+        36 => return cloud::navidrome(&mut r),
+        // 37: Jellyfin response parse, same input shape and failure rule.
+        37 => return cloud::jellyfin(&mut r),
         _ => return None,
     }
     Some(w.buf)

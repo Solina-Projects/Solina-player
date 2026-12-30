@@ -18,11 +18,11 @@ import app.solina.player.data.database.SourceType
 import app.solina.player.data.database.toSong
 import app.solina.player.data.model.Song
 import app.solina.player.data.navidrome.model.NavidromeAuthMethod
+import app.solina.player.data.navidrome.model.NavidromeAlbum
 import app.solina.player.data.navidrome.model.NavidromeCredentials
 import app.solina.player.data.navidrome.model.NavidromeMusicFolder
 import app.solina.player.data.navidrome.model.NavidromeSong
 import app.solina.player.data.network.navidrome.NavidromeApiService
-import app.solina.player.data.network.navidrome.NavidromeResponseParser
 import app.solina.player.data.preferences.PlaylistPreferencesRepository
 import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.data.stream.BulkSyncResult
@@ -44,7 +44,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import timber.log.Timber
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
@@ -233,8 +232,7 @@ class NavidromeRepository @Inject constructor(
 
         return withContext(Dispatchers.IO) {
             api.getMusicFolders().map { folders ->
-                NavidromeResponseParser.parseMusicFolders(folders)
-                    .filter { it.id.isNotBlank() }
+                folders.filter { it.id.isNotBlank() }
             }
         }
     }
@@ -262,10 +260,10 @@ class NavidromeRepository @Inject constructor(
                     )
                 }
 
-                val jsonObjects = result.getOrThrow()
-                val playlists = NavidromeResponseParser.parsePlaylists(jsonObjects)
+                val page = result.getOrThrow()
+                val playlists = page.items
 
-                if (playlists.isEmpty() && jsonObjects.isNotEmpty()) {
+                if (playlists.isEmpty() && page.rawCount > 0) {
                     Timber.w("$TAG: Parser returned empty playlists but JSON response had items. Parsing error suspected. Aborting.")
                     return@withContext Result.failure(Exception("Playlist parsing error"))
                 }
@@ -295,7 +293,7 @@ class NavidromeRepository @Inject constructor(
                 val localPlaylists = dao.getAllPlaylistsList()
                 val remoteIds = entities.map { it.id }.toSet()
                 
-                val stalePlaylists = if (entities.isNotEmpty() || jsonObjects.isEmpty()) {
+                val stalePlaylists = if (entities.isNotEmpty() || page.rawCount == 0) {
                     localPlaylists.filter { it.id !in remoteIds }
                 } else {
                     emptyList()
@@ -345,11 +343,10 @@ class NavidromeRepository @Inject constructor(
                     )
                 }
 
-                val res: Pair<JSONObject, List<JSONObject>> = result.getOrThrow()
-                val songJsons = res.second
-                val songs = NavidromeResponseParser.parseSongs(songJsons)
+                val page = result.getOrThrow().songs
+                val songs = page.items
 
-                if (songs.isEmpty() && songJsons.isNotEmpty()) {
+                if (songs.isEmpty() && page.rawCount > 0) {
                     Timber.w("$TAG: FAILED to parse songs for playlist $playlistId even though JSON has data. Aborting.")
                     return@withContext Result.failure(Exception("Parsing error"))
                 }
@@ -365,13 +362,13 @@ class NavidromeRepository @Inject constructor(
                     
                     val playlistName = dao.getPlaylistById(playlistId)?.name ?: "Playlist"
                     updateAppPlaylistForNavidromePlaylist(playlistId, playlistName, entities)
-                } else if (songJsons.isEmpty()) {
+                } else if (page.rawCount == 0) {
                     Timber.d("$TAG: Playlist $playlistId is empty on server, clearing local cache")
                     dao.deleteSongsByPlaylist(playlistId)
                     val playlistName = dao.getPlaylistById(playlistId)?.name ?: "Playlist"
                     updateAppPlaylistForNavidromePlaylist(playlistId, playlistName, emptyList())
                 } else {
-                    Timber.w("$TAG: songJsons was not empty (${songJsons.size}) but entities was empty. Parsing issue?")
+                    Timber.w("$TAG: rawCount was not zero (${page.rawCount}) but entities was empty. Parsing issue?")
                 }
 
                 Timber.d("$TAG: Synced ${entities.size} songs for playlist $playlistId")
@@ -425,7 +422,7 @@ class NavidromeRepository @Inject constructor(
                         return@withContext Result.failure(error)
                     }
                 } else {
-                    val albums = mutableListOf<JSONObject>()
+                    val albums = mutableListOf<NavidromeAlbum>()
                     for (folderId in folderFilterIds) {
                         albums += fetchAllAlbums(pageSize, musicFolderId = folderId)
                             .getOrElse { error ->
@@ -443,11 +440,11 @@ class NavidromeRepository @Inject constructor(
                 val failedAlbums = AtomicInteger(0)
 
                 val albumSongLists = coroutineScope {
-                    fetchedAlbums.map { albumJson ->
+                    fetchedAlbums.map { album ->
                         async {
                             semaphore.withPermit {
-                                val albumId = albumJson.optString("id", "")
-                                val albumTitle = albumJson.optString("title", "Unknown Album")
+                                val albumId = album.id
+                                val albumTitle = album.name
                                 if (albumId.isBlank()) return@withPermit emptyList()
 
                                 val songsResult = api.getAlbum(albumId)
@@ -460,9 +457,7 @@ class NavidromeRepository @Inject constructor(
                                 )
 
                                 songsResult.fold(
-                                    onSuccess = { songJsons ->
-                                        NavidromeResponseParser.parseSongs(songJsons)
-                                    },
+                                    onSuccess = { page -> page.items },
                                     onFailure = {
                                         failedAlbums.incrementAndGet()
                                         Timber.w(it, "$TAG: Failed to fetch songs for album $albumId")
@@ -519,8 +514,8 @@ class NavidromeRepository @Inject constructor(
      * Fetch all albums from server with pagination. A failed page request fails the
      * whole fetch — treating it as end-of-list would silently sync a partial library.
      */
-    private suspend fun fetchAllAlbums(pageSize: Int, musicFolderId: String? = null): Result<List<JSONObject>> {
-        val allAlbums = mutableListOf<JSONObject>()
+    private suspend fun fetchAllAlbums(pageSize: Int, musicFolderId: String? = null): Result<List<NavidromeAlbum>> {
+        val allAlbums = mutableListOf<NavidromeAlbum>()
         var offset = 0
 
         while (true) {
@@ -531,12 +526,12 @@ class NavidromeRepository @Inject constructor(
                 musicFolderId = musicFolderId
             )
 
-            val albumJsons = albumsResult.getOrElse { return Result.failure(it) }
-            if (albumJsons.isEmpty()) break
+            val page = albumsResult.getOrElse { return Result.failure(it) }
+            if (page.rawCount == 0) break
 
-            allAlbums.addAll(albumJsons)
-            offset += albumJsons.size
-            if (albumJsons.size < pageSize) break
+            allAlbums.addAll(page.items)
+            offset += page.rawCount
+            if (page.rawCount < pageSize) break
         }
 
         return Result.success(allAlbums)
@@ -670,8 +665,7 @@ class NavidromeRepository @Inject constructor(
                     )
                 }
 
-                val jsonObjects = result.getOrThrow()
-                val navidromeSongs = NavidromeResponseParser.parseSongs(jsonObjects)
+                val navidromeSongs = result.getOrThrow()
                 val songs = navidromeSongs.map { it.toSong() }
 
                 Result.success(songs)

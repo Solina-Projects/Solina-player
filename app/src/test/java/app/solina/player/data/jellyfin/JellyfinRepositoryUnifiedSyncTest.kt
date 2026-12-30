@@ -9,6 +9,7 @@ import app.solina.player.data.database.MusicDao
 import app.solina.player.data.database.SongEntity
 import app.solina.player.data.database.SourceType
 import app.solina.player.data.network.jellyfin.JellyfinApiService
+import app.solina.player.data.rust.CoreEngines
 import app.solina.player.data.preferences.UserPreferencesRepository
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -142,7 +143,7 @@ class JellyfinRepositoryUnifiedSyncTest {
         )
         coEvery { jellyfinDao.deleteSongsByPlaylist(any()) } just Runs
         coEvery { jellyfinDao.getPlaylistById(any()) } returns null
-        coEvery { api.getPlaylistItems("playlist") } returns Result.success(emptyList())
+        coEvery { api.getPlaylistItems("playlist") } returns Result.success(CoreEngines.CloudPage(emptyList(), 0))
         val repository = repository()
         repository.syncUnifiedLibrarySongsFromJellyfin()
 
@@ -167,7 +168,7 @@ class JellyfinRepositoryUnifiedSyncTest {
             cachedRows = newRows
         }
         coEvery { jellyfinDao.getPlaylistById(any()) } returns null
-        coEvery { api.getPlaylistItems("playlist") } returns Result.success(emptyList())
+        coEvery { api.getPlaylistItems("playlist") } returns Result.success(CoreEngines.CloudPage(emptyList(), 0))
         val repository = repository()
 
         // e.g. a dashboard playlist sync, held between its revision bump and its write

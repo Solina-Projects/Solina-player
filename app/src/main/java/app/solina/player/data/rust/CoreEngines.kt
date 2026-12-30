@@ -18,10 +18,22 @@ import app.solina.player.data.playlist.nlp.MixSuggestion
 import app.solina.player.data.playlist.nlp.MixSuggestionPlays
 import app.solina.player.data.playlist.nlp.MixWeights
 import app.solina.player.data.playlist.nlp.MoodProfile
+import app.solina.player.data.jellyfin.model.JellyfinAlbum
+import app.solina.player.data.jellyfin.model.JellyfinArtist
+import app.solina.player.data.jellyfin.model.JellyfinLibrary
+import app.solina.player.data.jellyfin.model.JellyfinPlaylist
+import app.solina.player.data.jellyfin.model.JellyfinSong
+import app.solina.player.data.navidrome.model.NavidromeAlbum
+import app.solina.player.data.navidrome.model.NavidromeArtist
+import app.solina.player.data.navidrome.model.NavidromeMusicFolder
+import app.solina.player.data.navidrome.model.NavidromePlaylist
+import app.solina.player.data.navidrome.model.NavidromeSong
 import app.solina.player.data.playlist.nlp.OfflineMixRanker
 import app.solina.player.data.playlist.nlp.PlaylistIntentEngine
 import app.solina.player.data.playlist.nlp.SongVibe
 import timber.log.Timber
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * Typed wrappers over the Rust engines, the sole implementation of these
@@ -1757,4 +1769,337 @@ object CoreEngines {
             LongArray(24) { r.i64() }
         }.getOrNull()
     }
+
+    // -- Cloud: Navidrome/Jellyfin response parsing -------------------------
+    //
+    // The Rust engine is the sole implementation of response parsing and
+    // record mapping. Kotlin sends only the raw body of a data endpoint, a
+    // kind byte and the system zone's offset table. Secrets never cross:
+    // no passwords, tokens, user ids, auth parameters, request URLs or
+    // headers, and never the Jellyfin authenticateByName body (parsed in
+    // Kotlin only). Raw bodies are never logged.
+    //
+    // Failure semantics: a null/invalid Rust result maps to
+    // NavidromeOutcome.Invalid / null here and to Result.failure in the
+    // ApiServices — never to an empty-list success, because sync deletes
+    // unified-library songs absent from a successful fetch.
+
+    /** One parsed page: [rawCount] is the object-item count the old code
+     *  paged and guarded on (after envelope extraction and, for Jellyfin
+     *  playlists, the audio filter); [totalCount] is the server total. */
+    class CloudPage<T>(
+        val items: List<T>,
+        val rawCount: Int,
+        val totalCount: Int = 0,
+    )
+
+    sealed interface NavidromeOutcome<out T> {
+        class Ok<T>(val value: T) : NavidromeOutcome<T>
+        class ApiError(val code: Int, val message: String) : NavidromeOutcome<Nothing>
+        data object Invalid : NavidromeOutcome<Nothing>
+    }
+
+    class NavidromePlaylistDetail(
+        val playlist: NavidromePlaylist,
+        val songs: CloudPage<NavidromeSong>,
+    )
+
+    class NavidromeArtistDetail(
+        val artist: NavidromeArtist?,
+        val albums: CloudPage<NavidromeAlbum>,
+    )
+
+    class NavidromeSearchResults(
+        val artists: List<NavidromeArtist>,
+        val albums: List<NavidromeAlbum>,
+        val songs: List<NavidromeSong>,
+    )
+
+    @Volatile
+    private var cachedZoneTable: Pair<String, ZoneOffsetTable>? = null
+
+    /**
+     * The system zone's offset transitions for 1800..2200, so the Rust
+     * LocalDateTime fallback resolves DST gaps/overlaps exactly as
+     * `atZone(ZoneId.systemDefault())` did. Cached per zone id; a zone
+     * change rebuilds it. Null (over the engine cap or a rules failure)
+     * fails the parse instead of guessing offsets.
+     */
+    private fun systemZoneOffsetTable(): ZoneOffsetTable? {
+        val zoneId = ZoneId.systemDefault()
+        cachedZoneTable?.let { (id, table) -> if (id == zoneId.id) return table }
+        val table = runCatching {
+            val rules = zoneId.rules
+            var cursor = Instant.ofEpochSecond(-5_364_662_400L) // 1800-01-01Z
+            val end = Instant.ofEpochSecond(7_258_118_400L) // 2200-01-01Z
+            val initialOffsetSeconds = rules.getOffset(cursor).totalSeconds
+            val transitions = mutableListOf<Pair<Long, Int>>()
+            while (true) {
+                val next = rules.nextTransition(cursor) ?: break
+                if (next.instant >= end) break
+                transitions += next.instant.toEpochMilli() to next.offsetAfter.totalSeconds
+                if (transitions.size > CLOUD_MAX_ZONE_TRANSITIONS) return@runCatching null
+                cursor = next.instant
+            }
+            ZoneOffsetTable(initialOffsetSeconds, transitions)
+        }.getOrNull()
+        if (table != null) cachedZoneTable = zoneId.id to table
+        return table
+    }
+
+    private fun cloudInput(kind: Int, rawBody: String): ByteArray? {
+        val table = systemZoneOffsetTable() ?: return null
+        return CoreWriter().u8(kind).statsOffsetTable(table).string(rawBody).build()
+    }
+
+    private fun <T> navidromeParse(
+        kind: Int,
+        rawBody: String,
+        decode: (CoreReader, rawCount: Int, totalCount: Int, count: Int) -> T,
+    ): NavidromeOutcome<T> {
+        val input = cloudInput(kind, rawBody) ?: return NavidromeOutcome.Invalid
+        val out = SolinaCore.call(SolinaCore.OP_NAVIDROME_PARSE, input)
+            ?: return NavidromeOutcome.Invalid
+        return runCatching {
+            val r = CoreReader(out)
+            when (r.u8()) {
+                0 -> {
+                    val rawCount = r.i32()
+                    val totalCount = r.i32()
+                    val count = r.count(CLOUD_MAX_RECORDS)
+                    NavidromeOutcome.Ok(decode(r, rawCount, totalCount, count))
+                }
+                1 -> NavidromeOutcome.ApiError(r.i32(), r.string())
+                else -> NavidromeOutcome.Invalid
+            }
+        }.getOrElse { NavidromeOutcome.Invalid }
+    }
+
+    private fun <T> jellyfinParse(
+        kind: Int,
+        rawBody: String,
+        decode: (CoreReader, rawCount: Int, totalCount: Int, count: Int) -> T,
+    ): T? {
+        val input = cloudInput(kind, rawBody) ?: return null
+        val out = SolinaCore.call(SolinaCore.OP_JELLYFIN_PARSE, input) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            val rawCount = r.i32()
+            val totalCount = r.i32()
+            val count = r.count(CLOUD_MAX_RECORDS)
+            decode(r, rawCount, totalCount, count)
+        }.getOrNull()
+    }
+
+    private fun CoreReader.cloudOptInt(): Int? = if (bool()) i32() else null
+    private fun CoreReader.cloudOptLong(): Long? = if (bool()) i64() else null
+
+    private fun CoreReader.navidromeFolder() = NavidromeMusicFolder(
+        id = string(),
+        name = string(),
+    )
+
+    private fun CoreReader.navidromeArtist() = NavidromeArtist(
+        id = string(),
+        name = string(),
+        coverArt = optString(),
+        albumCount = i32(),
+        artistImageUrl = optString(),
+    )
+
+    private fun CoreReader.navidromeAlbum() = NavidromeAlbum(
+        id = string(),
+        name = string(),
+        artist = string(),
+        artistId = optString(),
+        coverArt = optString(),
+        songCount = i32(),
+        duration = i64(),
+        playCount = i32(),
+        year = i32(),
+        genre = optString(),
+    )
+
+    private fun CoreReader.navidromeSong() = NavidromeSong(
+        id = string(),
+        title = string(),
+        artist = string(),
+        artistId = optString(),
+        albumArtist = optString(),
+        album = string(),
+        albumId = optString(),
+        coverArt = optString(),
+        duration = i64(),
+        trackNumber = i32(),
+        discNumber = i32(),
+        year = i32(),
+        genre = optString(),
+        bitRate = cloudOptInt(),
+        contentType = optString(),
+        suffix = optString(),
+        path = string(),
+        size = cloudOptLong(),
+        playCount = i32(),
+        created = i64(),
+    )
+
+    private fun CoreReader.navidromePlaylist() = NavidromePlaylist(
+        id = string(),
+        name = string(),
+        comment = optString(),
+        owner = optString(),
+        songCount = i32(),
+        duration = i64(),
+        coverArt = optString(),
+        public = bool(),
+        created = i64(),
+        changed = i64(),
+    )
+
+    private fun CoreReader.jellyfinSong() = JellyfinSong(
+        id = string(),
+        title = string(),
+        artist = string(),
+        artistId = optString(),
+        albumArtist = optString(),
+        album = string(),
+        albumId = optString(),
+        duration = i64(),
+        trackNumber = i32(),
+        discNumber = i32(),
+        year = i32(),
+        genre = optString(),
+        bitRate = cloudOptInt(),
+        contentType = optString(),
+        path = string(),
+        size = cloudOptLong(),
+        playCount = i32(),
+    )
+
+    private fun CoreReader.jellyfinAlbum() = JellyfinAlbum(
+        id = string(),
+        name = string(),
+        artist = string(),
+        artistId = optString(),
+        songCount = i32(),
+        duration = i64(),
+        year = i32(),
+        genre = optString(),
+    )
+
+    private fun CoreReader.jellyfinArtist() = JellyfinArtist(
+        id = string(),
+        name = string(),
+        albumCount = i32(),
+    )
+
+    private fun CoreReader.jellyfinLibrary() = JellyfinLibrary(
+        id = string(),
+        name = string(),
+        collectionType = optString(),
+    )
+
+    private fun CoreReader.jellyfinPlaylist() = JellyfinPlaylist(
+        id = string(),
+        name = string(),
+        songCount = i32(),
+        duration = i64(),
+        created = i64(),
+        changed = i64(),
+    )
+
+    // Navidrome kinds; must match cloud.rs NAVI_*.
+    fun navidromeStatus(rawBody: String): NavidromeOutcome<Unit> =
+        navidromeParse(0, rawBody) { _, _, _, _ -> Unit }
+
+    fun navidromeFolders(rawBody: String): NavidromeOutcome<List<NavidromeMusicFolder>> =
+        navidromeParse(1, rawBody) { r, _, _, count -> List(count) { r.navidromeFolder() } }
+
+    fun navidromeArtists(rawBody: String): NavidromeOutcome<List<NavidromeArtist>> =
+        navidromeParse(2, rawBody) { r, _, _, count -> List(count) { r.navidromeArtist() } }
+
+    fun navidromeAlbums(rawBody: String): NavidromeOutcome<CloudPage<NavidromeAlbum>> =
+        navidromeParse(3, rawBody) { r, rawCount, totalCount, count ->
+            CloudPage(List(count) { r.navidromeAlbum() }, rawCount, totalCount)
+        }
+
+    fun navidromeAlbumSongs(rawBody: String): NavidromeOutcome<CloudPage<NavidromeSong>> =
+        navidromeParse(4, rawBody) { r, rawCount, totalCount, count ->
+            CloudPage(List(count) { r.navidromeSong() }, rawCount, totalCount)
+        }
+
+    fun navidromePlaylists(rawBody: String): NavidromeOutcome<CloudPage<NavidromePlaylist>> =
+        navidromeParse(5, rawBody) { r, rawCount, totalCount, count ->
+            CloudPage(List(count) { r.navidromePlaylist() }, rawCount, totalCount)
+        }
+
+    fun navidromePlaylistDetail(rawBody: String): NavidromeOutcome<NavidromePlaylistDetail> =
+        navidromeParse(6, rawBody) { r, rawCount, totalCount, count ->
+            val playlist = r.navidromePlaylist()
+            NavidromePlaylistDetail(
+                playlist,
+                CloudPage(List(count) { r.navidromeSong() }, rawCount, totalCount),
+            )
+        }
+
+    fun navidromeSearch(rawBody: String): NavidromeOutcome<NavidromeSearchResults> =
+        navidromeParse(7, rawBody) { r, _, _, _ ->
+            val artists = List(r.count(CLOUD_MAX_RECORDS)) { r.navidromeArtist() }
+            val albums = List(r.count(CLOUD_MAX_RECORDS)) { r.navidromeAlbum() }
+            val songs = List(r.count(CLOUD_MAX_RECORDS)) { r.navidromeSong() }
+            NavidromeSearchResults(artists, albums, songs)
+        }
+
+    fun navidromeLyrics(rawBody: String): NavidromeOutcome<String> =
+        navidromeParse(8, rawBody) { r, _, _, _ -> r.string() }
+
+    fun navidromeStructuredLyrics(rawBody: String): NavidromeOutcome<String> =
+        navidromeParse(9, rawBody) { r, _, _, _ -> r.string() }
+
+    fun navidromeArtistDetail(rawBody: String): NavidromeOutcome<NavidromeArtistDetail> =
+        navidromeParse(10, rawBody) { r, rawCount, totalCount, count ->
+            val artist = if (r.bool()) r.navidromeArtist() else null
+            NavidromeArtistDetail(
+                artist,
+                CloudPage(List(count) { r.navidromeAlbum() }, rawCount, totalCount),
+            )
+        }
+
+    fun navidromeSong(rawBody: String): NavidromeOutcome<NavidromeSong?> =
+        navidromeParse(11, rawBody) { r, _, _, _ ->
+            if (r.bool()) r.navidromeSong() else null
+        }
+
+    // Jellyfin kinds; must match cloud.rs JELLY_*.
+    fun jellyfinLibraries(rawBody: String): List<JellyfinLibrary>? =
+        jellyfinParse(0, rawBody) { r, _, _, count -> List(count) { r.jellyfinLibrary() } }
+
+    fun jellyfinSongs(rawBody: String): CloudPage<JellyfinSong>? =
+        jellyfinParse(1, rawBody) { r, rawCount, totalCount, count ->
+            CloudPage(List(count) { r.jellyfinSong() }, rawCount, totalCount)
+        }
+
+    fun jellyfinAlbums(rawBody: String): CloudPage<JellyfinAlbum>? =
+        jellyfinParse(2, rawBody) { r, rawCount, totalCount, count ->
+            CloudPage(List(count) { r.jellyfinAlbum() }, rawCount, totalCount)
+        }
+
+    fun jellyfinArtists(rawBody: String): List<JellyfinArtist>? =
+        jellyfinParse(3, rawBody) { r, _, _, count -> List(count) { r.jellyfinArtist() } }
+
+    fun jellyfinPlaylists(rawBody: String): CloudPage<JellyfinPlaylist>? =
+        jellyfinParse(4, rawBody) { r, rawCount, totalCount, count ->
+            CloudPage(List(count) { r.jellyfinPlaylist() }, rawCount, totalCount)
+        }
+
+    fun jellyfinPlaylistSongs(rawBody: String): CloudPage<JellyfinSong>? =
+        jellyfinParse(5, rawBody) { r, rawCount, totalCount, count ->
+            CloudPage(List(count) { r.jellyfinSong() }, rawCount, totalCount)
+        }
+
+    fun jellyfinLyrics(rawBody: String): String? =
+        jellyfinParse(6, rawBody) { r, _, _, _ -> r.string() }
+
+    private const val CLOUD_MAX_RECORDS = 1_000_000
+    private const val CLOUD_MAX_ZONE_TRANSITIONS = 4096
 }

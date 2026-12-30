@@ -1,13 +1,18 @@
 package app.solina.player.data.network.navidrome
 
+import app.solina.player.data.navidrome.model.NavidromeAlbum
+import app.solina.player.data.navidrome.model.NavidromeArtist
 import app.solina.player.data.navidrome.model.NavidromeAuthMethod
 import app.solina.player.data.navidrome.model.NavidromeCredentials
+import app.solina.player.data.navidrome.model.NavidromeMusicFolder
+import app.solina.player.data.navidrome.model.NavidromePlaylist
+import app.solina.player.data.navidrome.model.NavidromeSong
+import app.solina.player.data.rust.CoreEngines
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import timber.log.Timber
 import java.security.MessageDigest
 import java.util.UUID
@@ -172,30 +177,23 @@ class NavidromeApiService @Inject constructor(
     }
 
     /**
-     * Parse and validate a Subsonic API JSON response.
-     * Subsonic responses are wrapped in a "subsonic-response" object.
-     *
-     * @return The "subsonic-response" JSON object, or an error
+     * Parse and validate a Subsonic API JSON response in the Rust engine.
+     * Only the raw response body crosses; credentials, auth parameters and
+     * request URLs stay in Kotlin and raw bodies are never logged. A Rust
+     * rejection is a failure, never an empty-list success, because sync
+     * deletes library songs absent from a successful fetch.
      */
-    private fun parseResponse(raw: String): Result<JSONObject> {
-        return try {
-            val root = JSONObject(raw)
-            val subsonicResponse = root.optJSONObject("subsonic-response")
-                ?: return Result.failure(Exception("Invalid response: missing subsonic-response"))
-
-            val status = subsonicResponse.optString("status", "failed")
-            if (status != "ok") {
-                val error = subsonicResponse.optJSONObject("error")
-                val code = error?.optInt("code", -1) ?: -1
-                val message = error?.optString("message", "Unknown error") ?: "Unknown error"
-                return Result.failure(SubsonicApiException(code, message))
-            }
-
-            Result.success(subsonicResponse)
-        } catch (e: Exception) {
-            Timber.e(e, "$TAG: Failed to parse response")
-            Result.failure(e)
-        }
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> parseResponse(
+        raw: String,
+        parse: (String) -> CoreEngines.NavidromeOutcome<T>
+    ): Result<T> = when (val outcome = parse(raw)) {
+        is CoreEngines.NavidromeOutcome.Ok<*> ->
+            Result.success((outcome as CoreEngines.NavidromeOutcome.Ok<T>).value)
+        is CoreEngines.NavidromeOutcome.ApiError ->
+            Result.failure(SubsonicApiException(outcome.code, outcome.message))
+        is CoreEngines.NavidromeOutcome.Invalid ->
+            Result.failure(Exception("Invalid response: missing subsonic-response"))
     }
 
     /**
@@ -205,28 +203,33 @@ class NavidromeApiService @Inject constructor(
      * token/salt parameters instead of checking them, so a single rejection switches
      * this client to password auth for the rest of the session and retries once.
      */
-    private suspend fun requestAndParse(endpoint: String, params: Map<String, String> = emptyMap()): Result<JSONObject> {
+    private suspend fun <T> requestAndParse(
+        endpoint: String,
+        params: Map<String, String> = emptyMap(),
+        parse: (String) -> CoreEngines.NavidromeOutcome<T>
+    ): Result<T> {
         val method = authMethod
-        val result = requestParsed(endpoint, params, method)
+        val result = requestParsed(endpoint, params, method, parse)
 
         val error = result.exceptionOrNull()
         if (error is SubsonicApiException && shouldFallBackToPasswordAuth(error, method)) {
             Timber.w("$TAG: Server rejected token auth (${error.message}), retrying with password auth")
             authMethod = NavidromeAuthMethod.PASSWORD
             onAuthMethodChanged?.invoke(NavidromeAuthMethod.PASSWORD)
-            return requestParsed(endpoint, params, NavidromeAuthMethod.PASSWORD)
+            return requestParsed(endpoint, params, NavidromeAuthMethod.PASSWORD, parse)
         }
 
         return result
     }
 
-    private suspend fun requestParsed(
+    private suspend fun <T> requestParsed(
         endpoint: String,
         params: Map<String, String>,
-        method: NavidromeAuthMethod
-    ): Result<JSONObject> {
+        method: NavidromeAuthMethod,
+        parse: (String) -> CoreEngines.NavidromeOutcome<T>
+    ): Result<T> {
         return request(endpoint, params, method).fold(
-            onSuccess = { parseResponse(it) },
+            onSuccess = { parseResponse(it, parse) },
             onFailure = { Result.failure(it) }
         )
     }
@@ -235,51 +238,30 @@ class NavidromeApiService @Inject constructor(
      * Ping the server to test connectivity and authentication.
      */
     suspend fun ping(): Result<Boolean> {
-        return requestAndParse("ping").map { true }
-    }
-
-    /**
-     * Get server license information.
-     */
-    suspend fun getLicense(): Result<JSONObject> {
-        return requestAndParse("getLicense")
+        return requestAndParse("ping", parse = CoreEngines::navidromeStatus).map { true }
     }
 
     /**
      * Get all music folders (libraries) configured on the server.
      */
-    suspend fun getMusicFolders(): Result<List<JSONObject>> {
-        return requestAndParse("getMusicFolders").map { response ->
-            val folders = response.optJSONObject("musicFolders")?.optJSONArray("musicFolder")
-            (0 until (folders?.length() ?: 0)).mapNotNull { folders?.optJSONObject(it) }
-        }
+    suspend fun getMusicFolders(): Result<List<NavidromeMusicFolder>> {
+        return requestAndParse("getMusicFolders", parse = CoreEngines::navidromeFolders)
     }
 
     /**
      * Get all artists.
      * Uses getArtists (ID3 tags) for better metadata.
      */
-    suspend fun getArtists(musicFolderId: String? = null): Result<List<JSONObject>> {
+    suspend fun getArtists(musicFolderId: String? = null): Result<List<NavidromeArtist>> {
         val params = musicFolderId?.let { mapOf("musicFolderId" to it) } ?: emptyMap()
-        return requestAndParse("getArtists", params).map { response ->
-            val artists = response.optJSONObject("artists")?.optJSONArray("index")
-            val result = mutableListOf<JSONObject>()
-            (0 until (artists?.length() ?: 0)).forEach { i ->
-                val index = artists?.optJSONObject(i)
-                val artistArray = index?.optJSONArray("artist")
-                (0 until (artistArray?.length() ?: 0)).forEach { j ->
-                    artistArray?.optJSONObject(j)?.let { result.add(it) }
-                }
-            }
-            result
-        }
+        return requestAndParse("getArtists", params, CoreEngines::navidromeArtists)
     }
 
     /**
      * Get albums by an artist.
      */
-    suspend fun getArtist(id: String): Result<JSONObject> {
-        return requestAndParse("getArtist", mapOf("id" to id))
+    suspend fun getArtist(id: String): Result<CoreEngines.NavidromeArtistDetail> {
+        return requestAndParse("getArtist", mapOf("id" to id), CoreEngines::navidromeArtistDetail)
     }
 
     /**
@@ -297,7 +279,7 @@ class NavidromeApiService @Inject constructor(
         size: Int = 50,
         offset: Int = 0,
         musicFolderId: String? = null
-    ): Result<List<JSONObject>> {
+    ): Result<CoreEngines.CloudPage<NavidromeAlbum>> {
         val params = mutableMapOf(
             "type" to type,
             "size" to size.toString(),
@@ -305,69 +287,35 @@ class NavidromeApiService @Inject constructor(
         )
         musicFolderId?.let { params["musicFolderId"] = it }
 
-        return requestAndParse("getAlbumList2", params).map { response ->
-            val albums = response.optJSONObject("albumList2")?.optJSONArray("album")
-            (0 until (albums?.length() ?: 0)).mapNotNull { albums?.optJSONObject(it) }
-        }
+        return requestAndParse("getAlbumList2", params, CoreEngines::navidromeAlbums)
     }
 
     /**
      * Get songs in an album.
      */
-    suspend fun getAlbum(id: String): Result<List<JSONObject>> {
-        return requestAndParse("getAlbum", mapOf("id" to id)).map { response ->
-            val songs = response.optJSONObject("album")?.optJSONArray("song")
-            (0 until (songs?.length() ?: 0)).mapNotNull { songs?.optJSONObject(it) }
-        }
+    suspend fun getAlbum(id: String): Result<CoreEngines.CloudPage<NavidromeSong>> {
+        return requestAndParse("getAlbum", mapOf("id" to id), CoreEngines::navidromeAlbumSongs)
     }
 
     /**
      * Get song details.
      */
-    suspend fun getSong(id: String): Result<JSONObject> {
-        return requestAndParse("getSong", mapOf("id" to id))
+    suspend fun getSong(id: String): Result<NavidromeSong?> {
+        return requestAndParse("getSong", mapOf("id" to id), CoreEngines::navidromeSong)
     }
 
     /**
      * Get all playlists.
      */
-    suspend fun getPlaylists(): Result<List<JSONObject>> {
-        return requestAndParse("getPlaylists").map { response ->
-            val playlistsContainer = response.optJSONObject("playlists")
-            val playlists = playlistsContainer?.optJSONArray("playlist")
-            
-            if (playlists == null) {
-                val topLevelPlaylists = response.optJSONArray("playlist")
-                if (topLevelPlaylists != null) {
-                    return@map (0 until topLevelPlaylists.length()).mapNotNull { topLevelPlaylists.optJSONObject(it) }
-                }
-                return@map emptyList<JSONObject>()
-            }
-            
-            (0 until (playlists.length())).mapNotNull { playlists.optJSONObject(it) }
-        }
+    suspend fun getPlaylists(): Result<CoreEngines.CloudPage<NavidromePlaylist>> {
+        return requestAndParse("getPlaylists", parse = CoreEngines::navidromePlaylists)
     }
 
     /**
      * Get playlist details with songs.
      */
-    suspend fun getPlaylist(id: String): Result<Pair<JSONObject, List<JSONObject>>> {
-        return requestAndParse("getPlaylist", mapOf("id" to id)).map { response ->
-            val playlist = response.optJSONObject("playlist") ?: JSONObject()
-            val songs = playlist.optJSONArray("entry")
-            
-            if (songs == null) {
-                val altSongs = playlist.optJSONArray("song")
-                if (altSongs != null) {
-                    val songList = (0 until altSongs.length()).mapNotNull { altSongs.optJSONObject(it) }
-                    return@map Pair(playlist, songList)
-                }
-                return@map Pair(playlist, emptyList<JSONObject>())
-            }
-            
-            val songList = (0 until songs.length()).mapNotNull { songs.optJSONObject(it) }
-            Pair(playlist, songList)
-        }
+    suspend fun getPlaylist(id: String): Result<CoreEngines.NavidromePlaylistDetail> {
+        return requestAndParse("getPlaylist", mapOf("id" to id), CoreEngines::navidromePlaylistDetail)
     }
 
     /**
@@ -384,47 +332,38 @@ class NavidromeApiService @Inject constructor(
         artistCount: Int = 10,
         albumCount: Int = 20,
         songCount: Int = 30
-    ): Result<JSONObject> {
+    ): Result<CoreEngines.NavidromeSearchResults> {
         val params = mapOf(
             "query" to query,
             "artistCount" to artistCount.toString(),
             "albumCount" to albumCount.toString(),
             "songCount" to songCount.toString()
         )
-        return requestAndParse("search3", params)
+        return requestAndParse("search3", params, CoreEngines::navidromeSearch)
     }
 
     /**
      * Search for songs only.
      */
-    suspend fun searchSongs(query: String, count: Int = 30): Result<List<JSONObject>> {
-        return search3(query, artistCount = 0, albumCount = 0, songCount = count).map { response ->
-            val searchResult = response.optJSONObject("searchResult3")
-            val songs = searchResult?.optJSONArray("song")
-            (0 until (songs?.length() ?: 0)).mapNotNull { songs?.optJSONObject(it) }
-        }
+    suspend fun searchSongs(query: String, count: Int = 30): Result<List<NavidromeSong>> {
+        return search3(query, artistCount = 0, albumCount = 0, songCount = count)
+            .map { it.songs }
     }
 
     /**
      * Search for albums only.
      */
-    suspend fun searchAlbums(query: String, count: Int = 20): Result<List<JSONObject>> {
-        return search3(query, artistCount = 0, albumCount = count, songCount = 0).map { response ->
-            val searchResult = response.optJSONObject("searchResult3")
-            val albums = searchResult?.optJSONArray("album")
-            (0 until (albums?.length() ?: 0)).mapNotNull { albums?.optJSONObject(it) }
-        }
+    suspend fun searchAlbums(query: String, count: Int = 20): Result<List<NavidromeAlbum>> {
+        return search3(query, artistCount = 0, albumCount = count, songCount = 0)
+            .map { it.albums }
     }
 
     /**
      * Search for artists only.
      */
-    suspend fun searchArtists(query: String, count: Int = 10): Result<List<JSONObject>> {
-        return search3(query, artistCount = count, albumCount = 0, songCount = 0).map { response ->
-            val searchResult = response.optJSONObject("searchResult3")
-            val artists = searchResult?.optJSONArray("artist")
-            (0 until (artists?.length() ?: 0)).mapNotNull { artists?.optJSONObject(it) }
-        }
+    suspend fun searchArtists(query: String, count: Int = 10): Result<List<NavidromeArtist>> {
+        return search3(query, artistCount = count, albumCount = 0, songCount = 0)
+            .map { it.artists }
     }
 
     /**
@@ -495,26 +434,18 @@ class NavidromeApiService @Inject constructor(
         artist?.let { params["artist"] = it }
         title?.let { params["title"] = it }
 
-        return requestAndParse("getLyrics", params).map { response ->
-            response.optJSONObject("lyrics")?.optString("value", "") ?: ""
-        }
+        return requestAndParse("getLyrics", params, CoreEngines::navidromeLyrics)
     }
 
     /**
      * Get lyrics by song ID (OpenSubsonic extension, supported by Navidrome).
      */
     suspend fun getLyricsBySongId(songId: String): Result<String> {
-        return requestAndParse("getLyricsBySongId", mapOf("id" to songId)).map { response ->
-            val lyrics = response.optJSONObject("lyricsList")?.optJSONArray("structuredLyrics")
-                ?.optJSONObject(0)?.optJSONArray("line")
-
-            if (lyrics != null && lyrics.length() > 0) {
-                (0 until lyrics.length()).mapNotNull { lyrics.optJSONObject(it)?.optString("value") }
-                    .joinToString("\n")
-            } else {
-                ""
-            }
-        }
+        return requestAndParse(
+            "getLyricsBySongId",
+            mapOf("id" to songId),
+            CoreEngines::navidromeStructuredLyrics
+        )
     }
 
     /**
@@ -536,7 +467,7 @@ class NavidromeApiService @Inject constructor(
         params["state"] = state
         params["playbackRate"] = playbackRate.toString()
         params["ignoreScrobble"] = ignoreScrobble.toString()
-        return requestAndParse("reportPlayback", params).map { Unit }
+        return requestAndParse("reportPlayback", params, CoreEngines::navidromeStatus).map { Unit }
     }
 
     /**
@@ -549,7 +480,7 @@ class NavidromeApiService @Inject constructor(
         params["submission"] = submission.toString()
         
         Timber.d("$TAG: Calling scrobble API: id=$id, submission=$submission")
-        return requestAndParse("scrobble", params).fold(
+        return requestAndParse("scrobble", params, CoreEngines::navidromeStatus).fold(
             onSuccess = {
                 Timber.d("$TAG: scrobble API success")
                 Result.success(Unit)
@@ -570,7 +501,7 @@ class NavidromeApiService @Inject constructor(
         albumId?.let { params["albumId"] = it }
         artistId?.let { params["artistId"] = it }
 
-        return requestAndParse("star", params).map { true }
+        return requestAndParse("star", params, CoreEngines::navidromeStatus).map { true }
     }
 
     /**
@@ -582,7 +513,7 @@ class NavidromeApiService @Inject constructor(
         albumId?.let { params["albumId"] = it }
         artistId?.let { params["artistId"] = it }
 
-        return requestAndParse("unstar", params).map { true }
+        return requestAndParse("unstar", params, CoreEngines::navidromeStatus).map { true }
     }
 }
 

@@ -21,7 +21,6 @@ import app.solina.player.data.jellyfin.model.JellyfinLibrary
 import app.solina.player.data.jellyfin.model.JellyfinSong
 import app.solina.player.data.model.Song
 import app.solina.player.data.network.jellyfin.JellyfinApiService
-import app.solina.player.data.network.jellyfin.JellyfinResponseParser
 import app.solina.player.data.preferences.PlaylistPreferencesRepository
 import app.solina.player.data.preferences.UserPreferencesRepository
 import app.solina.player.data.stream.BulkSyncResult
@@ -223,9 +222,7 @@ class JellyfinRepository @Inject constructor(
         if (!isLoggedIn) return Result.failure(Exception("Not logged in"))
 
         return withContext(Dispatchers.IO) {
-            api.getUserViews().map { views ->
-                JellyfinResponseParser.parseLibraries(views)
-            }
+            api.getUserViews()
         }
     }
 
@@ -248,10 +245,10 @@ class JellyfinRepository @Inject constructor(
                     )
                 }
 
-                val jsonObjects = result.getOrThrow()
-                val playlists = JellyfinResponseParser.parsePlaylists(jsonObjects)
+                val page = result.getOrThrow()
+                val playlists = page.items
 
-                if (playlists.isEmpty() && jsonObjects.isNotEmpty()) {
+                if (playlists.isEmpty() && page.rawCount > 0) {
                     Timber.w("$TAG: Parser returned empty playlists but JSON had items. Aborting.")
                     return@withContext Result.failure(Exception("Playlist parsing error"))
                 }
@@ -277,7 +274,7 @@ class JellyfinRepository @Inject constructor(
 
                 val localPlaylists = dao.getAllPlaylistsList()
                 val remoteIds = entities.map { it.id }.toSet()
-                val stalePlaylists = if (entities.isNotEmpty() || jsonObjects.isEmpty()) {
+                val stalePlaylists = if (entities.isNotEmpty() || page.rawCount == 0) {
                     localPlaylists.filter { it.id !in remoteIds }
                 } else {
                     emptyList()
@@ -319,10 +316,10 @@ class JellyfinRepository @Inject constructor(
                     )
                 }
 
-                val songJsons = result.getOrThrow()
-                val songs = JellyfinResponseParser.parseSongs(songJsons)
+                val page = result.getOrThrow()
+                val songs = page.items
 
-                if (songs.isEmpty() && songJsons.isNotEmpty()) {
+                if (songs.isEmpty() && page.rawCount > 0) {
                     Timber.w("$TAG: FAILED to parse songs for playlist $playlistId. Aborting.")
                     return@withContext Result.failure(Exception("Parsing error"))
                 }
@@ -338,7 +335,7 @@ class JellyfinRepository @Inject constructor(
                     }
                     val playlistName = dao.getPlaylistById(playlistId)?.name ?: "Playlist"
                     updateAppPlaylistForJellyfinPlaylist(playlistId, playlistName, entities)
-                } else if (songJsons.isEmpty()) {
+                } else if (page.rawCount == 0) {
                     writeSongCache { dao.deleteSongsByPlaylist(playlistId) }
                     val playlistName = dao.getPlaylistById(playlistId)?.name ?: "Playlist"
                     updateAppPlaylistForJellyfinPlaylist(playlistId, playlistName, emptyList())
@@ -394,16 +391,15 @@ class JellyfinRepository @Inject constructor(
                             limit = pageSize,
                             parentId = parentId
                         )
-                        val (_, items) = result.getOrElse { error ->
+                        val page = result.getOrElse { error ->
                             Timber.w(error, "$TAG: Song fetch failed, keeping cached library")
                             return@withContext Result.failure(error)
                         }
-                        if (items.isEmpty()) break
+                        if (page.rawCount == 0) break
 
-                        val songs = JellyfinResponseParser.parseSongs(items)
-                        allSongs.addAll(songs)
-                        startIndex += items.size
-                        if (items.size < pageSize) break
+                        allSongs.addAll(page.items)
+                        startIndex += page.rawCount
+                        if (page.rawCount < pageSize) break
                     }
                 }
 
@@ -517,7 +513,7 @@ class JellyfinRepository @Inject constructor(
                         result.exceptionOrNull() ?: Exception("Search failed")
                     )
                 }
-                val jellyfinSongs = JellyfinResponseParser.parseSongs(result.getOrThrow())
+                val jellyfinSongs = result.getOrThrow()
                 Result.success(jellyfinSongs.map { it.toDisplaySong() })
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

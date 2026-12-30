@@ -2,8 +2,7 @@ package app.solina.player.data.jellyfin
 
 import com.google.common.truth.Truth.assertThat
 import app.solina.player.data.jellyfin.model.JellyfinLibrary
-import app.solina.player.data.network.jellyfin.JellyfinResponseParser
-import org.json.JSONObject
+import app.solina.player.data.rust.CoreEngines
 import org.junit.jupiter.api.Test
 
 class JellyfinRepositoryTest {
@@ -75,20 +74,16 @@ class JellyfinRepositoryTest {
     }
 
     @Test
-    fun `parseLibraries maps views response items`() {
-        val items = listOf(
-            JSONObject(
-                """{"Id": "abc", "Name": "Music", "CollectionType": "music"}"""
-            ),
-            JSONObject(
-                """{"Id": "def", "Name": "Movies", "CollectionType": "movies"}"""
-            ),
-            JSONObject(
-                """{"Id": "ghi", "Name": "Mixed"}"""
-            )
+    fun `libraries parse maps views response items`() {
+        val libraries = CoreEngines.jellyfinLibraries(
+            """
+            {"Items":[
+                {"Id":"abc","Name":"Music","CollectionType":"music"},
+                {"Id":"def","Name":"Movies","CollectionType":"movies"},
+                {"Id":"ghi","Name":"Mixed"}
+            ]}
+            """.trimIndent()
         )
-
-        val libraries = JellyfinResponseParser.parseLibraries(items)
 
         assertThat(libraries).containsExactly(
             JellyfinLibrary(id = "abc", name = "Music", collectionType = "music"),

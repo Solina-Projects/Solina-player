@@ -6,6 +6,7 @@ import com.google.common.truth.Truth.assertThat
 import app.solina.player.data.database.JellyfinDao
 import app.solina.player.data.database.MusicDao
 import app.solina.player.data.network.jellyfin.JellyfinApiService
+import app.solina.player.data.rust.CoreEngines
 import app.solina.player.data.preferences.UserPreferencesRepository
 import io.mockk.coEvery
 import io.mockk.every
@@ -43,8 +44,8 @@ class JellyfinRepositoryFullSyncTest {
 
     private val api: JellyfinApiService = mockk(relaxed = true) {
         coEvery { getUserViews() } returns Result.success(emptyList())
-        coEvery { getMusicItems(any(), any(), any()) } returns Result.success(0 to emptyList())
-        coEvery { getPlaylists() } returns Result.success(emptyList())
+        coEvery { getMusicItems(any(), any(), any()) } returns Result.success(CoreEngines.CloudPage(emptyList(), 0, 0))
+        coEvery { getPlaylists() } returns Result.success(CoreEngines.CloudPage(emptyList(), 0))
     }
 
     private val jellyfinDao: JellyfinDao = mockk(relaxed = true) {
