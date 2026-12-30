@@ -2213,7 +2213,7 @@ object CoreEngines {
             val order = IntArray(r.count(1_000_000)) { r.i32() }
             require(order.size == size)
             val seen = BooleanArray(size)
-            for index in order) {
+            for (index in order) {
                 require(index in 0 until size && !seen[index])
                 seen[index] = true
             }
@@ -2382,7 +2382,7 @@ object CoreEngines {
             List(r.count(500_000)) {
                 List(r.count(500_000)) { r.i32() }.also { group ->
                     require(group.size > 1)
-                    for index in group) {
+                    for (index in group) {
                         require(index in songs.indices && !seen[index])
                         seen[index] = true
                     }
