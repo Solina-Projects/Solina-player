@@ -14,6 +14,7 @@ pub mod cloud;
 pub mod intent;
 pub mod json;
 pub mod metadata;
+pub mod metadata_write;
 pub mod mix;
 pub mod mix_tables;
 pub mod mix_unicode;
@@ -1674,6 +1675,89 @@ pub fn dispatch(op: i32, input: &[u8]) -> Option<Vec<u8>> {
         38 => return queue::dispatch_queue(&mut r),
         // 39: duplicate/scan classification bundle (sub-kind byte; see scan.rs).
         39 => return scan::dispatch_scan(&mut r),
+        // 40: metadata tag-segment rewrite (see metadata_write.rs).
+        // Input: kind u8 (1 ID3, 2 FLAC, 3 MP4 moov), segment bytes,
+        // segment file offset i64, then the edit: title/artist/album
+        // strings, albumArtist opt-string, composer/genre/lyrics
+        // strings, track i32, disc i32 (-1 = none), ReplayGain track /
+        // album updates (tag u8: 0 keep, 1 clear, 2 set + string),
+        // rating update (tag u8, set carries a u8), custom fields
+        // (count, key string, opt-string value), cover (tag u8: 0 keep,
+        // 1 delete, 2 set + bytes + mime string).
+        // Output: bool rewritten; when true the new segment bytes, when
+        // false a refusal reason string for the log. Kotlin routes a
+        // refusal to the library writers; it is not an error.
+        40 => {
+            fn read_update(r: &mut Reader) -> Option<metadata_write::Update<String>> {
+                match r.u8()? {
+                    0 => Some(metadata_write::Update::Keep),
+                    1 => Some(metadata_write::Update::Clear),
+                    2 => Some(metadata_write::Update::Set(r.string()?)),
+                    _ => None,
+                }
+            }
+            let kind = r.u8()?;
+            let segment = r.bytes()?.to_vec();
+            let segment_offset = r.i64()?;
+            if segment_offset < 0 {
+                return None;
+            }
+            let edit = metadata_write::TagEdit {
+                title: r.string()?,
+                artist: r.string()?,
+                album: r.string()?,
+                album_artist: r.opt_string()?,
+                composer: r.string()?,
+                genre: r.string()?,
+                lyrics: r.string()?,
+                track: r.i32()?,
+                disc: match r.i32()? {
+                    -1 => None,
+                    value => Some(value),
+                },
+                replaygain_track: read_update(&mut r)?,
+                replaygain_album: read_update(&mut r)?,
+                rating: match r.u8()? {
+                    0 => metadata_write::Update::Keep,
+                    1 => metadata_write::Update::Clear,
+                    2 => metadata_write::Update::Set(r.u8()?),
+                    _ => return None,
+                },
+                custom: {
+                    let n = r.count(metadata_write::MAX_CUSTOM_FIELDS as u32)?;
+                    let mut fields = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        fields.push((r.string()?, r.opt_string()?));
+                    }
+                    fields
+                },
+                cover: match r.u8()? {
+                    0 => metadata_write::CoverUpdate::Keep,
+                    1 => metadata_write::CoverUpdate::Delete,
+                    2 => metadata_write::CoverUpdate::Set {
+                        bytes: r.bytes()?.to_vec(),
+                        mime: r.string()?,
+                    },
+                    _ => return None,
+                },
+            };
+            let result = match kind {
+                1 => metadata_write::rewrite_id3(&segment, &edit),
+                2 => metadata_write::rewrite_flac(&segment, &edit),
+                3 => metadata_write::rewrite_mp4_moov(&segment, segment_offset as u64, &edit),
+                _ => return None,
+            };
+            match result {
+                Ok(new_segment) => {
+                    w.bool(true);
+                    w.bytes(&new_segment);
+                }
+                Err(refusal) => {
+                    w.bool(false);
+                    w.string(refusal.0);
+                }
+            }
+        }
         _ => return None,
     }
     Some(w.buf)

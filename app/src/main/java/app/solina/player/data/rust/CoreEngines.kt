@@ -203,6 +203,94 @@ object CoreEngines {
         }.getOrNull()
     }
 
+    /**
+     * One metadata edit for [rewriteTagSegment]. Update tags are
+     * 0 = keep, 1 = clear, 2 = set (with the value). A null/blank
+     * [albumArtist] keeps the existing value; blank
+     * composer/genre/lyrics/artist/album deletes the field; track 0 is
+     * written as "0"; a null [disc] deletes. Custom field values of
+     * null remove the field. Cover tag 2 carries [coverBytes] and
+     * [coverMimeType].
+     */
+    class TagEdit(
+        val title: String,
+        val artist: String,
+        val album: String,
+        val albumArtist: String?,
+        val composer: String,
+        val genre: String,
+        val lyrics: String,
+        val track: Int,
+        val disc: Int?,
+        val replayGainTrackTag: Int,
+        val replayGainTrackValue: String?,
+        val replayGainAlbumTag: Int,
+        val replayGainAlbumValue: String?,
+        val ratingTag: Int,
+        val ratingValue: Int,
+        val customFields: List<Pair<String, String?>>,
+        val coverTag: Int,
+        val coverBytes: ByteArray?,
+        val coverMimeType: String,
+    )
+
+    /**
+     * Rewrite only the tag segment of a file in Rust (see
+     * `metadata_write.rs`): kind 1 = ID3v2 tag (empty segment creates a
+     * fresh tag), 2 = FLAC metadata blocks, 3 = MP4 `moov` atom, with
+     * [segmentOffset] the segment's byte offset in the file (needed for
+     * MP4 chunk-offset shifting). Returns the new segment bytes, or
+     * null when Rust refuses the structure — the caller then routes the
+     * edit to the library writers, which remain the path for everything
+     * Rust does not prove safe (WAV/OGG/AIFF/Opus, MP4 rating, unusual
+     * structures). The caller streams the rest of the file unchanged
+     * around the returned segment.
+     */
+    fun rewriteTagSegment(
+        kind: Int,
+        segment: ByteArray,
+        segmentOffset: Long,
+        edit: TagEdit,
+    ): ByteArray? {
+        val writer = CoreWriter()
+            .u8(kind)
+            .bytes(segment)
+            .i64(segmentOffset)
+            .string(edit.title)
+            .string(edit.artist)
+            .string(edit.album)
+            .optString(edit.albumArtist)
+            .string(edit.composer)
+            .string(edit.genre)
+            .string(edit.lyrics)
+            .i32(edit.track)
+            .i32(edit.disc ?: -1)
+        fun writeUpdate(tag: Int, value: String?) {
+            writer.u8(tag)
+            if (tag == 2) writer.string(value ?: "")
+        }
+        writeUpdate(edit.replayGainTrackTag, edit.replayGainTrackValue)
+        writeUpdate(edit.replayGainAlbumTag, edit.replayGainAlbumValue)
+        writer.u8(edit.ratingTag)
+        if (edit.ratingTag == 2) writer.u8(edit.ratingValue)
+        writer.i32(edit.customFields.size)
+        edit.customFields.forEach { (key, value) -> writer.string(key).optString(value) }
+        writer.u8(edit.coverTag)
+        if (edit.coverTag == 2) {
+            writer.bytes(edit.coverBytes ?: ByteArray(0)).string(edit.coverMimeType)
+        }
+        val out = SolinaCore.call(SolinaCore.OP_METADATA_WRITE, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            if (r.bool()) {
+                r.bytes()
+            } else {
+                Timber.tag("CoreEngines").d("Rust metadata rewrite refused: %s", r.string())
+                null
+            }
+        }.getOrNull()
+    }
+
     // -- Sort / search ------------------------------------------------------
 
     /** kind: 0 sort key, 1 search text, 2 folder key, 3 file-name key. */

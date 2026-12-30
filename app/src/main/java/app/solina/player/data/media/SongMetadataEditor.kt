@@ -66,6 +66,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.io.RandomAccessFile
 import java.util.Locale
 
 private const val TAG = "SongMetadataEditor"
@@ -103,6 +104,9 @@ private const val REPLAYGAIN_TRACK_GAIN_KEY = "REPLAYGAIN_TRACK_GAIN"
 private const val REPLAYGAIN_ALBUM_GAIN_KEY = "REPLAYGAIN_ALBUM_GAIN"
 private const val MP4_REVERSE_DNS_ISSUER = "com.apple.iTunes"
 private const val METADATA_RECOVERY_DIR = "metadata_recovery"
+
+/** Matches `MAX_SEGMENT_BYTES` in the Rust metadata writer. */
+private const val MAX_RUST_TAG_SEGMENT_BYTES = 48L * 1024 * 1024
 
 private sealed interface ReplayGainUpdate {
     data object Keep : ReplayGainUpdate
@@ -420,7 +424,37 @@ class SongMetadataEditor(
                 val fileExists = finalFilePath.isNotBlank() && File(finalFilePath).exists()
 
                 val runPipeline: (String) -> Boolean = { path ->
-                    if (useVorbisJavaPrimary) {
+                    // Rust rewrites only the tag segment for MP3/FLAC/MP4
+                    // (hi-res FLAC included: STREAMINFO is preserved
+                    // verbatim) and refuses any structure it does not fully
+                    // understand; a refusal falls through to the library
+                    // routing below unchanged. WAV/OGG/AIFF/Opus stay with
+                    // the libraries entirely.
+                    val rustResult = if (effectiveExtension in setOf("mp3", "flac", "m4a", "m4b", "mp4")) {
+                        updateFileMetadataWithRust(
+                            filePath = path,
+                            song = WriteBackTarget(songId, finalFilePath).takeIf { path == finalFilePath },
+                            effectiveExtension = effectiveExtension,
+                            newTitle = newTitle,
+                            newArtist = newArtist,
+                            newAlbum = newAlbum,
+                            newAlbumArtist = newAlbumArtist,
+                            newComposer = newComposer,
+                            newGenre = trimmedGenre,
+                            newLyrics = trimmedLyrics,
+                            newTrackNumber = newTrackNumber,
+                            newDiscNumber = newDiscNumber,
+                            replayGainTrackUpdate = replayGainTrackUpdate,
+                            replayGainAlbumUpdate = replayGainAlbumUpdate,
+                            customMetadataChanges = validatedCustomMetadataChanges,
+                            coverArtUpdate = coverArtUpdate
+                        )
+                    } else {
+                        null
+                    }
+                    if (rustResult != null) {
+                        rustResult
+                    } else if (useVorbisJavaPrimary) {
                         Timber.tag(TAG).d("METADATA_EDIT: Using VorbisJava Opus writer for $effectiveExtension: $path")
                         updateFileMetadataWithVorbisJava(
                             filePath = path,
@@ -880,7 +914,10 @@ class SongMetadataEditor(
 
     /**
      * FLAC files with high sample rates (>96kHz) or bit depths (>24bit) can cause issues with TagLib.
-     * This function detects such files and logs warnings.
+     * This function detects such files and logs warnings. The Rust writer
+     * covers hi-res FLAC directly (STREAMINFO is preserved verbatim), so
+     * this now only steers the library fallback for files Rust refuses:
+     * those go to JAudioTagger instead of TagLib's silent skip.
      */
     private fun isProblematicFlacFile(filePath: String): FlacAnalysisResult {
         val extension = filePath.substringAfterLast('.', "").lowercase(Locale.ROOT)
@@ -988,6 +1025,251 @@ class SongMetadataEditor(
         } catch (e: Exception) {
             Timber.tag(TAG).w(e, "Container detection failed for $filePath")
             DetectedContainer.UNKNOWN
+        }
+    }
+
+    /**
+     * Rust tag-segment rewrite for MP3/FLAC/MP4. Returns true when the
+     * edit was written, or null when Rust refused the file's structure
+     * (or anything failed before the original was touched), in which
+     * case the caller routes the edit to the library writers. Rust
+     * transforms only the tag segment; the audio remainder is streamed
+     * unchanged around it into a temp copy that goes through the same
+     * [replaceFileContentSafely] write-back as every other writer.
+     * [song] is set when [filePath] is the user's song rather than a
+     * temp copy of it.
+     */
+    private fun updateFileMetadataWithRust(
+        filePath: String,
+        song: WriteBackTarget?,
+        effectiveExtension: String,
+        newTitle: String,
+        newArtist: String,
+        newAlbum: String,
+        newAlbumArtist: String?,
+        newComposer: String?,
+        newGenre: String,
+        newLyrics: String,
+        newTrackNumber: Int,
+        newDiscNumber: Int?,
+        replayGainTrackUpdate: ReplayGainUpdate,
+        replayGainAlbumUpdate: ReplayGainUpdate,
+        customMetadataChanges: CustomMetadataChanges,
+        coverArtUpdate: CoverArtUpdate?
+    ): Boolean? {
+        val file = File(filePath)
+        if (!file.exists()) return null
+        val (kind, segmentStart, segmentEnd) =
+            locateTagSegment(file, effectiveExtension) ?: return null
+        val segmentLength = segmentEnd - segmentStart
+        val coverBytes = coverArtUpdate?.bytes
+        if (segmentLength > MAX_RUST_TAG_SEGMENT_BYTES ||
+            segmentLength + (coverBytes?.size ?: 0) > MAX_RUST_TAG_SEGMENT_BYTES
+        ) {
+            Timber.tag(TAG).d("METADATA_EDIT: Tag segment too large for Rust rewrite: $filePath")
+            return null
+        }
+        val segment = try {
+            RandomAccessFile(file, "r").use { raf ->
+                val bytes = ByteArray(segmentLength.toInt())
+                raf.seek(segmentStart)
+                raf.readFully(bytes)
+                bytes
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "METADATA_EDIT: Could not read tag segment of $filePath")
+            return null
+        }
+        fun replayGainTag(update: ReplayGainUpdate): Pair<Int, String?> = when (update) {
+            ReplayGainUpdate.Keep -> 0 to null
+            ReplayGainUpdate.Clear -> 1 to null
+            is ReplayGainUpdate.Set -> 2 to update.formattedValue
+        }
+        val (rgTrackTag, rgTrackValue) = replayGainTag(replayGainTrackUpdate)
+        val (rgAlbumTag, rgAlbumValue) = replayGainTag(replayGainAlbumUpdate)
+        val (ratingTag, ratingValue) = when (val rating = customMetadataChanges.rating) {
+            MetadataValueUpdate.Keep -> 0 to 0
+            MetadataValueUpdate.Clear -> 1 to 0
+            is MetadataValueUpdate.Set -> 2 to rating.value
+        }
+        val coverTag = when {
+            coverArtUpdate == null -> 0
+            coverArtUpdate.isDeletion -> 1
+            coverBytes != null -> 2
+            else -> 0
+        }
+        val newSegment = CoreEngines.rewriteTagSegment(
+            kind = kind,
+            segment = segment,
+            segmentOffset = segmentStart,
+            edit = CoreEngines.TagEdit(
+                title = newTitle,
+                artist = newArtist,
+                album = newAlbum,
+                albumArtist = newAlbumArtist,
+                composer = newComposer ?: "",
+                genre = newGenre,
+                lyrics = newLyrics,
+                track = newTrackNumber,
+                disc = newDiscNumber,
+                replayGainTrackTag = rgTrackTag,
+                replayGainTrackValue = rgTrackValue,
+                replayGainAlbumTag = rgAlbumTag,
+                replayGainAlbumValue = rgAlbumValue,
+                ratingTag = ratingTag,
+                ratingValue = ratingValue,
+                customFields = customMetadataChanges.fields.map { it.key to it.value },
+                coverTag = coverTag,
+                coverBytes = coverBytes,
+                coverMimeType = coverArtUpdate?.mimeType ?: "image/jpeg"
+            )
+        ) ?: return null
+
+        var tempFile: File? = null
+        return try {
+            tempFile = File(
+                context.cacheDir,
+                "metadata_edit_rust_${System.nanoTime()}.$effectiveExtension"
+            )
+            RandomAccessFile(file, "r").use { raf ->
+                FileOutputStream(tempFile).use { out ->
+                    copyFileRange(raf, out, 0, segmentStart)
+                    out.write(newSegment)
+                    copyFileRange(raf, out, segmentEnd, file.length())
+                    out.fd.sync()
+                }
+            }
+            replaceFileContentSafely(tempFile, file, song)
+            Timber.tag(TAG).d("METADATA_EDIT: Rust tag rewrite succeeded for $filePath")
+            true
+        } catch (e: MetadataWriteInterruptedException) {
+            throw e
+        } catch (e: Exception) {
+            // The original is untouched until replaceFileContentSafely,
+            // and that stages a pending write-back before truncating, so
+            // falling through to the library writers is safe here.
+            Timber.tag(TAG).w(e, "METADATA_EDIT: Rust tag rewrite failed for $filePath; using library writer")
+            null
+        } finally {
+            if (tempFile != null && tempFile.exists() && !tempFile.delete()) {
+                Timber.tag(TAG).w("METADATA_EDIT: Could not delete temp file ${tempFile.absolutePath}")
+            }
+        }
+    }
+
+    private fun copyFileRange(raf: RandomAccessFile, out: OutputStream, start: Long, end: Long) {
+        raf.seek(start)
+        val buffer = ByteArray(64 * 1024)
+        var remaining = end - start
+        while (remaining > 0) {
+            val read = raf.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+            if (read <= 0) throw IOException("Unexpected end of file while copying audio data")
+            out.write(buffer, 0, read)
+            remaining -= read
+        }
+    }
+
+    /**
+     * Locate the tag segment Rust may rewrite: `(kind, start, end)` with
+     * kind 1 = ID3v2 tag (empty when the MP3 provably starts with MPEG
+     * frame sync), 2 = FLAC metadata blocks, 3 = MP4 `moov` atom. Null
+     * for anything that does not tile cleanly; Rust re-validates the
+     * segment itself and refuses what it does not understand.
+     */
+    private fun locateTagSegment(file: File, effectiveExtension: String): Triple<Int, Long, Long>? {
+        return try {
+            RandomAccessFile(file, "r").use { raf ->
+                val fileLength = raf.length()
+                when (effectiveExtension) {
+                    "mp3" -> {
+                        if (fileLength < 3) return@use null
+                        val header = ByteArray(minOf(10L, fileLength).toInt())
+                        raf.readFully(header)
+                        when {
+                            header.size >= 10 &&
+                                header[0] == 'I'.code.toByte() &&
+                                header[1] == 'D'.code.toByte() &&
+                                header[2] == '3'.code.toByte() -> {
+                                val sizeBytes = header.copyOfRange(6, 10)
+                                if (sizeBytes.any { it < 0 }) return@use null
+                                val tagSize = sizeBytes.fold(0L) { acc, byte ->
+                                    (acc shl 7) or (byte.toLong() and 0x7F)
+                                }
+                                val end = 10 + tagSize
+                                if (end > fileLength) null else Triple(1, 0L, end)
+                            }
+                            header.size >= 2 &&
+                                header[0] == 0xFF.toByte() &&
+                                (header[1].toInt() and 0xE0) == 0xE0 ->
+                                Triple(1, 0L, 0L)
+                            else -> null
+                        }
+                    }
+                    "flac" -> {
+                        if (fileLength < 8) return@use null
+                        val magic = ByteArray(4)
+                        raf.readFully(magic)
+                        if (!magic.contentEquals(byteArrayOf('f'.code.toByte(), 'L'.code.toByte(), 'a'.code.toByte(), 'C'.code.toByte()))) {
+                            return@use null
+                        }
+                        var pos = 4L
+                        var blocks = 0
+                        while (true) {
+                            if (pos + 4 > fileLength || ++blocks > 128) return@use null
+                            raf.seek(pos)
+                            val blockHeader = ByteArray(4)
+                            raf.readFully(blockHeader)
+                            val blockLength = ((blockHeader[1].toLong() and 0xFF) shl 16) or
+                                ((blockHeader[2].toLong() and 0xFF) shl 8) or
+                                (blockHeader[3].toLong() and 0xFF)
+                            pos += 4 + blockLength
+                            if (pos > fileLength) return@use null
+                            if (blockHeader[0].toInt() and 0x80 != 0) break
+                        }
+                        Triple(2, 0L, pos)
+                    }
+                    else -> {
+                        // MP4 family: walk top-level atoms to the single moov.
+                        var pos = 0L
+                        var first = true
+                        var moov: Triple<Int, Long, Long>? = null
+                        var atoms = 0
+                        while (pos < fileLength) {
+                            if (pos + 8 > fileLength || ++atoms > 10_000) return@use null
+                            raf.seek(pos)
+                            val atomHeader = ByteArray(8)
+                            raf.readFully(atomHeader)
+                            val size32 = atomHeader.copyOfRange(0, 4)
+                                .fold(0L) { acc, byte -> (acc shl 8) or (byte.toLong() and 0xFF) }
+                            val type = String(atomHeader, 4, 4, Charsets.ISO_8859_1)
+                            val atomLength = when (size32) {
+                                1L -> {
+                                    if (pos + 16 > fileLength) return@use null
+                                    val large = ByteArray(8)
+                                    raf.readFully(large)
+                                    large.fold(0L) { acc, byte ->
+                                        (acc shl 8) or (byte.toLong() and 0xFF)
+                                    }
+                                }
+                                0L -> fileLength - pos
+                                else -> size32
+                            }
+                            if (atomLength < 8 || pos + atomLength > fileLength) return@use null
+                            if (first && type != "ftyp") return@use null
+                            if (type == "moov") {
+                                if (moov != null || size32 == 0L) return@use null
+                                moov = Triple(3, pos, pos + atomLength)
+                            }
+                            first = false
+                            pos += atomLength
+                        }
+                        moov
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Timber.tag(TAG).w(e, "METADATA_EDIT: Could not locate tag segment in ${file.path}")
+            null
         }
     }
 

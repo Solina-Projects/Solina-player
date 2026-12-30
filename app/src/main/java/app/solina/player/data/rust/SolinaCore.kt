@@ -53,6 +53,7 @@ object SolinaCore {
     const val OP_JELLYFIN_PARSE = 37
     const val OP_QUEUE = 38
     const val OP_SCAN = 39
+    const val OP_METADATA_WRITE = 40
 
     /** Must match `audio::STATE_LEN` in the Rust crate. */
     const val AUDIO_STATE_LEN = 512
