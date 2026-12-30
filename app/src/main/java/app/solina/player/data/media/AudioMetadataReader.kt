@@ -7,7 +7,6 @@ import androidx.annotation.VisibleForTesting
 import com.kyant.taglib.TagLib
 import app.solina.player.data.diagnostics.PerformanceMetrics
 import app.solina.player.data.rust.CoreEngines
-import app.solina.player.utils.GenreParser
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
 import org.jaudiotagger.tag.flac.FlacTag
@@ -47,6 +46,9 @@ data class AudioMetadata(
 private val MBID_REGEX =
     Regex("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", RegexOption.IGNORE_CASE)
 
+/** Bare ID3v1 genre code (e.g. "(17)") as left unresolved by the Rust engine. */
+private val ID3V1_GENRE_CODE_REGEX = Regex("""\(\d+\)""")
+
 /**
  * Returns the first well-formed MusicBrainz identifier among tag values. Some taggers join
  * multiple artist IDs into one value ("id1; id2" or "id1/id2"), so each value is split first.
@@ -64,7 +66,7 @@ internal fun firstMusicBrainzId(values: Iterable<String?>?): String? =
  * Normalizes values read from repeated metadata fields without changing their source order.
  *
  * Vorbis comments and some ID3 writers can store ARTIST more than once. Keeping this helper
- * format-agnostic lets both TagLib's property map and JAudioTagger's field list use the exact
+ * format-agnostic lets callers that collect artist values from several sources use the exact
  * same case-insensitive de-duplication policy.
  */
 internal fun normalizeArtistMetadataValues(
@@ -92,7 +94,7 @@ object AudioMetadataReader {
     private const val TAG = "AudioMetadataReader"
 
     /**
-     * Per-file diagnostic logging (TagLib property maps, parsed fields, fallback hits) runs on
+     * Per-file diagnostic logging (TagLib property maps, parsed fields, kept-item hits) runs on
      * the library-scan hot path, and each line interpolates the file name and, in one case, the
      * whole TagLib property-key set. The templates are built before Timber checks whether the
      * line is loggable, so it is gated off entirely. Flip to true only when actively diagnosing
@@ -137,27 +139,13 @@ object AudioMetadataReader {
                     Timber.tag(TAG).d("TagLib propertyMap keys for ${file.name}: ${propertyMap.keys}")
                 }
 
-                val title = propertyMap["TITLE"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                val artists = normalizeArtistMetadataValues(propertyMap["ARTIST"]?.asIterable())
-                val artist = artists.firstOrNull()
-                val albumArtist = propertyMap["ALBUMARTIST"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                    ?: propertyMap["ALBUM ARTIST"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                    ?: propertyMap["BAND"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                val album = propertyMap["ALBUM"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                // GENRE is multi-valued (ID3v2.4 lists, repeated Vorbis fields); keep every value.
-                val genre = GenreParser.joinValues(propertyMap["GENRE"]?.asIterable() ?: emptyList())
-                val composer = propertyMap["COMPOSER"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                    ?: propertyMap["TCOM"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                val lyrics = sequenceOf("LYRICS", "SYNCEDLYRICS", "TTML", "UNSYNCEDLYRICS")
-                    .firstNotNullOfOrNull { key -> propertyMap[key]?.firstOrNull { it.isNotBlank() } }
-                val trackString = propertyMap["TRACKNUMBER"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                    ?: propertyMap["TRACK"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                val trackNumber = trackString?.substringBefore('/')?.toIntOrNull()
-                val discString = propertyMap["DISCNUMBER"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                    ?: propertyMap["DISC"]?.firstOrNull()?.takeIf { it.isNotBlank() }
-                val discNumber = discString?.substringBefore('/')?.toIntOrNull()
-                val year = propertyMap["DATE"]?.firstOrNull()?.takeIf { it.isNotBlank() }?.take(4)?.toIntOrNull()
-                    ?: propertyMap["YEAR"]?.firstOrNull()?.takeIf { it.isNotBlank() }?.toIntOrNull()
+                // TagLib's property map is kept only for fields the Rust TagFields
+                // does not carry: ReplayGain, MusicBrainz IDs (ID3 UFID/TXXX, MP4
+                // freeform atoms and Vorbis comments all map to these keys), rating
+                // and editable custom fields (including MP4 freeform atoms).
+                // Title/artist/album/albumArtist/genre/composer/lyrics/track/disc/
+                // year come solely from the Rust engine below; there is no Kotlin
+                // extraction of those fields for Rust-covered containers.
                 val replayGainTrackGainDb = extractReplayGainDb(
                     propertyMap = propertyMap,
                     keys = listOf("REPLAYGAIN_TRACK_GAIN", "REPLAYGAIN_TRACK_GAIN_DB", "R128_TRACK_GAIN")
@@ -166,7 +154,6 @@ object AudioMetadataReader {
                     propertyMap = propertyMap,
                     keys = listOf("REPLAYGAIN_ALBUM_GAIN", "REPLAYGAIN_ALBUM_GAIN_DB", "R128_ALBUM_GAIN")
                 )
-                // TagLib maps ID3 UFID/TXXX, MP4 freeform atoms and Vorbis comments to these keys.
                 val mbRecordingId = firstMusicBrainzId(propertyMap["MUSICBRAINZ_TRACKID"]?.asIterable())
                 val mbReleaseId = firstMusicBrainzId(propertyMap["MUSICBRAINZ_ALBUMID"]?.asIterable())
                 val mbArtistId = firstMusicBrainzId(propertyMap["MUSICBRAINZ_ARTISTID"]?.asIterable())
@@ -184,10 +171,6 @@ object AudioMetadataReader {
                     emptyList()
                 }
 
-                if (VERBOSE_LOGGING) {
-                    Timber.tag(TAG).d("TagLib result for ${file.name}: title=$title, artist=$artist, album=$album, genre=$genre")
-                }
-
                 val artwork = if (readArtwork) {
                     val pictures = TagLib.getPictures(fd.detachFd())
                     pictures.firstOrNull()?.let { picture ->
@@ -202,19 +185,28 @@ object AudioMetadataReader {
                     null
                 }
 
-                // Custom metadata always goes through JAudioTagger, but only a TagLib gap counts as
-                // a fallback in the performance report.
-                val tagLibIncomplete = title == null || artist == null || (readArtwork && artwork == null)
-                // Rust metadata engine fills TagLib gaps before JAudioTagger.
-                val rustFallback = if (tagLibIncomplete) readWithRustCore(file) else null
-                val rustIncomplete = (title ?: rustFallback?.title) == null ||
-                    (artist ?: rustFallback?.artist) == null ||
-                    (readArtwork && artwork == null)
-                val fallback = if ((tagLibIncomplete && rustIncomplete) || readCustomMetadata) {
-                    if (tagLibIncomplete) {
-                        if (VERBOSE_LOGGING) {
-                            Timber.tag(TAG).d("TagLib incomplete for ${file.name}, trying JAudioTagger fallback...")
-                        }
+                // Rust is the sole source of the covered tag fields. On native
+                // failure, an unrecognised container or a malformed tag header it
+                // returns null and those fields stay empty/null (logged in
+                // readWithRustCore); no Kotlin parser fills them in.
+                val rust = readWithRustCore(file)
+                if (VERBOSE_LOGGING) {
+                    Timber.tag(TAG).d(
+                        "Rust result for ${file.name}: title=${rust?.title}, " +
+                            "artist=${rust?.artist}, album=${rust?.album}, genre=${rust?.genre}"
+                    )
+                }
+                // Rust keeps a bare ID3v1/MP4-gnre genre code such as "(17)";
+                // resolving it to a genre-table name is Kotlin-only (JAudioTagger).
+                val genreNeedsTableName = rust?.genre?.let { ID3V1_GENRE_CODE_REGEX.matches(it) } == true
+                // JAudioTagger is kept only for items Rust does not carry: cover
+                // art TagLib missed, the ID3v1 genre-table name, and (for custom
+                // metadata) rating/MusicBrainz IDs plus header duration/bitrate/
+                // sample rate. It never supplies the covered tag fields.
+                val needsJAudioTagger = (readArtwork && artwork == null) ||
+                    genreNeedsTableName || readCustomMetadata
+                val keptItems = if (needsJAudioTagger) {
+                    if ((readArtwork && artwork == null) || genreNeedsTableName) {
                         PerformanceMetrics.increment(PerformanceMetrics.Counters.METADATA_FALLBACK_JAUDIOTAGGER)
                     }
                     readWithJAudioTagger(
@@ -223,33 +215,35 @@ object AudioMetadataReader {
                         readCustomMetadata = readCustomMetadata
                     )
                 } else null
-
-                val resolvedArtists = artists.ifEmpty { rustFallback?.artists.orEmpty() }
-                    .ifEmpty { fallback?.artists.orEmpty() }
+                val genre = if (genreNeedsTableName) {
+                    keptItems?.genre?.takeIf { !ID3V1_GENRE_CODE_REGEX.matches(it) } ?: rust?.genre
+                } else {
+                    rust?.genre
+                }
 
                 AudioMetadata(
-                    title = title ?: rustFallback?.title ?: fallback?.title,
-                    artist = resolvedArtists.firstOrNull() ?: artist ?: fallback?.artist,
-                    artists = resolvedArtists,
-                    albumArtist = albumArtist ?: rustFallback?.albumArtist ?: fallback?.albumArtist,
-                    album = album ?: rustFallback?.album ?: fallback?.album,
-                    genre = genre ?: rustFallback?.genre ?: fallback?.genre,
-                    composer = composer ?: rustFallback?.composer ?: fallback?.composer,
-                    lyrics = lyrics ?: rustFallback?.lyrics ?: fallback?.lyrics,
-                    durationMs = durationMs ?: fallback?.durationMs,
-                    trackNumber = trackNumber ?: rustFallback?.trackNumber ?: fallback?.trackNumber,
-                    discNumber = discNumber ?: rustFallback?.discNumber ?: fallback?.discNumber,
-                    year = year ?: rustFallback?.year ?: fallback?.year,
-                    bitrate = bitrate ?: fallback?.bitrate,
-                    sampleRate = sampleRate ?: fallback?.sampleRate,
-                    artwork = artwork ?: fallback?.artwork,
-                    replayGainTrackGainDb = replayGainTrackGainDb ?: fallback?.replayGainTrackGainDb,
-                    replayGainAlbumGainDb = replayGainAlbumGainDb ?: fallback?.replayGainAlbumGainDb,
-                    rating = fallback?.rating ?: propertyMapRating,
-                    customFields = customFields.ifEmpty { fallback?.customFields.orEmpty() },
-                    mbRecordingId = mbRecordingId ?: fallback?.mbRecordingId,
-                    mbReleaseId = mbReleaseId ?: fallback?.mbReleaseId,
-                    mbArtistId = mbArtistId ?: fallback?.mbArtistId
+                    title = rust?.title,
+                    artist = rust?.artist,
+                    artists = rust?.artists.orEmpty(),
+                    albumArtist = rust?.albumArtist,
+                    album = rust?.album,
+                    genre = genre,
+                    composer = rust?.composer,
+                    lyrics = rust?.lyrics,
+                    durationMs = durationMs ?: keptItems?.durationMs,
+                    trackNumber = rust?.trackNumber,
+                    discNumber = rust?.discNumber,
+                    year = rust?.year,
+                    bitrate = bitrate ?: keptItems?.bitrate,
+                    sampleRate = sampleRate ?: keptItems?.sampleRate,
+                    artwork = artwork ?: keptItems?.artwork,
+                    replayGainTrackGainDb = replayGainTrackGainDb,
+                    replayGainAlbumGainDb = replayGainAlbumGainDb,
+                    rating = keptItems?.rating ?: propertyMapRating,
+                    customFields = customFields,
+                    mbRecordingId = mbRecordingId ?: keptItems?.mbRecordingId,
+                    mbReleaseId = mbReleaseId ?: keptItems?.mbReleaseId,
+                    mbArtistId = mbArtistId ?: keptItems?.mbArtistId
                 )
             }
         } catch (error: Exception) {
@@ -264,9 +258,13 @@ object AudioMetadataReader {
     }
 
     /**
-     * Rust metadata engine (ID3/FLAC/Ogg/MP4 tag parsing). Reads the whole
-     * file up to 32 MB, otherwise the first 8 MB where tags normally live.
-     * Returns null when native is unavailable or no tags were found.
+     * Rust metadata engine (ID3v2/FLAC/Ogg/MP4/WAV tag parsing), the sole
+     * source of title/artist/album/albumArtist/genre/composer/lyrics/track/
+     * disc/year. Reads the whole file up to 32 MB, otherwise the first 8 MB
+     * where tags normally live. Returns null — leaving those fields empty,
+     * with no Kotlin parser behind it — when the file cannot be read, the
+     * native core is unavailable, the container is unrecognised, or the tag
+     * header is malformed; the reason is logged.
      */
     internal fun readWithRustCore(file: File): AudioMetadata? {
         val bytes = runCatching {
@@ -285,8 +283,26 @@ object AudioMetadataReader {
                 }
                 buffer.copyOf(total)
             }
+        }.onFailure { error ->
+            Timber.tag(TAG).w(error, "Rust metadata: cannot read ${file.name}; covered fields stay empty")
         }.getOrNull() ?: return null
-        val tags = CoreEngines.parseTags(bytes) ?: return null
+        val tags = CoreEngines.parseTags(bytes) ?: run {
+            // Distinguish native failure from a container Rust does not cover
+            // and from a recognised container with a malformed tag header.
+            when (val container = CoreEngines.detectContainer(bytes)) {
+                null -> Timber.tag(TAG).w(
+                    "Rust metadata engine unavailable for ${file.name}; covered fields stay empty"
+                )
+                0 -> if (VERBOSE_LOGGING) {
+                    Timber.tag(TAG).d("Rust metadata: unrecognised container in ${file.name}")
+                }
+                else -> Timber.tag(TAG).w(
+                    "Rust metadata: no readable tags in ${file.name} (container $container); " +
+                        "covered fields stay empty"
+                )
+            }
+            return null
+        }
         val artist = tags.artist?.takeIf { it.isNotBlank() }
         return AudioMetadata(
             title = tags.title?.takeIf { it.isNotBlank() },
@@ -308,10 +324,14 @@ object AudioMetadataReader {
     }
 
     /**
-     * Fallback reader using JAudioTagger for files where TagLib can't map ID3 frames.
-     * Called when TagLib leaves key metadata or requested artwork unresolved, or when custom
-     * metadata is requested. Artwork is decoded only when [readArtwork] is set, so library scans
-     * do not allocate multi-megabyte covers for poorly tagged files.
+     * JAudioTagger reader for the items the Rust engine does not carry: cover
+     * art, the ID3v1 genre-table name behind a bare "(17)" genre code, rating
+     * and MusicBrainz IDs (custom metadata), and header duration/bitrate/
+     * sample rate. The covered tag fields (title/artist/album/albumArtist/
+     * composer/lyrics/track/disc/year) are deliberately left empty here —
+     * Rust is their sole source, with no Kotlin fallback behind it. Artwork is
+     * decoded only when [readArtwork] is set, so library scans do not allocate
+     * multi-megabyte covers for poorly tagged files.
      */
     @VisibleForTesting
     internal fun readWithJAudioTagger(
@@ -331,33 +351,12 @@ object AudioMetadataReader {
                         "header=${header?.format}, sampleRate=${header?.sampleRateAsNumber}")
             }
 
-            val title = tag?.getFirst(FieldKey.TITLE)?.takeIf { it.isNotBlank() }
-            val artists = normalizeArtistMetadataValues(
-                runCatching { tag?.getAll(FieldKey.ARTIST) }.getOrNull(),
-                listOfNotNull(
-                    runCatching { tag?.getFirst(FieldKey.ARTIST) }
-                        .getOrNull()
-                        ?.takeIf { it.isNotBlank() }
-                )
-            )
-            val artist = artists.firstOrNull()
-            val albumArtist = tag?.getFirst(FieldKey.ALBUM_ARTIST)?.takeIf { it.isNotBlank() }
-            val album = tag?.getFirst(FieldKey.ALBUM)?.takeIf { it.isNotBlank() }
-            val genreValues = runCatching { tag?.getAll(FieldKey.GENRE) }.getOrNull().orEmpty()
-            // getFirst resolves ID3v1 numeric genres such as "(17)", so it reads a single value.
-            val genre = if (genreValues.size > 1) {
-                GenreParser.joinValues(genreValues)
-            } else {
-                tag?.getFirst(FieldKey.GENRE)?.takeIf { it.isNotBlank() }
-            }
-            val composer = tag?.getFirst(FieldKey.COMPOSER)?.takeIf { it.isNotBlank() }
-            val lyrics = tag?.getFirst(FieldKey.LYRICS)?.takeIf { it.isNotBlank() }
-            val trackNumber = tag?.getFirst(FieldKey.TRACK)?.takeIf { it.isNotBlank() }
-                ?.substringBefore('/')?.toIntOrNull()
-            val discNumber = tag?.getFirst(FieldKey.DISC_NO)?.takeIf { it.isNotBlank() }
-                ?.substringBefore('/')?.toIntOrNull()
-            val year = tag?.getFirst(FieldKey.YEAR)?.takeIf { it.isNotBlank() }
-                ?.take(4)?.toIntOrNull()
+            // getFirst resolves ID3v1 numeric genres such as "(17)" to the
+            // genre-table name; the caller only uses this when Rust left a
+            // bare numeric code, never as a genre source of its own.
+            val genre = runCatching { tag?.getFirst(FieldKey.GENRE) }
+                .getOrNull()
+                ?.takeIf { it.isNotBlank() }
             val rating = if (readCustomMetadata) {
                 val actualTagFamily = when (tag) {
                     is AbstractID3v2Tag, is WavTag -> MetadataTagFamily.ID3
@@ -393,23 +392,23 @@ object AudioMetadataReader {
             }
 
             if (VERBOSE_LOGGING) {
-                Timber.tag(TAG).d("JAudioTagger result for ${file.name}: title=$title, artist=$artist, " +
-                        "album=$album, genre=$genre, artwork=${artwork != null}")
+                Timber.tag(TAG).d("JAudioTagger result for ${file.name}: genre=$genre, " +
+                        "artwork=${artwork != null}")
             }
 
             AudioMetadata(
-                title = title,
-                artist = artist,
-                artists = artists,
-                albumArtist = albumArtist,
-                album = album,
+                title = null,
+                artist = null,
+                artists = emptyList(),
+                albumArtist = null,
+                album = null,
                 genre = genre,
-                composer = composer,
-                lyrics = lyrics,
+                composer = null,
+                lyrics = null,
                 durationMs = durationMs,
-                trackNumber = trackNumber,
-                discNumber = discNumber,
-                year = year,
+                trackNumber = null,
+                discNumber = null,
+                year = null,
                 bitrate = bitrate,
                 sampleRate = sampleRate,
                 artwork = artwork,
@@ -419,7 +418,7 @@ object AudioMetadataReader {
                 mbArtistId = mbid(FieldKey.MUSICBRAINZ_ARTISTID)
             )
         } catch (e: Exception) {
-            Timber.tag(TAG).e(e, "JAudioTagger fallback FAILED for: ${file.name}")
+            Timber.tag(TAG).e(e, "JAudioTagger kept-items read FAILED for: ${file.name}")
             null
         }
     }

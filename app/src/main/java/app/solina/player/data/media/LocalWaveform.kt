@@ -9,6 +9,7 @@ import android.net.Uri
 import app.solina.player.data.rust.CoreEngines
 import java.nio.ByteOrder
 import kotlinx.coroutines.*
+import timber.log.Timber
 
 /** Decode only on explicit request. Keep peaks, never the full PCM stream. */
 internal object LocalWaveform {
@@ -34,6 +35,7 @@ internal object LocalWaveform {
                 var eof = false
                 var idle = 0
                 var decoded = false
+                var nativeFailed = false
                 while (idle++ < 500) {
                     ensureActive()
                     check(android.os.SystemClock.elapsedRealtime() - started < 90000L)
@@ -60,17 +62,20 @@ internal object LocalWaveform {
                     if (info.size >= 2) {
                         val samples = checkNotNull(decoder.getOutputBuffer(output)).order(ByteOrder.nativeOrder()).asShortBuffer()
                         val bin = (info.presentationTimeUs.coerceIn(0L, duration) * bins.size / duration).toInt().coerceAtMost(bins.lastIndex)
-                        var peak = bins[bin]
                         val chunk = FloatArray(samples.remaining()) {
                             samples.get().toInt() / 32768f
                         }
+                        // Peaks come solely from the Rust engine; on native
+                        // failure the bin stays at its zero value and the UI
+                        // draws its minimum-height flat line for it.
                         val rustPeak = CoreEngines.waveformPeaks(chunk, 1)?.firstOrNull()
-                        peak = if (rustPeak != null) {
-                            maxOf(peak, rustPeak)
-                        } else {
-                            chunk.fold(peak) { acc, v -> maxOf(acc, kotlin.math.abs(v)) }
+                        if (rustPeak != null) {
+                            bins[bin] = maxOf(bins[bin], rustPeak)
+                        } else if (!nativeFailed) {
+                            nativeFailed = true
+                            Timber.tag("LocalWaveform")
+                                .w("Rust waveform engine unavailable; peaks stay zero")
                         }
-                        bins[bin] = peak
                         decoded = true
                     }
                     decoder.releaseOutputBuffer(output, false)

@@ -135,7 +135,21 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
-        unitTests.all { it.useJUnitPlatform() }
+        unitTests.all {
+            it.useJUnitPlatform()
+            // Rust engines are the sole implementation (no Kotlin fallback),
+            // so JVM unit tests load the host-built libsolina_core.so.
+            // CI builds it with `cargo build` before Gradle; locally run
+            // `cargo build --manifest-path rust/solina-core/Cargo.toml` once.
+            val hostRustLib = rootProject.file("rust/solina-core/target/debug")
+            if (hostRustLib.isDirectory) {
+                it.systemProperty(
+                    "java.library.path",
+                    hostRustLib.absolutePath + java.io.File.pathSeparator +
+                        (it.systemProperties["java.library.path"] ?: ""),
+                )
+            }
+        }
     }
 
     lint {
@@ -340,8 +354,8 @@ tasks.withType<Test> {
 
 // Rust core (rust/solina-core): build libsolina_core.so for the shipped ABIs
 // and stage it into src/main/jniLibs before packaging. Skippable for
-// Kotlin-only work with -Psolina.skipRust=true; the app then runs every
-// engine through its Kotlin fallback.
+// Kotlin-only work with -Psolina.skipRust=true; the Rust engines are the
+// sole implementation, so such a build has those features unavailable.
 val skipRust = providers.gradleProperty("solina.skipRust").getOrElse("false").toBoolean()
 val buildRustAndroid = tasks.register<Exec>("buildRustAndroid") {
     description = "Builds the Rust core .so for armeabi-v7a and arm64-v8a"

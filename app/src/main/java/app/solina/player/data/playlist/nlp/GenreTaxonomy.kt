@@ -198,10 +198,9 @@ object GenreTaxonomy {
         return null
     }
 
-    /** Coarse energy (0..1) implied by a genre tag, or null when the tag is unrecognized. */
+    /** Coarse energy (0..1) from the Rust genre engine only; null when unrecognized or native fails. */
     fun energyOf(normalizedGenre: String): Double? =
         CoreEngines.genreEnergy(normalizedGenre)?.div(100.0)
-            ?: resolve(normalizedGenre)?.energy
 
     /** The super-family of a genre tag, or null when unrecognized (i.e. "no evidence"). */
     fun familyOf(normalizedGenre: String): GenreFamily? = resolve(normalizedGenre)?.family

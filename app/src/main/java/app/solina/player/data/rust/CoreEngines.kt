@@ -6,9 +6,9 @@ import app.solina.player.data.model.SyncedLine
 import app.solina.player.data.model.SyncedWord
 
 /**
- * Typed wrappers over the Rust engines. Every function returns null when the
- * native core is unavailable or rejects the input; callers then run the
- * original Kotlin implementation unchanged.
+ * Typed wrappers over the Rust engines, the sole implementation of these
+ * operations. Every function returns null when the native core is
+ * unavailable or rejects the input; callers surface an empty/error result.
  */
 object CoreEngines {
 

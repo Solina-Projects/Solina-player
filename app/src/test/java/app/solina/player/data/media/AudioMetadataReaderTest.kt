@@ -62,24 +62,24 @@ class AudioMetadataReaderTest {
     }
 
     @Test
-    fun `JAudioTagger fallback skips embedded artwork when artwork is not requested`() {
+    fun `JAudioTagger path skips embedded artwork when artwork is not requested`() {
         val file = writeTaggedWav()
 
         val metadata = AudioMetadataReader.readWithJAudioTagger(file, readArtwork = false)
 
         assertNotNull(metadata)
-        assertEquals(TITLE, metadata!!.title)
+        assertNull(metadata!!.title) // covered fields are Rust-only
         assertNull(metadata.artwork)
     }
 
     @Test
-    fun `JAudioTagger fallback returns embedded artwork when artwork is requested`() {
+    fun `JAudioTagger path returns embedded artwork when artwork is requested`() {
         val file = writeTaggedWav()
 
         val metadata = AudioMetadataReader.readWithJAudioTagger(file, readArtwork = true)
 
         assertNotNull(metadata)
-        assertEquals(TITLE, metadata!!.title)
+        assertNull(metadata!!.title) // covered fields are Rust-only
         val artwork = metadata.artwork
         assertNotNull(artwork)
         assertArrayEquals(COVER_BYTES, artwork!!.bytes)

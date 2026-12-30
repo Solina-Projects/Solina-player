@@ -945,16 +945,19 @@ class SongMetadataEditor(
         FLAC("flac"),
         OGG_OPUS("opus"),
         OGG_VORBIS("ogg"),
-        OGG("ogg"),
         WAV("wav"),
         UNKNOWN("")
     }
 
     /**
-     * Detects the actual audio container by reading the file's magic bytes.
+     * Detects the actual audio container from the file's magic bytes, via the
+     * Rust metadata engine only; there is no Kotlin magic-byte fallback.
      * Many files in the wild have wrong extensions (e.g. MP4/M4A served as .mp3 by YouTube rippers
      * or remote-provider cache). Writing ID3v2 tags to an MP4 container corrupts it irreversibly, so the
      * tag-writing pipeline must route by real content, not by extension.
+     * Native failure, an unrecognised container (including a generic Ogg stream
+     * whose first packet is neither Opus nor Vorbis) and read errors all yield
+     * [DetectedContainer.UNKNOWN], so routing falls back to the file extension.
      */
     private fun detectContainerFormat(filePath: String): DetectedContainer {
         return try {
@@ -966,44 +969,19 @@ class SongMetadataEditor(
                     if (read <= 0) break
                     bytesRead += read
                 }
-                if (bytesRead < 4) return DetectedContainer.UNKNOWN
-                // Rust metadata engine first; Kotlin magic checks are fallback.
-                when (CoreEngines.detectContainer(header.copyOf(bytesRead))) {
-                    1 -> return DetectedContainer.MP3
-                    2 -> return DetectedContainer.FLAC
-                    3 -> return DetectedContainer.OGG_VORBIS
-                    4 -> return DetectedContainer.OGG_OPUS
-                    5 -> return DetectedContainer.MP4
-                    6 -> return DetectedContainer.WAV
-                }
-                when {
-                    header[0] == 'I'.code.toByte() &&
-                        header[1] == 'D'.code.toByte() &&
-                        header[2] == '3'.code.toByte() -> DetectedContainer.MP3
-                    header[0] == 0xFF.toByte() &&
-                        (header[1].toInt() and 0xE0) == 0xE0 -> DetectedContainer.MP3
-                    bytesRead >= 8 &&
-                        header[4] == 'f'.code.toByte() &&
-                        header[5] == 't'.code.toByte() &&
-                        header[6] == 'y'.code.toByte() &&
-                        header[7] == 'p'.code.toByte() -> DetectedContainer.MP4
-                    header[0] == 'f'.code.toByte() &&
-                        header[1] == 'L'.code.toByte() &&
-                        header[2] == 'a'.code.toByte() &&
-                        header[3] == 'C'.code.toByte() -> DetectedContainer.FLAC
-                    header[0] == 'O'.code.toByte() &&
-                        header[1] == 'g'.code.toByte() &&
-                        header[2] == 'g'.code.toByte() &&
-                        header[3] == 'S'.code.toByte() -> detectOggContainer(header, bytesRead)
-                    bytesRead >= 12 &&
-                        header[0] == 'R'.code.toByte() &&
-                        header[1] == 'I'.code.toByte() &&
-                        header[2] == 'F'.code.toByte() &&
-                        header[3] == 'F'.code.toByte() &&
-                        header[8] == 'W'.code.toByte() &&
-                        header[9] == 'A'.code.toByte() &&
-                        header[10] == 'V'.code.toByte() &&
-                        header[11] == 'E'.code.toByte() -> DetectedContainer.WAV
+                when (val container = CoreEngines.detectContainer(header.copyOf(bytesRead))) {
+                    1 -> DetectedContainer.MP3
+                    2 -> DetectedContainer.FLAC
+                    3 -> DetectedContainer.OGG_VORBIS
+                    4 -> DetectedContainer.OGG_OPUS
+                    5 -> DetectedContainer.MP4
+                    6 -> DetectedContainer.WAV
+                    null -> {
+                        Timber.tag(TAG).w(
+                            "Rust container detection unavailable for $filePath; treating as unknown"
+                        )
+                        DetectedContainer.UNKNOWN
+                    }
                     else -> DetectedContainer.UNKNOWN
                 }
             }
@@ -1011,29 +989,6 @@ class SongMetadataEditor(
             Timber.tag(TAG).w(e, "Container detection failed for $filePath")
             DetectedContainer.UNKNOWN
         }
-    }
-
-    private fun detectOggContainer(header: ByteArray, bytesRead: Int): DetectedContainer {
-        if (bytesRead < 28) return DetectedContainer.OGG
-
-        val segmentCount = header[26].toInt() and 0xFF
-        val bodyOffset = 27 + segmentCount
-        if (bodyOffset >= bytesRead) return DetectedContainer.OGG
-
-        return when {
-            header.matchesAscii(bodyOffset, "OpusHead", bytesRead) -> DetectedContainer.OGG_OPUS
-            header[bodyOffset] == 0x01.toByte() &&
-                header.matchesAscii(bodyOffset + 1, "vorbis", bytesRead) -> DetectedContainer.OGG_VORBIS
-            else -> DetectedContainer.OGG
-        }
-    }
-
-    private fun ByteArray.matchesAscii(offset: Int, value: String, bytesRead: Int): Boolean {
-        if (offset < 0 || offset + value.length > bytesRead) return false
-        for (index in value.indices) {
-            if (this[offset + index] != value[index].code.toByte()) return false
-        }
-        return true
     }
 
     private fun updateFileMetadataWithTagLib(

@@ -643,26 +643,11 @@ class MusicRepositoryImpl @Inject constructor(
     override suspend fun searchPlaylists(query: String): List<Playlist> {
         if (query.isBlank()) return emptyList()
         val playlists = playlistPreferencesRepository.userPlaylistsFlow.first()
-        // Rust sort/search engine ranking; Kotlin ranking below is fallback.
-        CoreEngines.searchRank(query, playlists.map { it.name })?.let { ranked ->
-            return ranked.mapNotNull { (index, _) -> playlists.getOrNull(index) }
-        }
-        return playlists
-            .filter { playlist ->
-                NaturalSort.searchText(playlist.name).contains(NaturalSort.searchText(query))
-            }
-            .sortedWith(
-                compareBy<Playlist> {
-                    val name = NaturalSort.searchText(it.name)
-                    val phrase = NaturalSort.searchText(query)
-                    when {
-                        name == phrase -> 0
-                        name.startsWith(phrase) -> 1
-                        name.contains(" $phrase") -> 2
-                        else -> 3
-                    }
-                }.thenBy { NaturalSort.key(it.name) }.thenBy { it.id }
-            )
+        // Rust search engine is the sole ranking; no Kotlin fallback.
+        // Native failure degrades to an empty result, like a blank query.
+        val ranked = CoreEngines.searchRank(query, playlists.map { it.name })
+            ?: return emptyList()
+        return ranked.mapNotNull { (index, _) -> playlists.getOrNull(index) }
     }
 
     override fun searchAll(query: String, filterType: SearchFilterType): Flow<List<SearchResultItem>> {

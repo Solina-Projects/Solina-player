@@ -6,10 +6,11 @@ import java.io.ByteArrayOutputStream
 /**
  * Bridge to the bounded Rust engines in `rust/solina-core`.
  *
- * Every call is optional: if the native library is missing (unsupported ABI,
- * stripped build) or an engine rejects its input, calls return null/false and
- * the caller runs the original Kotlin implementation. Nothing here may crash
- * playback.
+ * The Rust engines are the sole implementation of their operations (no
+ * Kotlin fallback duplicates). If the native library is missing
+ * (unsupported ABI, stripped build) or an engine rejects its input, calls
+ * return null/false and callers surface an empty/error result. Nothing
+ * here may crash playback or app startup.
  */
 object SolinaCore {
 
@@ -42,7 +43,7 @@ object SolinaCore {
 
     val available: Boolean by lazy {
         runCatching { System.loadLibrary("solina_core") }
-            .onFailure { Timber.tag("SolinaCore").w(it, "Rust core unavailable, Kotlin fallback active") }
+            .onFailure { Timber.tag("SolinaCore").w(it, "Rust core unavailable; Rust-backed features will report errors") }
             .isSuccess
     }
 
@@ -60,15 +61,15 @@ object SolinaCore {
     fun call(op: Int, input: ByteArray): ByteArray? {
         if (!available) return null
         return runCatching { nativeCall(op, input) }
-            .onFailure { Timber.tag("SolinaCore").w(it, "Rust op %d failed, Kotlin fallback", op) }
+            .onFailure { Timber.tag("SolinaCore").w(it, "Rust op %d failed", op) }
             .getOrNull()
     }
 
     /**
      * Audio engine call. [state] is the persistent engine state owned by the
      * caller (one per playback chain); [params] follows the layout documented
-     * in the Rust JNI layer. Returns false when native is unavailable, in
-     * which case the caller must run the Kotlin DSP instead.
+     * in the Rust JNI layer. Returns false when native is unavailable;
+     * the caller passes audio through unprocessed.
      */
     fun audio(op: Int, samples: DoubleArray, state: DoubleArray, params: DoubleArray): Boolean {
         if (!available) return false

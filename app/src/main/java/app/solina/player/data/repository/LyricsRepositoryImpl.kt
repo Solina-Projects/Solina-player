@@ -1597,7 +1597,7 @@ class LyricsRepositoryImpl @Inject constructor(
         return when {
             MultiLangRomanizer.isJapanese(text) -> MultiLangRomanizer.romanizeJapanese(text) ?: text
             MultiLangRomanizer.isChinese(text) -> MultiLangRomanizer.romanizeChinese(text) ?: text
-            MultiLangRomanizer.isKorean(text) -> MultiLangRomanizer.romanizeKorean(text)
+            MultiLangRomanizer.isKorean(text) -> MultiLangRomanizer.romanizeLine(text) ?: text
             else -> text
         }
     }

@@ -3,10 +3,11 @@ package app.solina.player.data.playlist
 import android.content.Context
 import android.net.Uri
 import app.solina.player.data.model.Playlist
-import app.solina.player.data.rust.CoreEngines
 import app.solina.player.data.model.Song
 import app.solina.player.data.repository.MusicRepository
+import app.solina.player.data.rust.CoreEngines
 import dagger.hilt.android.qualifiers.ApplicationContext
+import timber.log.Timber
 import java.io.IOException
 import java.io.Reader
 import javax.inject.Inject
@@ -69,84 +70,36 @@ class M3uManager @Inject constructor(
     }
 
     companion object {
-        private const val PLAYLIST_ID_MARKER = "#SOLINA-PLAYLIST-ID:"
 
+        /**
+         * Parses M3U [content] against [songs] via the Rust text engine, the
+         * sole parse path. Throws when the native engine is unavailable so
+         * callers skip/abort instead of treating the playlist as empty.
+         */
         fun parseContent(content: String, songs: List<Song>): M3uParseResult {
-            // Rust text engine first; Kotlin implementation below is fallback.
-            CoreEngines.parseM3u(
+            val rust = CoreEngines.parseM3u(
                 content,
                 songs.map { it.path to it.contentUriString },
-            )?.let { rust ->
-                return M3uParseResult(
-                    playlistId = rust.playlistId,
-                    songIds = rust.resolvedIndices.mapNotNull { songs.getOrNull(it)?.id },
-                    unresolvedEntries = rust.unresolved,
-                    ambiguousEntries = rust.ambiguous,
-                )
+            )
+            if (rust == null) {
+                Timber.tag("M3uManager").w("Rust M3U parser unavailable")
+                throw IllegalStateException("Rust M3U parser unavailable")
             }
-            val exactMatches = songs
-                .flatMap { song ->
-                    listOf(song.path, song.contentUriString)
-                        .filter(String::isNotBlank)
-                        .map { entry -> normalizeEntry(entry) to song }
-                }
-                .groupBy({ it.first }, { it.second })
-                .mapValues { (_, matches) -> matches.distinctBy(Song::id) }
-            val basenameMatches = songs
-                .flatMap { song ->
-                    listOf(song.path, song.contentUriString)
-                        .filter(String::isNotBlank)
-                        .map { entry -> normalizeEntry(entry).substringAfterLast('/') to song }
-                }
-                .groupBy({ it.first }, { it.second })
-                .mapValues { (_, matches) -> matches.distinctBy(Song::id) }
-
-            var playlistId: String? = null
-            val resolvedIds = mutableListOf<String>()
-            val unresolved = mutableListOf<String>()
-            val ambiguous = mutableListOf<String>()
-
-            content.lineSequence().forEach { rawLine ->
-                val line = rawLine.removePrefix("\uFEFF").trim()
-                if (line.isBlank()) return@forEach
-                if (line.startsWith(PLAYLIST_ID_MARKER)) {
-                    playlistId = line.removePrefix(PLAYLIST_ID_MARKER)
-                        .trim()
-                        .takeIf { it.isNotBlank() && it.length <= 200 }
-                    return@forEach
-                }
-                if (line.startsWith('#')) return@forEach
-
-                val normalized = normalizeEntry(line)
-                val exact = exactMatches[normalized].orEmpty()
-                if (exact.size == 1) {
-                    resolvedIds += exact.single().id
-                    return@forEach
-                }
-                if (exact.size > 1) {
-                    ambiguous += line
-                    return@forEach
-                }
-
-                val basename = normalized.substringAfterLast('/')
-                val candidates = basenameMatches[basename].orEmpty()
-                when (candidates.size) {
-                    1 -> resolvedIds += candidates.single().id
-                    0 -> unresolved += line
-                    else -> ambiguous += line
-                }
-            }
-
             return M3uParseResult(
-                playlistId = playlistId,
-                songIds = resolvedIds.toList(),
-                unresolvedEntries = unresolved,
-                ambiguousEntries = ambiguous,
+                playlistId = rust.playlistId,
+                songIds = rust.resolvedIndices.mapNotNull { songs.getOrNull(it)?.id },
+                unresolvedEntries = rust.unresolved,
+                ambiguousEntries = rust.ambiguous,
             )
         }
 
+        /**
+         * Generates M3U text via the Rust text engine, the sole generate
+         * path. Throws when the native engine is unavailable so callers
+         * abort instead of writing an empty playlist file.
+         */
         fun generateContent(playlist: Playlist, songs: List<Song>): String {
-            CoreEngines.generateM3u(
+            val rust = CoreEngines.generateM3u(
                 playlist.id,
                 songs.map { song ->
                     Triple(
@@ -155,19 +108,12 @@ class M3uManager @Inject constructor(
                         song.path.takeIf { it.isNotBlank() } ?: song.contentUriString,
                     )
                 },
-            )?.let { return it }
-            val sb = StringBuilder()
-            sb.append("#EXTM3U\n")
-            sb.append(PLAYLIST_ID_MARKER).append(playlist.id).append('\n')
-            for (song in songs) {
-                sb.append("#EXTINF:${song.duration / 1000},${song.artist} - ${song.title}\n")
-                val location = song.path.takeIf { it.isNotBlank() } ?: song.contentUriString
-                if (location.isNotBlank()) sb.append(location).append('\n')
+            )
+            if (rust == null) {
+                Timber.tag("M3uManager").w("Rust M3U generator unavailable")
+                throw IllegalStateException("Rust M3U generator unavailable")
             }
-            return sb.toString()
+            return rust
         }
-
-        private fun normalizeEntry(value: String): String =
-            value.trim().replace('\\', '/')
     }
 }

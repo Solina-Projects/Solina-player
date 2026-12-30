@@ -1,21 +1,25 @@
 package app.solina.player.data.backup.validation
 
 import app.solina.player.data.backup.model.BackupManifest
-import app.solina.player.data.rust.CoreEngines
 import app.solina.player.data.backup.model.BackupSection
 import app.solina.player.data.backup.model.BackupValidationResult
 import app.solina.player.data.backup.model.Severity
 import app.solina.player.data.backup.model.ValidationError
-import java.security.MessageDigest
+import app.solina.player.data.rust.CoreEngines
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class ManifestValidator @Inject constructor() {
 
+    /**
+     * Rust backup engine is the sole manifest validator. When the
+     * native core is unavailable, validation fails visibly with a
+     * [ValidationError] instead of falling back to Kotlin checks or
+     * silently accepting the backup.
+     */
     fun validate(manifest: BackupManifest): BackupValidationResult {
-        // Rust backup engine first; Kotlin validation below is fallback.
-        CoreEngines.validateManifest(
+        val issues = CoreEngines.validateManifest(
             schemaVersion = manifest.schemaVersion.toLong(),
             createdAtMs = manifest.createdAt,
             nowMs = System.currentTimeMillis(),
@@ -23,83 +27,41 @@ class ManifestValidator @Inject constructor() {
             knownKeys = BackupSection.entries.map { it.key },
             minVersion = BackupManifest.MIN_SUPPORTED_VERSION.toLong(),
             currentVersion = BackupManifest.CURRENT_SCHEMA_VERSION.toLong(),
-        )?.let { issues ->
-            if (issues.isEmpty()) return BackupValidationResult.Valid
-            return BackupValidationResult.Invalid(
-                issues.map { issue ->
-                    ValidationError(
-                        code = issue.code,
-                        message = issue.message,
-                        module = issue.module,
-                        severity = if (issue.warning) Severity.WARNING else Severity.ERROR,
-                    )
-                }
+        ) ?: return BackupValidationResult.Invalid(
+            listOf(
+                ValidationError(
+                    "NATIVE_UNAVAILABLE",
+                    "Backup validation engine is unavailable; the backup cannot be verified."
+                )
             )
-        }
-        val errors = mutableListOf<ValidationError>()
-
-        if (manifest.schemaVersion < BackupManifest.MIN_SUPPORTED_VERSION) {
-            errors.add(ValidationError("SCHEMA_TOO_OLD", "Backup schema version ${manifest.schemaVersion} is not supported."))
-        }
-        if (manifest.schemaVersion > BackupManifest.CURRENT_SCHEMA_VERSION) {
-            errors.add(ValidationError(
-                "SCHEMA_TOO_NEW",
-                "Backup was created with a newer app version (schema v${manifest.schemaVersion}). Some data may not be restored.",
-                severity = Severity.WARNING
-            ))
-        }
-
-        val now = System.currentTimeMillis()
-        if (manifest.createdAt > now + 86_400_000) {
-            errors.add(ValidationError("TIMESTAMP_FUTURE", "Backup has a timestamp in the future.", severity = Severity.WARNING))
-        }
-        if (manifest.createdAt < 1_700_000_000_000) {
-            errors.add(ValidationError("TIMESTAMP_OLD", "Backup has an unusually old timestamp.", severity = Severity.WARNING))
-        }
-
-        val knownKeys = BackupSection.entries.map { it.key }.toSet()
-        manifest.modules.keys.forEach { key ->
-            if (key !in knownKeys) {
-                errors.add(ValidationError(
-                    "UNKNOWN_MODULE",
-                    "Unknown module '$key' in backup. It will be skipped.",
-                    module = key,
-                    severity = Severity.WARNING
-                ))
+        )
+        if (issues.isEmpty()) return BackupValidationResult.Valid
+        return BackupValidationResult.Invalid(
+            issues.map { issue ->
+                ValidationError(
+                    code = issue.code,
+                    message = issue.message,
+                    module = issue.module,
+                    severity = if (issue.warning) Severity.WARNING else Severity.ERROR,
+                )
             }
-        }
-
-        return if (errors.any { it.severity == Severity.ERROR }) {
-            BackupValidationResult.Invalid(errors)
-        } else if (errors.isNotEmpty()) {
-            BackupValidationResult.Invalid(errors)
-        } else {
-            BackupValidationResult.Valid
-        }
+        )
     }
 
     /**
-     * Verifies the checksum of a module payload against the manifest.
+     * Verifies the checksum of a module payload against the manifest
+     * using the Rust backup engine only.
      *
      * Strict by design: both [app.solina.player.data.backup.format.BackupWriter]
      * and [app.solina.player.data.backup.format.LegacyPayloadAdapter] always emit
      * `sha256:` checksums, so a missing module entry, a blank checksum, or an unknown
      * algorithm prefix can only come from a corrupted or tampered archive — treat it as a
-     * verification failure rather than silently skipping the check.
+     * verification failure rather than silently skipping the check. An
+     * unavailable native core is likewise a verification failure.
      */
     fun verifyChecksum(moduleKey: String, payload: String, manifest: BackupManifest): Boolean {
         val expectedChecksum = manifest.modules[moduleKey]?.checksum ?: return false
-        if (!expectedChecksum.startsWith("sha256:")) return false
-
-        CoreEngines.verifyChecksum(payload.toByteArray(Charsets.UTF_8), expectedChecksum)
-            ?.let { return it }
-        val expectedHash = expectedChecksum.removePrefix("sha256:")
-        val actualHash = sha256(payload.toByteArray(Charsets.UTF_8))
-        return expectedHash.equals(actualHash, ignoreCase = true)
-    }
-
-    private fun sha256(data: ByteArray): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-        return digest.digest(data).joinToString("") { "%02x".format(it) }
+        return CoreEngines.verifyChecksum(payload.toByteArray(Charsets.UTF_8), expectedChecksum)
+            ?: false
     }
 }

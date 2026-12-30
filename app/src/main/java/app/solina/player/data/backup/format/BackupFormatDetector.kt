@@ -14,57 +14,32 @@ class BackupFormatDetector {
         UNKNOWN
     }
 
+    /**
+     * Rust backup engine is the sole format detector. When the native
+     * core is unavailable or rejects the header, the format is
+     * [Format.UNKNOWN] and the backup is rejected by the caller;
+     * there is no Kotlin magic-byte fallback.
+     */
     fun detect(header: ByteArray): Format {
-        // Rust backup engine first; Kotlin detection below is fallback.
-        CoreEngines.backupFormat(header)?.let { code ->
-            return when (code) {
-                1 -> Format.PXPL_V4_ENCRYPTED
-                2 -> Format.PXPL_V3_ZIP
-                3 -> Format.PXPL_V2_GZIP
-                4 -> Format.LEGACY_GZIP
-                5 -> Format.LEGACY_RAW
-                else -> Format.UNKNOWN
-            }
+        return when (CoreEngines.backupFormat(header)) {
+            1 -> Format.PXPL_V4_ENCRYPTED
+            2 -> Format.PXPL_V3_ZIP
+            3 -> Format.PXPL_V2_GZIP
+            4 -> Format.LEGACY_GZIP
+            5 -> Format.LEGACY_RAW
+            else -> Format.UNKNOWN
         }
-        if (header.size < 4) return Format.UNKNOWN
-
-        val hasPxplMagic = header[0] == 'P'.code.toByte() &&
-            header[1] == 'X'.code.toByte() &&
-            header[2] == 'P'.code.toByte() &&
-            header[3] == 'L'.code.toByte()
-
-        if (hasPxplMagic) {
-            if (header.size < 8) return Format.PXPL_V2_GZIP
-            val afterMagic0 = header[4]
-            val afterMagic1 = header[5]
-            if (afterMagic0 == 'P'.code.toByte() && afterMagic1 == 'K'.code.toByte()) {
-                return Format.PXPL_V3_ZIP
-            }
-            // Encrypted container marker: EC01 (see BackupCrypto)
-            if (afterMagic0 == 'E'.code.toByte() && afterMagic1 == 'C'.code.toByte()) {
-                return Format.PXPL_V4_ENCRYPTED
-            }
-            if (afterMagic0 == 0x1f.toByte() && afterMagic1 == 0x8b.toByte()) {
-                return Format.PXPL_V2_GZIP
-            }
-            return Format.PXPL_V2_GZIP
-        }
-
-        if (header[0] == 0x1f.toByte() && header[1] == 0x8b.toByte()) {
-            return Format.LEGACY_GZIP
-        }
-
-        if (header[0] == '{'.code.toByte()) {
-            return Format.LEGACY_RAW
-        }
-
-        return Format.UNKNOWN
     }
 
     fun readHeader(inputStream: InputStream, size: Int = 8): ByteArray {
         val buffer = ByteArray(size)
-        val bytesRead = inputStream.read(buffer)
-        return if (bytesRead < size) buffer.copyOf(bytesRead) else buffer
+        var totalRead = 0
+        while (totalRead < size) {
+            val bytesRead = inputStream.read(buffer, totalRead, size - totalRead)
+            if (bytesRead <= 0) break
+            totalRead += bytesRead
+        }
+        return if (totalRead < size) buffer.copyOf(totalRead) else buffer
     }
 
     companion object {
