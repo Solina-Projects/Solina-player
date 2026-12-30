@@ -6,6 +6,7 @@ import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import app.solina.player.data.rust.CoreEngines
 import java.nio.ByteOrder
 import kotlinx.coroutines.*
 
@@ -60,7 +61,15 @@ internal object LocalWaveform {
                         val samples = checkNotNull(decoder.getOutputBuffer(output)).order(ByteOrder.nativeOrder()).asShortBuffer()
                         val bin = (info.presentationTimeUs.coerceIn(0L, duration) * bins.size / duration).toInt().coerceAtMost(bins.lastIndex)
                         var peak = bins[bin]
-                        while (samples.hasRemaining()) peak = maxOf(peak, kotlin.math.abs(samples.get().toInt()) / 32768f)
+                        val chunk = FloatArray(samples.remaining()) {
+                            samples.get().toInt() / 32768f
+                        }
+                        val rustPeak = CoreEngines.waveformPeaks(chunk, 1)?.firstOrNull()
+                        peak = if (rustPeak != null) {
+                            maxOf(peak, rustPeak)
+                        } else {
+                            chunk.fold(peak) { acc, v -> maxOf(acc, kotlin.math.abs(v)) }
+                        }
                         bins[bin] = peak
                         decoded = true
                     }

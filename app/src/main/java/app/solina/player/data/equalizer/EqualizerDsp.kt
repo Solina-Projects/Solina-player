@@ -1,5 +1,7 @@
 package app.solina.player.data.equalizer
 
+import app.solina.player.data.rust.SolinaCore
+
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -81,9 +83,48 @@ class EqualizerDsp {
     private var limiterGain = 1.0
     private var appliedSettings: AudioEffectsSettings? = null
 
+    // Rust audio engine state; null means the Kotlin chain below is in use.
+    private var nativeState: DoubleArray? = null
+    private var nativeFailed = false
+
+    private fun nativeParams(frameCount: Int = 0): DoubleArray {
+        val settings = appliedSettings ?: AudioEffectsSettings()
+        val params = DoubleArray(21)
+        params[0] = sampleRate.toDouble()
+        params[1] = channelCount.toDouble()
+        params[2] = frameCount.toDouble()
+        params[3] = if (settings.equalizerEnabled) 1.0 else 0.0
+        for (b in 0 until BAND_COUNT) {
+            params[4 + b] = settings.bandLevelsDb.getOrElse(b) { 0 }.toDouble()
+        }
+        params[14] = if (settings.bassBoostEnabled) 1.0 else 0.0
+        params[15] = settings.bassBoostStrength.toDouble()
+        params[16] = if (settings.virtualizerEnabled) 1.0 else 0.0
+        params[17] = settings.virtualizerStrength.toDouble()
+        params[18] = if (settings.loudnessEnabled) 1.0 else 0.0
+        params[19] = settings.loudnessGainMb.toDouble()
+        return params
+    }
+
+    private fun tryNativeConfigure(): Boolean {
+        if (nativeFailed || sampleRate <= 0 || channelCount !in 1..8) return false
+        val state = DoubleArray(SolinaCore.AUDIO_STATE_LEN)
+        val ok = SolinaCore.audio(0, DoubleArray(0), state, nativeParams())
+        if (ok) {
+            nativeState = state
+        } else {
+            nativeFailed = true
+            nativeState = null
+        }
+        return ok
+    }
+
     /** True when processing would not change the signal. */
     val isBypassed: Boolean
         get() {
+            nativeState?.let { state ->
+                return SolinaCore.audio(4, DoubleArray(0), state, nativeParams())
+            }
             if (limiterGain != 1.0) return false
             for (p in 0 until PARAM_COUNT) {
                 if (current[p] != 0.0 || target[p] != 0.0) return false
@@ -95,6 +136,7 @@ class EqualizerDsp {
         if (sampleRate == this.sampleRate && channelCount == this.channelCount) return
         this.sampleRate = sampleRate
         this.channelCount = channelCount
+        if (tryNativeConfigure()) return
         state = DoubleArray(FILTER_COUNT * channelCount * 2)
         glideAlpha = 1 - exp(-BLOCK_FRAMES / (GLIDE_SECONDS * sampleRate))
         releaseAlpha = 1 - exp(-1 / (LIMITER_RELEASE_SECONDS * sampleRate))
@@ -107,11 +149,28 @@ class EqualizerDsp {
     fun update(settings: AudioEffectsSettings) {
         if (settings === appliedSettings) return
         appliedSettings = settings
+        nativeState?.let { state ->
+            if (SolinaCore.audio(1, DoubleArray(0), state, nativeParams())) return
+            nativeState = null
+            nativeFailed = true
+            // Rebuild the Kotlin chain from the same settings.
+            this.state = DoubleArray(FILTER_COUNT * channelCount * 2)
+            computeTargets(settings)
+            reset()
+            return
+        }
         if (sampleRate > 0) computeTargets(settings)
     }
 
     /** Drops filter history (seek/flush) and jumps straight to the target settings. */
     fun reset() {
+        nativeState?.let { native ->
+            if (SolinaCore.audio(3, DoubleArray(0), native, nativeParams())) return
+            nativeState = null
+            nativeFailed = true
+            this.state = DoubleArray(FILTER_COUNT * channelCount * 2)
+            appliedSettings?.let(::computeTargets)
+        }
         state.fill(0.0)
         limiterGain = 1.0
         target.copyInto(current)
@@ -121,6 +180,14 @@ class EqualizerDsp {
 
     /** Processes [frameCount] interleaved frames in place; samples are full scale ±1. */
     fun process(samples: DoubleArray, frameCount: Int) {
+        nativeState?.let { native ->
+            if (SolinaCore.audio(2, samples, native, nativeParams(frameCount))) return
+            nativeState = null
+            nativeFailed = true
+            this.state = DoubleArray(FILTER_COUNT * channelCount * 2)
+            appliedSettings?.let(::computeTargets)
+            reset()
+        }
         var start = 0
         while (start < frameCount) {
             val frames = min(BLOCK_FRAMES, frameCount - start)

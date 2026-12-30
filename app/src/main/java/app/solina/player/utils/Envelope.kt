@@ -1,6 +1,7 @@
 package app.solina.player.utils
 
 import app.solina.player.data.model.Curve
+import app.solina.player.data.rust.CoreEngines
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sqrt
@@ -17,6 +18,16 @@ import kotlin.math.sqrt
  */
 fun envelope(progress: Float, curve: Curve): Float {
     val clampedProgress = progress.coerceIn(0f, 1f)
+
+    // Rust audio engine first; Kotlin curves below are the fallback.
+    val curveCode = when (curve) {
+        Curve.LINEAR -> 0
+        Curve.S_CURVE -> 1
+        Curve.LOG -> 2
+        Curve.EXP -> 3
+    }
+    CoreEngines.crossfadeGains(clampedProgress.toDouble(), curveCode)
+        ?.let { return it.second.toFloat() }
 
     return when (curve) {
         Curve.LINEAR -> clampedProgress
