@@ -3,15 +3,17 @@ package app.solina.player.data.playlist
 import app.solina.player.data.DailyMixManager
 import app.solina.player.data.model.SmartPlaylistRule
 import app.solina.player.data.model.Song
-import java.util.concurrent.TimeUnit
+import app.solina.player.data.rust.CoreEngines
 
 /**
- * Pure, side-effect-free selection logic for rule-based ("smart") playlists.
+ * Pure, side-effect-free selection logic for rule-based ("smart") playlists,
+ * implemented in Rust (`mix.rs`) as part of the batched selection op.
  *
  * Extracted from `PlaylistViewModel` so the boundary behaviour (the 30-day
  * "forgotten" threshold, the `playCount <= 2` "new gem" cutoff, the tie-break
  * ordering) can be unit-tested without a ViewModel, repository, or Android
  * runtime. The ViewModel is responsible only for fetching the inputs.
+ * On native failure the result is empty; user playlists are never touched.
  */
 object SmartPlaylistBuilder {
 
@@ -25,7 +27,7 @@ object SmartPlaylistBuilder {
      * Resolves the ordered list of song IDs for [rule] given the library and engagement data.
      *
      * @param now current epoch millis (injected so tests are deterministic).
-     * @param limit requested size; clamped to `1..allSongs.size`.
+     * @param limit requested size; clamped to `1..allSongs.size` in Rust.
      */
     fun buildSongIds(
         rule: SmartPlaylistRule,
@@ -36,60 +38,13 @@ object SmartPlaylistBuilder {
         limit: Int,
     ): List<String> {
         if (allSongs.isEmpty()) return emptyList()
-
-        val songById = allSongs.associateBy { it.id }
-        val safeLimit = limit.coerceAtLeast(1).coerceAtMost(allSongs.size)
-
-        val pickedSongs = when (rule) {
-            SmartPlaylistRule.TOP_PLAYED -> {
-                engagements.entries
-                    .filter { it.value.playCount > 0 || it.value.totalPlayDurationMs > 0L }
-                    .sortedWith(
-                        compareByDescending<Map.Entry<String, DailyMixManager.SongEngagementStats>> { it.value.playCount }
-                            .thenByDescending { it.value.totalPlayDurationMs }
-                            .thenByDescending { it.value.lastPlayedTimestamp }
-                    )
-                    .mapNotNull { (songId, _) -> songById[songId] }
-                    .take(safeLimit)
-            }
-
-            SmartPlaylistRule.RECENTLY_PLAYED -> {
-                engagements.entries
-                    .filter { it.value.lastPlayedTimestamp > 0L }
-                    .sortedByDescending { it.value.lastPlayedTimestamp }
-                    .mapNotNull { (songId, _) -> songById[songId] }
-                    .take(safeLimit)
-            }
-
-            SmartPlaylistRule.FORGOTTEN_FAVORITES -> {
-                val staleThreshold = now - TimeUnit.DAYS.toMillis(FORGOTTEN_FAVORITE_DAYS)
-                allSongs
-                    .asSequence()
-                    .filter { favoriteIds.contains(it.id) }
-                    .sortedWith(
-                        compareBy<Song> { engagements[it.id]?.lastPlayedTimestamp ?: 0L }
-                            .thenBy { it.title.lowercase() }
-                    )
-                    .filter { song ->
-                        (engagements[song.id]?.lastPlayedTimestamp ?: 0L) < staleThreshold
-                    }
-                    .take(safeLimit)
-                    .toList()
-            }
-
-            SmartPlaylistRule.NEW_GEMS -> {
-                allSongs
-                    .asSequence()
-                    .sortedWith(
-                        compareByDescending<Song> { it.dateAdded }
-                            .thenBy { engagements[it.id]?.playCount ?: 0 }
-                    )
-                    .filter { song -> (engagements[song.id]?.playCount ?: 0) <= NEW_GEM_MAX_PLAY_COUNT }
-                    .take(safeLimit)
-                    .toList()
-            }
-        }
-
-        return pickedSongs.map { it.id }.distinct()
+        return CoreEngines.mixSmartPlaylist(
+            ruleOrdinal = rule.ordinal,
+            songs = allSongs,
+            engagements = engagements,
+            favoriteIds = favoriteIds,
+            limit = limit,
+            now = now,
+        ).orEmpty()
     }
 }

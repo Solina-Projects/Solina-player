@@ -3,7 +3,6 @@ package app.solina.player.data.playlist.nlp
 import com.google.common.truth.Truth.assertThat
 import app.solina.player.data.model.Song
 import org.junit.Test
-import kotlin.random.Random
 
 class VibeVectorTest {
 
@@ -35,7 +34,7 @@ class VibeVectorTest {
             maxLength = 2,
             index = LibraryIndex.build(songs),
             engagements = emptyMap(),
-            random = Random(0),
+            seed = 0L,
             vibeBySongId = vibeBySongId,
         )
 
@@ -63,7 +62,7 @@ class VibeVectorTest {
             maxLength = 2,
             index = LibraryIndex.build(songs),
             engagements = emptyMap(),
-            random = Random(0),
+            seed = 0L,
             vibeBySongId = vibeBySongId,
         )
 
@@ -86,7 +85,7 @@ class VibeVectorTest {
             maxLength = 2,
             index = LibraryIndex.build(songs),
             engagements = emptyMap(),
-            random = Random(0),
+            seed = 0L,
             // vibeBySongId omitted entirely -> defaults to emptyMap(), exercising the fallback.
         )
 

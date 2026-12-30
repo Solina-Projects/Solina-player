@@ -3,7 +3,6 @@ package app.solina.player.data.playlist.nlp
 import com.google.common.truth.Truth.assertThat
 import app.solina.player.data.model.Song
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 /**
  * Regression cover for the reported "heavy" bug: a one-word `heavy` prompt returned Linkin Park
@@ -41,7 +40,7 @@ class HeavyQueryTest {
     fun `heavy returns guitar music only, never pop`() {
         val result = PlaylistIntentEngine.generate(
             query = "heavy", minLength = 5, maxLength = 5, index = index,
-            engagements = emptyMap(), random = Random(0),
+            engagements = emptyMap(), seed = 0L,
         )
 
         assertThat(result).containsExactly("lp_numetal", "lp_rock")
@@ -57,7 +56,7 @@ class HeavyQueryTest {
 
         val result = PlaylistIntentEngine.generate(
             query = "energetic", minLength = 5, maxLength = 5, index = index,
-            engagements = emptyMap(), random = Random(0),
+            engagements = emptyMap(), seed = 0L,
         )
 
         assertThat(result).contains("lp_numetal")
@@ -70,7 +69,7 @@ class HeavyQueryTest {
     fun `heavy metal requires metal evidence rather than the whole guitar family`() {
         val result = PlaylistIntentEngine.generate(
             query = "heavy metal", minLength = 5, maxLength = 5, index = index,
-            engagements = emptyMap(), random = Random(0),
+            engagements = emptyMap(), seed = 0L,
         )
 
         assertThat(result).containsExactly("lp_numetal")

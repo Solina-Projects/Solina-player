@@ -37,6 +37,13 @@ object SolinaCore {
     const val OP_SANITIZE = 21
     const val OP_RESTORE_PLAN = 22
     const val OP_LEGACY_MODULES = 23
+    const val OP_MIX_GENERATE = 24
+    const val OP_MIX_PARSE = 25
+    const val OP_MIX_RANK = 26
+    const val OP_MIX_INDEX = 27
+    const val OP_MIX_SUGGEST = 28
+    const val OP_MIX_SELECT = 29
+    const val OP_MIX_UTILITY = 30
 
     /** Must match `audio::STATE_LEN` in the Rust crate. */
     const val AUDIO_STATE_LEN = 512

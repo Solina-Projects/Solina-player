@@ -3,15 +3,17 @@ package app.solina.player.data.playlist
 import app.solina.player.data.DailyMixManager
 import app.solina.player.data.media.TagBpmReader
 import app.solina.player.data.model.Song
-import app.solina.player.data.playlist.nlp.ConceptTable
 import app.solina.player.data.playlist.nlp.LibraryIndex
 import app.solina.player.data.playlist.nlp.MixContext
+import app.solina.player.data.playlist.nlp.MixSuggestion
+import app.solina.player.data.playlist.nlp.MixSuggestionPlays
 import app.solina.player.data.playlist.nlp.NlpLexicon
 import app.solina.player.data.playlist.nlp.NlpText
 import app.solina.player.data.playlist.nlp.PlaylistIntentEngine
 import app.solina.player.data.preferences.MixPreferences
 import app.solina.player.data.preferences.PlaylistPreferencesRepository
 import app.solina.player.data.repository.MusicRepository
+import app.solina.player.data.rust.CoreEngines
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -25,16 +27,17 @@ import kotlinx.coroutines.withContext
 import timber.log.Timber
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.random.Random
+import java.util.Calendar
 
 /**
  * Turns a natural-language description ("songs to lift weights to") into a ranked song list,
  * fully offline: it feeds the local library through [PlaylistIntentEngine]'s TF-IDF +
  * stemmed-synonym scorer and the personalized ranker. No network, no API keys.
  *
- * This is the thin orchestration layer around the pure `nlp` package: it loads the songs,
- * caches the inverted-frequency [LibraryIndex] across requests (rebuilt incrementally when the
- * library signature changes, with artist genres from the bundled table), supplies play-count
+ * This is the thin orchestration layer around the Rust mix engine: it loads the songs,
+ * caches the [LibraryIndex] holder across requests (rebuilt when the library signature
+ * changes, with artist genres from the bundled table; each mix op re-serializes the capped
+ * library and Rust rebuilds its index inside the same batched call), supplies play-count
  * engagement stats, playlist relationships and the freshness memory of recent mixes, and — only
  * when the query actually expresses a tempo/energy preference — reads tag-embedded BPM from local
  * files so tempo matching can use real numbers. There is no on-device audio analysis: songs
@@ -120,29 +123,43 @@ class NlpPlaylistGenerator @Inject constructor(
     }
 
     /**
-     * A side-effect-free check of which requests would produce a mix, for the composer's
-     * suggestions. It records nothing and reads no tag BPM: tempo only adds information, so a
-     * request that matches without it still matches with it.
+     * Composer suggestions with the canMix probes inside one batched Rust op:
+     * candidate generation, localized-text duplicate suppression and a
+     * length-10 generate probe per candidate all run natively, so there is
+     * no per-candidate JNI. It records nothing and reads no tag BPM: tempo
+     * only adds information, so a request that matches without it still
+     * matches with it. [momentTexts] are the localized request texts in
+     * MixMoment order; [decadeLabels]/[decadeTemplate] render a decade-genre
+     * request the way the UI does. Empty library or native failure: no rows.
      */
-    suspend fun createMixProbe(songs: List<Song>): MixProbe = withContext(Dispatchers.Default) {
-        val index = if (songs.isEmpty()) null else getOrBuildIndex(songs)
-        MixProbe(index, loadEngagements(), conceptTableLoader.load())
-    }
-
-    class MixProbe internal constructor(
-        private val index: LibraryIndex?,
-        private val engagements: Map<String, DailyMixManager.SongEngagementStats>,
-        private val concepts: ConceptTable,
-    ) {
-        fun canMix(query: String): Boolean = index != null && index.songs.isNotEmpty() &&
-            PlaylistIntentEngine.generate(
-                query, PROBE_LENGTH, PROBE_LENGTH, index, engagements, Random(PROBE_SEED), concepts = concepts,
-            ).isNotEmpty()
-
-        private companion object {
-            const val PROBE_LENGTH = 10
-            const val PROBE_SEED = 1
-        }
+    suspend fun suggestMixes(
+        songs: List<Song>,
+        plays: Map<String, MixSuggestionPlays>,
+        recentRequests: List<String>,
+        nowMs: Long,
+        momentTexts: List<String>,
+        decadeLabels: List<String>,
+        decadeTemplate: String,
+    ): List<List<MixSuggestion>> = withContext(Dispatchers.Default) {
+        if (songs.isEmpty()) return@withContext emptyList()
+        val index = getOrBuildIndex(songs)
+        val calendar = Calendar.getInstance().apply { timeInMillis = nowMs }
+        CoreEngines.mixSuggestWithProbes(
+            songs = index.rawSongs,
+            plays = plays,
+            recentRequests = recentRequests,
+            nowMs = nowMs,
+            year = calendar.get(Calendar.YEAR),
+            dayOfYear = calendar.get(Calendar.DAY_OF_YEAR),
+            hour = calendar.get(Calendar.HOUR_OF_DAY),
+            dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK),
+            engagements = loadEngagements(),
+            artistGenres = index.artistGenres,
+            concepts = conceptTableLoader.load(),
+            momentTexts = momentTexts,
+            decadeLabels = decadeLabels,
+            decadeTemplate = decadeTemplate,
+        ).orEmpty()
     }
 
     /**
@@ -202,9 +219,9 @@ class NlpPlaylistGenerator @Inject constructor(
     }
 
     /**
-     * Cached inverted-frequency index, rebuilt only when the library signature changes. A rebuild
-     * reuses the tokenization of unchanged songs and gives untagged songs a genre from their
-     * artist via the bundled artist table.
+     * Cached index holder, rebuilt only when the library signature changes. Untagged songs
+     * get a genre from their artist via the bundled artist table; unchanged entries are
+     * reused by identity.
      */
     private suspend fun getOrBuildIndex(songs: List<Song>): LibraryIndex {
         val signature = LibraryIndex.signatureOf(songs)

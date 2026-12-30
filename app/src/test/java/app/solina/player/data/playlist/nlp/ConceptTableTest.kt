@@ -3,7 +3,6 @@ package app.solina.player.data.playlist.nlp
 import com.google.common.truth.Truth.assertThat
 import app.solina.player.data.model.Song
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 /**
  * Covers the [ConceptTable] format and its gap-filling contract inside the parser, using a
@@ -156,14 +155,14 @@ class ConceptTableTest {
         assertThat(
             PlaylistIntentEngine.generate(
                 query = "train", minLength = 3, maxLength = 3, index = bandIndex,
-                engagements = emptyMap(), random = Random(0), concepts = concepts,
+                engagements = emptyMap(), seed = 0L, concepts = concepts,
             )
         ).contains("train_pop")
 
         assertThat(
             PlaylistIntentEngine.generate(
                 query = "jungle", minLength = 3, maxLength = 3, index = bandIndex,
-                engagements = emptyMap(), random = Random(0), concepts = concepts,
+                engagements = emptyMap(), seed = 0L, concepts = concepts,
             )
         ).contains("jungle_funk")
     }
@@ -184,7 +183,7 @@ class ConceptTableTest {
         assertThat(
             PlaylistIntentEngine.generate(
                 query = "metal", minLength = 2, maxLength = 2, index = bandIndex,
-                engagements = emptyMap(), random = Random(0), concepts = concepts,
+                engagements = emptyMap(), seed = 0L, concepts = concepts,
             )
         ).doesNotContain("pop")
     }
@@ -207,11 +206,11 @@ class ConceptTableTest {
 
         val without = PlaylistIntentEngine.generate(
             query = "brutal", minLength = 4, maxLength = 4, index = index,
-            engagements = emptyMap(), random = Random(0),
+            engagements = emptyMap(), seed = 0L,
         )
         val with = PlaylistIntentEngine.generate(
             query = "brutal", minLength = 4, maxLength = 4, index = index,
-            engagements = emptyMap(), random = Random(0), concepts = concepts,
+            engagements = emptyMap(), seed = 0L, concepts = concepts,
         )
 
         // This is the *other* user-visible shape of the same hole. A word in no curated list

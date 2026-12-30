@@ -25,7 +25,12 @@ class ArtistGenreLoader @Inject constructor(
         if (artistKeys.isEmpty()) return ArtistGenreTable.EMPTY
         return try {
             context.assets.open(ASSET_PATH).bufferedReader().use { reader ->
-                ArtistGenreTable.parse(reader.lineSequence(), artistKeys)
+                // Filter to this library's artists here, so the 1.2MB asset
+                // never crosses into the Rust parser whole.
+                val wantedLines = reader.lineSequence()
+                    .filter { line -> line.substringBefore('|') in artistKeys }
+                    .toList()
+                ArtistGenreTable.parse(wantedLines.asSequence(), artistKeys)
             }.also { Timber.tag(TAG).d("Artist genres resolved: ${it.size} of ${artistKeys.size}") }
         } catch (e: Exception) {
             // Includes the asset simply not being present, which is a supported state.

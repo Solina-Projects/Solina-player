@@ -3,7 +3,6 @@ package app.solina.player.data.playlist.nlp
 import com.google.common.truth.Truth.assertThat
 import app.solina.player.data.model.Song
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 /**
  * Regression cover for the reported "Running" bug: a one-word `Running` prompt returned nothing
@@ -54,7 +53,7 @@ class RunningQueryTest {
     fun `running returns the high-energy songs and never the ambient one`() {
         val result = PlaylistIntentEngine.generate(
             query = "Running", minLength = 5, maxLength = 5, index = index,
-            engagements = emptyMap(), random = Random(0),
+            engagements = emptyMap(), seed = 0L,
         )
 
         assertThat(result).containsAtLeast("lp_numetal", "bmth_metalcore")

@@ -5,7 +5,6 @@ import app.solina.player.data.model.Song
 import app.solina.player.data.model.ArtistRef
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 import java.io.File
 
 /** Adversarial fixtures from the local diagnostic report, including sparse metadata. */
@@ -18,7 +17,7 @@ class PlaylistPrecisionTest {
         bpm: Map<String, Float> = emptyMap(), vibes: Map<String, SongVibe> = emptyMap(),
         context: MixContext = MixContext(), stats: Map<String, SongEngagementStats> = emptyMap()) =
         PlaylistIntentEngine.generate(query, count, count, LibraryIndex.build(songs), stats,
-            Random(seed), bpmBySongId = bpm, vibeBySongId = vibes, context = context)
+            seed.toLong(), bpmBySongId = bpm, vibeBySongId = vibes, context = context)
 
     @Test fun `bare bring me the horizon name is an artist request with automatic energy and shipped concepts`() {
         val band = (0 until 10).map { song("bmth$it", "Bring Me The Horizon", "Metalcore") }
@@ -36,7 +35,7 @@ class PlaylistPrecisionTest {
             assertEquals(setOf("bring me the horizon"), parsed.requiredArtists)
             assertNull(parsed.similarToArtist)
             for (seed in 0..9) {
-                val ids = PlaylistIntentEngine.generate(query, 25, 25, index, emptyMap(), Random(seed), concepts = concepts)
+                val ids = PlaylistIntentEngine.generate(query, 25, 25, index, emptyMap(), seed.toLong(), concepts = concepts)
                 assertEquals(band.map { it.id }.toSet(), ids.toSet())
             }
         }
@@ -234,7 +233,7 @@ class PlaylistPrecisionTest {
         val candidates = index.songs.map { OfflineMixRanker.Candidate(it, if (it.song.id.startsWith("s")) 80.0 else 1.0) }
         val stats = weak.associate { it.id to SongEngagementStats(100, 18_000_000) }
         for (seed in 0..9) {
-            val ids = OfflineMixRanker.rank(candidates, index, stats, 12, Random(seed),
+            val ids = OfflineMixRanker.rank(candidates, index, stats, 12, seed.toLong(),
                 context = MixContext(recentMixIds = strong.map { it.id }.toSet()))
             assertEquals(strong.map { it.id }.toSet(), ids.toSet())
         }

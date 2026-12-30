@@ -3,13 +3,18 @@
 //! Every engine is a pure function over bounded inputs. The JNI layer is a
 //! thin binary protocol: Kotlin sends one op code plus a length-prefixed
 //! payload and gets a length-prefixed payload back, or `null` on any error,
-//! in which case the Kotlin fallback path runs. No panic crosses JNI.
+//! in which case callers surface an empty/error result (the Rust engines are
+//! the sole implementation; there are no Kotlin fallback duplicates).
+//! No panic crosses JNI.
 
 pub mod audio;
 pub mod backup;
 pub mod backup2;
 pub mod intent;
 pub mod metadata;
+pub mod mix;
+pub mod mix_tables;
+pub mod mix_unicode;
 pub mod sort_search;
 pub mod text;
 pub mod text2;
@@ -135,6 +140,247 @@ fn write_words(w: &mut Writer, words: &Option<Vec<text::SyncedWord>>) {
                 w.bool(word.starts_new_word);
                 w.i32(word.end_time_ms.unwrap_or(-1));
             }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Mix engine protocol helpers (ops 24-30). One batched call per operation;
+// the library is capped at mix::MAX_LIBRARY_SONGS songs by the Kotlin
+// wrapper, and every count here is bounded so a malformed payload fails
+// closed (null) instead of allocating without limit.
+// ---------------------------------------------------------------------------
+
+use std::collections::{HashMap, HashSet};
+
+fn read_strings(r: &mut Reader, cap: u32) -> Option<Vec<String>> {
+    let n = r.count(cap)?;
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        out.push(r.string()?);
+    }
+    Some(out)
+}
+
+fn write_strings(w: &mut Writer, values: &[String]) {
+    w.u32(values.len() as u32);
+    for value in values {
+        w.string(value);
+    }
+}
+
+fn write_string_set(w: &mut Writer, values: &HashSet<String>) {
+    // Sorted for a deterministic payload; callers rebuild a set.
+    let mut sorted: Vec<&String> = values.iter().collect();
+    sorted.sort_by(|a, b| mix::cmp_utf16(a, b));
+    w.u32(sorted.len() as u32);
+    for value in sorted {
+        w.string(value);
+    }
+}
+
+fn read_songs(r: &mut Reader) -> Option<Vec<mix::SongIn>> {
+    let n = r.count(mix::MAX_LIBRARY_SONGS as u32)?;
+    let mut songs = Vec::with_capacity(n);
+    for _ in 0..n {
+        songs.push(mix::SongIn {
+            id: r.string()?,
+            title: r.string()?,
+            artist: r.string()?,
+            display_artist: r.string()?,
+            primary_artist: r.string()?,
+            first_primary_name: r.opt_string()?,
+            artist_names: read_strings(r, 64)?,
+            album: r.string()?,
+            genre: r.opt_string()?,
+            year: r.i32()?,
+            duration: r.i64()?,
+            date_added: r.i64()?,
+            is_favorite: r.bool()?,
+            artist_id: r.i64()?,
+        });
+    }
+    Some(songs)
+}
+
+fn read_engagements(r: &mut Reader) -> Option<Vec<(String, mix::Engagement)>> {
+    let n = r.count(500_000)?;
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        out.push((
+            r.string()?,
+            mix::Engagement {
+                play_count: r.i32()?,
+                total_ms: r.i64()?,
+                last_played: r.i64()?,
+            },
+        ));
+    }
+    Some(out)
+}
+
+fn engagement_map(engagements: &[(String, mix::Engagement)]) -> HashMap<String, mix::Engagement> {
+    engagements
+        .iter()
+        .map(|(id, stats)| (id.clone(), stats.clone()))
+        .collect()
+}
+
+fn read_string_map(r: &mut Reader, cap: u32) -> Option<HashMap<String, String>> {
+    let n = r.count(cap)?;
+    let mut out = HashMap::with_capacity(n);
+    for _ in 0..n {
+        out.insert(r.string()?, r.string()?);
+    }
+    Some(out)
+}
+
+fn read_concepts(r: &mut Reader) -> Option<mix::ConceptTable> {
+    let n = r.count(100_000)?;
+    let mut by_stem = HashMap::with_capacity(n);
+    for _ in 0..n {
+        let stem = r.string()?;
+        let read_weights = |r: &mut Reader| -> Option<Vec<(u8, f64)>> {
+            let count = r.count(32)?;
+            let mut weights = Vec::with_capacity(count);
+            for _ in 0..count {
+                weights.push((r.u8()?, r.f64()?));
+            }
+            Some(weights)
+        };
+        let families = read_weights(r)?;
+        let moods = read_weights(r)?;
+        by_stem.insert(stem, mix::ConceptWeights { families, moods });
+    }
+    Some(mix::ConceptTable { by_stem })
+}
+
+fn read_context(r: &mut Reader) -> Option<mix::MixContext> {
+    let seed_ids = read_strings(r, 200_000)?;
+    let playlist_count = r.count(10_000)?;
+    let mut playlists = Vec::with_capacity(playlist_count);
+    for _ in 0..playlist_count {
+        playlists.push(read_strings(r, 200_000)?);
+    }
+    let recent_mix_ids = read_strings(r, 200_000)?;
+    let now_ms = r.i64()?;
+    Some(mix::MixContext {
+        seed_ids,
+        playlists,
+        recent_mix_ids,
+        now_ms,
+    })
+}
+
+fn read_weights(r: &mut Reader) -> Option<mix::MixWeights> {
+    let weights = mix::MixWeights {
+        favorite: r.f64()?,
+        familiarity: r.f64()?,
+        listening_quality: r.f64()?,
+        artist_taste: r.f64()?,
+        genre_taste: r.f64()?,
+        discovery: r.f64()?,
+        playlist_affinity: r.f64()?,
+        seed_similarity: r.f64()?,
+        recently_played: r.f64()?,
+        recently_generated: r.f64()?,
+        jitter: r.f64()?,
+        artist_repeat: r.f64()?,
+        album_repeat: r.f64()?,
+        genre_repeat: r.f64()?,
+        transition: r.f64()?,
+        pool_size: r.i32()?,
+        max_tracks: r.i32()?,
+        recency_half_life_hours: r.f64()?,
+        max_seeds: r.i32()?,
+        minimum_seed_similarity: r.f64()?,
+        familiarity_saturation_plays: r.f64()?,
+        quality_prior_sessions: r.f64()?,
+        similarity: mix::ContentSimilarityWeights {
+            artist: r.f64()?,
+            album: r.f64()?,
+            genre: r.f64()?,
+            genre_family: r.f64()?,
+            year: r.f64()?,
+            tempo: r.f64()?,
+            vibe: r.f64()?,
+            year_scale: r.f64()?,
+            bpm_scale: r.f64()?,
+        },
+    };
+    if weights.is_valid() {
+        Some(weights)
+    } else {
+        None
+    }
+}
+
+fn read_bpm(r: &mut Reader) -> Option<mix::BpmMap> {
+    let n = r.count(500_000)?;
+    let mut out = HashMap::with_capacity(n);
+    for _ in 0..n {
+        out.insert(r.string()?, r.f64()? as f32);
+    }
+    Some(out)
+}
+
+fn read_vibes(r: &mut Reader) -> Option<mix::VibeMap> {
+    let n = r.count(500_000)?;
+    let mut out = HashMap::with_capacity(n);
+    for _ in 0..n {
+        let id = r.string()?;
+        out.insert(
+            id,
+            [
+                r.f64()? as f32,
+                r.f64()? as f32,
+                r.f64()? as f32,
+                r.f64()? as f32,
+            ],
+        );
+    }
+    Some(out)
+}
+
+fn write_genre_entry(w: &mut Writer, entry: &mix::GenreEntry) {
+    w.u8(entry.family);
+    w.f64(entry.energy);
+    write_strings(w, &entry.song_aliases);
+    write_strings(w, &entry.query_aliases);
+}
+
+fn read_genre_entry(r: &mut Reader) -> Option<mix::GenreEntry> {
+    Some(mix::GenreEntry {
+        family: r.u8()?,
+        energy: r.f64()?,
+        song_aliases: read_strings(r, 64)?,
+        query_aliases: read_strings(r, 64)?,
+    })
+}
+
+fn write_suggestion(w: &mut Writer, suggestion: &mix::Suggestion) {
+    match suggestion {
+        mix::Suggestion::Recent(text) => {
+            w.u8(0);
+            w.string(text);
+        }
+        mix::Suggestion::Artist(name, rediscover) => {
+            w.u8(1);
+            w.string(name);
+            w.bool(*rediscover);
+        }
+        mix::Suggestion::Genre(name) => {
+            w.u8(2);
+            w.string(name);
+        }
+        mix::Suggestion::DecadeGenre(decade, genre) => {
+            w.u8(3);
+            w.i32(*decade);
+            w.string(genre);
+        }
+        mix::Suggestion::Moment(moment) => {
+            w.u8(4);
+            w.u8(*moment);
         }
     }
 }
@@ -500,6 +746,579 @@ pub fn dispatch(op: i32, input: &[u8]) -> Option<Vec<u8>> {
             for (key, value) in &modules {
                 w.string(key);
                 w.string(value);
+            }
+        }
+        // 24: mix generate (mode 0) / shortlist (mode 1)
+        24 => {
+            let mode = r.u8()?;
+            let query = r.string()?;
+            let min_length = r.i32()?;
+            let max_length = r.i32()?;
+            let seed = r.i64()?;
+            let songs = read_songs(&mut r)?;
+            let artist_genres = read_string_map(&mut r, 100_000)?;
+            let concepts = read_concepts(&mut r)?;
+            let engagements = engagement_map(&read_engagements(&mut r)?);
+            let bpm = read_bpm(&mut r)?;
+            let vibes = read_vibes(&mut r)?;
+            let context = read_context(&mut r)?;
+            let weights = read_weights(&mut r)?;
+            let index = mix::LibraryIndex::build_owned(songs, &artist_genres);
+            let mut rng = mix::XorWow::new(seed);
+            if mode == 1 {
+                match mix::shortlist(
+                    &query,
+                    min_length,
+                    max_length,
+                    &index,
+                    &engagements,
+                    &mut rng,
+                    &bpm,
+                    &vibes,
+                    &context,
+                    &weights,
+                    &concepts,
+                ) {
+                    None => w.bool(false),
+                    Some(shortlist) => {
+                        w.bool(true);
+                        w.u32(shortlist.candidates.len() as u32);
+                        for (song_idx, relevance) in &shortlist.candidates {
+                            w.string(&index.songs[*song_idx].song.id);
+                            w.f64(*relevance);
+                        }
+                        write_strings(&mut w, &shortlist.context.seed_ids);
+                        w.i32(shortlist.target_size);
+                        for value in rng.state() {
+                            w.i32(value);
+                        }
+                    }
+                }
+            } else {
+                let ids = mix::generate(
+                    &query,
+                    min_length,
+                    max_length,
+                    &index,
+                    &engagements,
+                    &mut rng,
+                    &bpm,
+                    &vibes,
+                    &context,
+                    &weights,
+                    &concepts,
+                );
+                write_strings(&mut w, &ids);
+            }
+        }
+        // 25: mix query parse
+        25 => {
+            let query = r.string()?;
+            let songs = read_songs(&mut r)?;
+            let artist_genres = read_string_map(&mut r, 100_000)?;
+            let concepts = read_concepts(&mut r)?;
+            let index = mix::LibraryIndex::build_owned(songs, &artist_genres);
+            let parsed = mix::parse_query(&query, &index, &concepts);
+            w.string(&parsed.normalized_query);
+            write_string_set(&mut w, &parsed.content_stems);
+            let mut term_weights: Vec<(&String, &f64)> = parsed.term_weights.iter().collect();
+            term_weights.sort_by(|a, b| mix::cmp_utf16(a.0, b.0));
+            w.u32(term_weights.len() as u32);
+            for (stem, weight) in term_weights {
+                w.string(stem);
+                w.f64(*weight);
+            }
+            w.bool(parsed.year_range.is_some());
+            if let Some((first, last)) = parsed.year_range {
+                w.i32(first);
+                w.i32(last);
+            }
+            write_string_set(&mut w, &parsed.matched_genre_stems);
+            w.u32(parsed.moods.len() as u32);
+            for mood in &parsed.moods {
+                w.u8(*mood as u8);
+            }
+            w.bool(parsed.target_bpm.is_some());
+            if let Some(bpm) = parsed.target_bpm {
+                w.f64(bpm as f64);
+            }
+            w.u32(parsed.mood_strengths.len() as u32);
+            for (mood, strength) in &parsed.mood_strengths {
+                w.u8(*mood as u8);
+                w.f64(*strength);
+            }
+            write_string_set(&mut w, &parsed.negated_stems);
+            write_string_set(&mut w, &parsed.lexical_negated_stems);
+            w.opt_string(&parsed.similar_to_artist);
+            write_string_set(&mut w, &parsed.similar_seed_genre_stems);
+            w.u32(parsed.query_genre_families.len() as u32);
+            for family in &parsed.query_genre_families {
+                w.u8(*family);
+            }
+            write_strings(&mut w, &parsed.required_artists);
+            write_strings(&mut w, &parsed.excluded_artists);
+            w.u32(parsed.required_genres.len() as u32);
+            for entry in &parsed.required_genres {
+                write_genre_entry(&mut w, entry);
+            }
+            w.u32(parsed.excluded_genres.len() as u32);
+            for entry in &parsed.excluded_genres {
+                write_genre_entry(&mut w, entry);
+            }
+            write_strings(&mut w, &parsed.required_genre_tags);
+            w.u32(parsed.excluded_year_ranges.len() as u32);
+            for (first, last) in &parsed.excluded_year_ranges {
+                w.i32(*first);
+                w.i32(*last);
+            }
+            w.bool(parsed.strict_selection);
+            write_string_set(&mut w, &parsed.required_text_stems);
+            w.u32(parsed.required_moods.len() as u32);
+            for mood in &parsed.required_moods {
+                w.u8(*mood as u8);
+            }
+            w.bool(parsed.requires_measured_bpm);
+        }
+        // 26: offline mix rank
+        26 => {
+            let songs = read_songs(&mut r)?;
+            let artist_genres = read_string_map(&mut r, 100_000)?;
+            let candidate_count = r.count(500_000)?;
+            let mut candidate_inputs: Vec<(String, f64)> = Vec::with_capacity(candidate_count);
+            for _ in 0..candidate_count {
+                candidate_inputs.push((r.string()?, r.f64()?));
+            }
+            let engagements = engagement_map(&read_engagements(&mut r)?);
+            let count = r.i32()?;
+            let seed = r.i64()?;
+            let rng_state = if r.bool()? {
+                let mut state = [0i32; 6];
+                for value in state.iter_mut() {
+                    *value = r.i32()?;
+                }
+                Some(state)
+            } else {
+                None
+            };
+            let bpm = read_bpm(&mut r)?;
+            let vibes = read_vibes(&mut r)?;
+            let context = read_context(&mut r)?;
+            let weights = read_weights(&mut r)?;
+            let explain = r.bool()?;
+            let index = mix::LibraryIndex::build_owned(songs, &artist_genres);
+            let mut by_id: HashMap<&str, usize> = HashMap::new();
+            for (idx, song) in index.songs.iter().enumerate() {
+                by_id.entry(song.song.id.as_str()).or_insert(idx);
+            }
+            let candidates: Vec<(usize, f64)> = candidate_inputs
+                .iter()
+                .filter_map(|(id, relevance)| by_id.get(id.as_str()).map(|&idx| (idx, *relevance)))
+                .collect();
+            let mut rng = match rng_state {
+                Some(state) => mix::XorWow::from_state(state),
+                None => mix::XorWow::new(seed),
+            };
+            let mut factors: Vec<(String, mix::Factors)> = Vec::new();
+            let ids = mix::rank(
+                &candidates,
+                &index,
+                &engagements,
+                count,
+                &mut rng,
+                &bpm,
+                &vibes,
+                &context,
+                &weights,
+                if explain { Some(&mut factors) } else { None },
+            );
+            write_strings(&mut w, &ids);
+            w.u32(factors.len() as u32);
+            for (id, factor) in &factors {
+                w.string(id);
+                w.f64(factor.relevance);
+                w.f64(factor.taste);
+                w.f64(factor.discovery);
+                w.f64(factor.playlist);
+                w.f64(factor.seed);
+                w.f64(factor.recency);
+                w.f64(factor.freshness);
+            }
+        }
+        // 27: library index build (indexed fields for the Kotlin holder)
+        27 => {
+            let songs = read_songs(&mut r)?;
+            let artist_genres = read_string_map(&mut r, 100_000)?;
+            let document_count = songs.len();
+            let index = mix::LibraryIndex::build_owned(songs, &artist_genres);
+            w.u32(document_count as u32);
+            write_strings(&mut w, &index.known_genres);
+            write_string_set(&mut w, &index.known_genre_stems);
+            w.u32(index.songs.len() as u32);
+            for song in &index.songs {
+                w.string(&song.song.id);
+                write_string_set(&mut w, &song.title_stems);
+                write_string_set(&mut w, &song.artist_stems);
+                write_string_set(&mut w, &song.album_stems);
+                write_string_set(&mut w, &song.genre_stems);
+                w.string(&song.normalized_artist);
+                w.string(&song.normalized_genre);
+                w.string(&song.inferred_genre);
+                w.bool(song.has_recognized_genre);
+                w.string(&song.evidence_genre);
+                w.bool(song.genre_family.is_some());
+                if let Some(family) = song.genre_family {
+                    w.u8(family);
+                }
+                w.bool(song.genre_energy.is_some());
+                if let Some(energy) = song.genre_energy {
+                    w.f64(energy);
+                }
+                w.u32(song.genre_moods.iter().filter(|m| **m).count() as u32);
+                for (mood, matched) in song.genre_moods.iter().enumerate() {
+                    if *matched {
+                        w.u8(mood as u8);
+                    }
+                }
+                w.string(&song.normalized_title);
+                w.string(&song.normalized_album);
+                w.string(&song.artist_key);
+                write_strings(&mut w, &song.artist_names);
+                w.string(&song.album_key);
+                w.string(&song.recording_key);
+            }
+            let mut frequencies: Vec<(&String, &i32)> = index.document_frequency.iter().collect();
+            frequencies.sort_by(|a, b| mix::cmp_utf16(a.0, b.0));
+            w.u32(frequencies.len() as u32);
+            for (stem, df) in frequencies {
+                w.string(stem);
+                w.i32(*df);
+            }
+        }
+        // 28: mix suggestions (mode 0 candidates, mode 1 with internal probes)
+        28 => {
+            let mode = r.u8()?;
+            let songs = read_songs(&mut r)?;
+            let plays_count = r.count(500_000)?;
+            let mut plays: HashMap<String, (i32, i64)> = HashMap::with_capacity(plays_count);
+            for _ in 0..plays_count {
+                plays.insert(r.string()?, (r.i32()?, r.i64()?));
+            }
+            let recents = read_strings(&mut r, 1000)?;
+            let now_ms = r.i64()?;
+            let year = r.i32()?;
+            let day_of_year = r.i32()?;
+            let hour = r.i32()?;
+            let day_of_week = r.i32()?;
+            if mode == 1 {
+                let engagements = engagement_map(&read_engagements(&mut r)?);
+                let artist_genres = read_string_map(&mut r, 100_000)?;
+                let concepts = read_concepts(&mut r)?;
+                let moment_texts = read_strings(&mut r, 16)?;
+                let decade_labels = read_strings(&mut r, 32)?;
+                let decade_template = r.string()?;
+                let rows = mix::suggest_with_probes(
+                    songs,
+                    &plays,
+                    &recents,
+                    now_ms,
+                    year,
+                    day_of_year,
+                    hour,
+                    day_of_week,
+                    &engagements,
+                    &artist_genres,
+                    &concepts,
+                    &moment_texts,
+                    &decade_labels,
+                    &decade_template,
+                );
+                w.u32(rows.len() as u32);
+                for row in &rows {
+                    w.u32(row.len() as u32);
+                    for suggestion in row {
+                        write_suggestion(&mut w, suggestion);
+                    }
+                }
+            } else {
+                let (primary, spare) = mix::suggest_candidates(
+                    &songs,
+                    &plays,
+                    &recents,
+                    now_ms,
+                    year,
+                    day_of_year,
+                    hour,
+                    day_of_week,
+                );
+                w.u32(primary.len() as u32);
+                for suggestion in &primary {
+                    write_suggestion(&mut w, suggestion);
+                }
+                w.u32(spare.len() as u32);
+                for suggestion in &spare {
+                    write_suggestion(&mut w, suggestion);
+                }
+            }
+        }
+        // 29: DailyMix (0) / YourMix (1) / smart playlist (2)
+        29 => {
+            let mode = r.u8()?;
+            let songs = read_songs(&mut r)?;
+            let engagements = read_engagements(&mut r)?;
+            let favorite_ids = read_strings(&mut r, 500_000)?;
+            let limit = r.i32()?;
+            let seed = r.i64()?;
+            let now = r.i64()?;
+            let rule = r.u8()?;
+            if mode == 2 {
+                let ids =
+                    mix::smart_playlist(rule, &songs, &engagements, &favorite_ids, now, limit);
+                write_strings(&mut w, &ids);
+            } else {
+                let indices = if mode == 1 {
+                    mix::your_mix(&songs, &engagements, &favorite_ids, limit, seed, now)
+                } else {
+                    mix::daily_mix(&songs, &engagements, &favorite_ids, limit, seed, now)
+                };
+                w.u32(indices.len() as u32);
+                for idx in indices {
+                    w.u32(idx as u32);
+                }
+            }
+        }
+        // 30: NLP utilities (mode byte; see CoreEngines for the table)
+        30 => {
+            let mode = r.u8()?;
+            match mode {
+                0 => {
+                    let values = read_strings(&mut r, 100_000)?;
+                    let normalized: Vec<String> =
+                        values.iter().map(|v| mix::normalize(v)).collect();
+                    write_strings(&mut w, &normalized);
+                }
+                1 => {
+                    let value = r.string()?;
+                    write_strings(&mut w, &mix::tokenize(&value));
+                }
+                2 => {
+                    let values = read_strings(&mut r, 100_000)?;
+                    let stemmed: Vec<String> = values.iter().map(|v| mix::stem(v)).collect();
+                    write_strings(&mut w, &stemmed);
+                }
+                3 => {
+                    let value = r.string()?;
+                    write_strings(&mut w, &mix::stem_tokens(&value));
+                }
+                4 => {
+                    let value = r.string()?;
+                    match mix::genre_resolve(&value) {
+                        None => w.bool(false),
+                        Some(def) => {
+                            w.bool(true);
+                            write_genre_entry(&mut w, &mix::GenreEntry::from(def));
+                        }
+                    }
+                }
+                5 => {
+                    let stems: HashSet<String> =
+                        read_strings(&mut r, 100_000)?.into_iter().collect();
+                    let query = r.string()?;
+                    let entries = mix::query_genres(&stems, &query);
+                    w.u32(entries.len() as u32);
+                    for entry in &entries {
+                        write_genre_entry(&mut w, entry);
+                    }
+                }
+                6 => {
+                    let genre = r.string()?;
+                    let entry = read_genre_entry(&mut r)?;
+                    w.bool(mix::matches_genre(&genre, &entry));
+                }
+                7 => {
+                    let text = r.string()?;
+                    let phrase = r.string()?;
+                    w.bool(mix::contains_phrase(&text, &phrase));
+                }
+                8 => {
+                    let text = r.string()?;
+                    let phrase = r.string()?;
+                    w.string(&mix::mask_phrase(&text, &phrase));
+                }
+                9 => {
+                    let stems: HashSet<String> =
+                        read_strings(&mut r, 100_000)?.into_iter().collect();
+                    let query = r.string()?;
+                    let families = mix::query_families(&stems, &query);
+                    w.u32(families.len() as u32);
+                    for family in families {
+                        w.u8(family);
+                    }
+                }
+                10 => {
+                    let mood = r.u8()? as usize;
+                    if mood >= mix_tables::MOODS.len() {
+                        return None;
+                    }
+                    let stems: HashSet<String> =
+                        read_strings(&mut r, 100_000)?.into_iter().collect();
+                    let query = r.string()?;
+                    w.f64(mix::mood_match_strength(mood, &stems, &query));
+                }
+                11 => {
+                    let mood = r.u8()? as usize;
+                    if mood >= mix_tables::MOODS.len() {
+                        return None;
+                    }
+                    let genre = r.string()?;
+                    w.bool(mix::mood_matches_genre(mood, &genre));
+                }
+                12 => {
+                    let which = r.u8()?;
+                    match which {
+                        0 => {
+                            let values: Vec<String> = mix_tables::STOP_WORDS
+                                .iter()
+                                .map(|s| mix::normalize(s))
+                                .collect();
+                            write_strings(&mut w, &values);
+                        }
+                        1 => {
+                            let values: Vec<String> = mix_tables::NEGATION_CUES
+                                .iter()
+                                .map(|s| mix::normalize(s))
+                                .collect();
+                            write_strings(&mut w, &values);
+                        }
+                        2 => {
+                            let values: Vec<String> = mix_tables::SIMILARITY_PHRASES
+                                .iter()
+                                .map(|s| mix::normalize(s))
+                                .collect();
+                            write_strings(&mut w, &values);
+                        }
+                        _ => {
+                            w.u32(mix_tables::SPELLED_DECADES.len() as u32);
+                            for (name, start) in mix_tables::SPELLED_DECADES {
+                                w.string(&mix::normalize(name));
+                                w.i32(*start);
+                            }
+                        }
+                    }
+                }
+                13 => {
+                    let lines = read_strings(&mut r, 200_000)?;
+                    let table = mix::parse_concepts(lines.iter().map(|s| s.as_str()));
+                    let mut entries: Vec<(&String, &mix::ConceptWeights)> =
+                        table.by_stem.iter().collect();
+                    entries.sort_by(|a, b| mix::cmp_utf16(a.0, b.0));
+                    w.u32(entries.len() as u32);
+                    for (stem, weights) in entries {
+                        w.string(stem);
+                        w.u32(weights.families.len() as u32);
+                        for (family, weight) in &weights.families {
+                            w.u8(*family);
+                            w.f64(*weight);
+                        }
+                        w.u32(weights.moods.len() as u32);
+                        for (mood, weight) in &weights.moods {
+                            w.u8(*mood);
+                            w.f64(*weight);
+                        }
+                    }
+                }
+                14 => {
+                    let lines = read_strings(&mut r, 200_000)?;
+                    let wanted = if r.bool()? {
+                        Some(read_strings(&mut r, 200_000)?.into_iter().collect())
+                    } else {
+                        None
+                    };
+                    let pairs =
+                        mix::parse_artist_genres(lines.iter().map(|s| s.as_str()), wanted.as_ref());
+                    w.u32(pairs.len() as u32);
+                    for (artist, genre) in &pairs {
+                        w.string(artist);
+                        w.string(genre);
+                    }
+                }
+                15 => {
+                    let genres = read_strings(&mut r, 1000)?;
+                    w.opt_string(&mix::artist_genre_representative(&genres));
+                }
+                16 => {
+                    let hour = r.i32()?;
+                    let day_of_week = r.i32()?;
+                    let moments = mix::moments_for(hour, day_of_week);
+                    w.u32(moments.len() as u32);
+                    for moment in moments {
+                        w.u8(moment);
+                    }
+                }
+                17 => {
+                    let total = r.count(100_000)?;
+                    let sizes = mix::distribute_sizes(total);
+                    w.u32(sizes.len() as u32);
+                    for size in sizes {
+                        w.u32(size as u32);
+                    }
+                }
+                18 => {
+                    let which = r.u8()?;
+                    let df = if r.bool()? { Some(r.i32()?) } else { None };
+                    let document_count = r.count(10_000_000)?;
+                    w.f64(if which == 0 {
+                        mix::idf_value(df, document_count)
+                    } else {
+                        mix::term_weight_value(df, document_count)
+                    });
+                }
+                19 => {
+                    let names = read_strings(&mut r, 200_000)?;
+                    let mut keys: Vec<String> = Vec::new();
+                    for name in &names {
+                        let key = mix::metadata_key(name);
+                        if !key.is_empty() && !keys.contains(&key) {
+                            keys.push(key);
+                        }
+                    }
+                    write_strings(&mut w, &keys);
+                }
+                20 => {
+                    let read_fields = |r: &mut Reader| -> Option<mix::SimilarityFields> {
+                        Some(mix::SimilarityFields {
+                            id: r.string()?,
+                            artist_key: r.string()?,
+                            album_key: r.string()?,
+                            genre_stems: read_strings(r, 1000)?.into_iter().collect(),
+                            genre_family: if r.bool()? { Some(r.u8()?) } else { None },
+                            year: r.i32()?,
+                        })
+                    };
+                    let a = read_fields(&mut r)?;
+                    let b = read_fields(&mut r)?;
+                    let bpm = read_bpm(&mut r)?;
+                    let vibes = read_vibes(&mut r)?;
+                    let weights = mix::ContentSimilarityWeights {
+                        artist: r.f64()?,
+                        album: r.f64()?,
+                        genre: r.f64()?,
+                        genre_family: r.f64()?,
+                        year: r.f64()?,
+                        tempo: r.f64()?,
+                        vibe: r.f64()?,
+                        year_scale: r.f64()?,
+                        bpm_scale: r.f64()?,
+                    };
+                    if !weights.is_valid() {
+                        return None;
+                    }
+                    w.f64(mix::similarity(&a, &b, &bpm, &vibes, &weights));
+                }
+                21 => {
+                    let value = r.string()?;
+                    w.string(&mix::stem(&mix::normalize(&value)));
+                }
+                _ => return None,
             }
         }
         _ => return None,

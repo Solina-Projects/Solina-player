@@ -3,7 +3,6 @@ package app.solina.player.data.playlist.nlp
 import com.google.common.truth.Truth.assertThat
 import app.solina.player.data.model.Song
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 /**
  * A song with no usable genre tag used to be invisible to every mood request: offline, the tag
@@ -19,7 +18,7 @@ class ArtistGenreInheritanceTest {
 
     private fun mix(query: String, index: LibraryIndex) = PlaylistIntentEngine.generate(
         query = query, minLength = 10, maxLength = 10, index = index,
-        engagements = emptyMap(), random = Random(0),
+        engagements = emptyMap(), seed = 0L,
     )
 
     private fun LibraryIndex.song(id: String) = songs.first { it.song.id == id }

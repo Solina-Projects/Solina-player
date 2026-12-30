@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import java.io.File
 import java.util.Calendar
-import kotlin.random.Random
 
 class MixSuggestionEngineTest {
     private val genres = listOf("Rock", "Pop", "Jazz", "Acoustic", "Electronic", "Metal", "Ambient", "Dance", "Soul", "Hip Hop")
@@ -153,7 +152,7 @@ class MixSuggestionEngineTest {
     private fun decades(xml: String) = Regex("""<string-array name="mix_decades"[^>]*>(.*?)</string-array>""", RegexOption.DOT_MATCHES_ALL)
         .find(xml)!!.groupValues[1].let { Regex("<item>([^<]+)</item>").findAll(it).map { m -> m.groupValues[1].trim() }.toList() }
 
-    private fun mix(query: String) = PlaylistIntentEngine.generate(query, 20, 20, LibraryIndex.build(library), emptyMap(), Random(7))
+    private fun mix(query: String) = PlaylistIntentEngine.generate(query, 20, 20, LibraryIndex.build(library), emptyMap(), 7L)
 
     @Test
     fun `every moment label finds songs in English and Spanish`() {

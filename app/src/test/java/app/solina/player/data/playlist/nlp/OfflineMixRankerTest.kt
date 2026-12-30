@@ -4,7 +4,6 @@ import app.solina.player.data.DailyMixManager.SongEngagementStats
 import app.solina.player.data.model.Song
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 class OfflineMixRankerTest {
     private fun song(id: Int, artist: String = "artist$id", genre: String? = "Rock") =
@@ -13,7 +12,7 @@ class OfflineMixRankerTest {
     private fun mix(songs: List<Song>, query: String = "rock", count: Int = 20,
         stats: Map<String, SongEngagementStats> = emptyMap(), seed: Int = 42,
         context: MixContext = MixContext(nowMs = 1_000_000_000)) = PlaylistIntentEngine.generate(
-        query, count, count, LibraryIndex.build(songs), stats, Random(seed), context = context)
+        query, count, count, LibraryIndex.build(songs), stats, seed.toLong(), context = context)
 
     @Test fun `explicit decade and exclusion never leak through fallback`() {
         val songs = listOf(song(1).copy(year = 1985), song(2, genre = "Metal").copy(year = 1995), song(3))
@@ -42,7 +41,7 @@ class OfflineMixRankerTest {
         val stats = mapOf("1" to SongEngagementStats(20, 3_600_000))
         val index = LibraryIndex.build(songs)
         val ids = OfflineMixRanker.rank(index.songs.drop(1).map { OfflineMixRanker.Candidate(it, 10.0) },
-            index, stats, 1, Random(1), weights = MixWeights(jitter = 0.0))
+            index, stats, 1, 1L, weights = MixWeights(jitter = 0.0))
         assertEquals(listOf("2"), ids)
     }
     @Test fun `playlist relationships find untagged neighbors without rewarding self membership`() {
@@ -114,7 +113,7 @@ class OfflineMixRankerTest {
         val index = LibraryIndex.build(listOf(song(1).copy(isFavorite = true), song(2)))
         val factors = mutableMapOf<String, OfflineMixRanker.Factors>()
         OfflineMixRanker.rank(index.songs.map { OfflineMixRanker.Candidate(it, 10.0) }, index,
-            mapOf("1" to SongEngagementStats(1, 180_000, 1_000_000)), 2, Random(1),
+            mapOf("1" to SongEngagementStats(1, 180_000, 1_000_000)), 2, 1L,
             context = MixContext(nowMs = 1_000_000, recentMixIds = setOf("2")),
             explain = { id, factor -> factors[id] = factor })
         assertEquals(8.0, factors["1"]!!.recency, 0.0)
@@ -127,11 +126,11 @@ class OfflineMixRankerTest {
         assertEquals(listOf("1"), mix(songs, "1995 rock"))
         val index = LibraryIndex.build(songs)
         assertEquals(80f, PlaylistIntentEngine.parse("80 bpm", index).targetBpm)
-        val ids = PlaylistIntentEngine.generate("80 bpm", 2, 2, index, emptyMap(), Random(0),
+        val ids = PlaylistIntentEngine.generate("80 bpm", 2, 2, index, emptyMap(), 0L,
             bpmBySongId = mapOf("1" to 80f, "2" to 170f))
         assertEquals(listOf("1"), ids)
         assertEquals(2, PlaylistIntentEngine.generate("", Int.MAX_VALUE, Int.MAX_VALUE, index,
-            emptyMap(), Random(0)).size)
-        assertTrue(PlaylistIntentEngine.generate("chill", -2, -1, index, emptyMap(), Random(0)).isEmpty())
+            emptyMap(), 0L).size)
+        assertTrue(PlaylistIntentEngine.generate("chill", -2, -1, index, emptyMap(), 0L).isEmpty())
     }
 }

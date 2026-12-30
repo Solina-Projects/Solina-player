@@ -4,7 +4,6 @@ import com.google.common.truth.Truth.assertThat
 import app.solina.player.data.DailyMixManager.SongEngagementStats
 import app.solina.player.data.model.Song
 import org.junit.Test
-import kotlin.random.Random
 
 class MultiMoodTest {
 
@@ -35,7 +34,7 @@ class MultiMoodTest {
             maxLength = 2,
             index = index,
             engagements = emptyMap(),
-            random = Random(0),
+            seed = 0L,
         )
 
         assertThat(result).contains("metal")
@@ -90,7 +89,7 @@ class MultiMoodTest {
             maxLength = 2,
             index = index,
             engagements = engagements,
-            random = Random(0),
+            seed = 0L,
         )
 
         assertThat(result).containsExactly("structural")

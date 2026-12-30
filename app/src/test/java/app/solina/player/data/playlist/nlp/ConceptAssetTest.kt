@@ -4,7 +4,6 @@ import com.google.common.truth.Truth.assertThat
 import app.solina.player.data.model.Song
 import org.junit.jupiter.api.Test
 import java.io.File
-import kotlin.random.Random
 
 /**
  * Asserts things about the **shipped** `concepts.txt` asset, as opposed to [ConceptTableTest],
@@ -114,14 +113,14 @@ class ConceptAssetTest {
         assertThat(
             PlaylistIntentEngine.generate(
                 query = "brutal", minLength = 4, maxLength = 4, index = index,
-                engagements = emptyMap(), random = Random(0),
+                engagements = emptyMap(), seed = 0L,
             )
         ).isEmpty()
 
         assertThat(
             PlaylistIntentEngine.generate(
                 query = "brutal", minLength = 4, maxLength = 4, index = index,
-                engagements = emptyMap(), random = Random(0), concepts = table,
+                engagements = emptyMap(), seed = 0L, concepts = table,
             )
         ).containsExactly("lp_numetal", "lp_rock")
     }

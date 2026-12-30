@@ -661,6 +661,22 @@ internal fun MixSuggestion.requestText(resources: android.content.res.Resources)
     is MixSuggestion.Moment -> resources.getString(moment.label)
 }
 
+/** Localized request texts the Rust suggestion probes need, read from resources. */
+internal class MixSuggestionTexts(
+    /** Moment request texts in MixMoment order. */
+    val momentTexts: List<String>,
+    val decadeLabels: List<String>,
+    /** `%1$s` decade label, `%2$s` genre. */
+    val decadeTemplate: String,
+)
+
+internal fun mixSuggestionTexts(resources: android.content.res.Resources): MixSuggestionTexts =
+    MixSuggestionTexts(
+        momentTexts = MixMoment.entries.map { resources.getString(it.label) },
+        decadeLabels = resources.getStringArray(R.array.mix_decades).toList(),
+        decadeTemplate = resources.getString(R.string.mix_suggest_decade_genre),
+    )
+
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 private fun MixSuggestion.toPill(resources: android.content.res.Resources): MixSuggestionPill {
     val label = requestText(resources)

@@ -6,13 +6,12 @@ import app.solina.player.data.DailyMixManager
 import app.solina.player.data.model.Song
 import app.solina.player.data.playlist.NlpPlaylistGenerator
 import app.solina.player.data.playlist.nlp.MixSuggestion
-import app.solina.player.data.playlist.nlp.MixSuggestionEngine
 import app.solina.player.data.playlist.nlp.MixSuggestionPlays
 import app.solina.player.data.preferences.MixPreferences
 import app.solina.player.data.preferences.PlaylistPreferencesRepository
 import app.solina.player.data.repository.MusicRepository
 import app.solina.player.di.AppScope
-import app.solina.player.presentation.components.requestText
+import app.solina.player.presentation.components.mixSuggestionTexts
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
@@ -126,13 +125,18 @@ class SmartMixStateHolder @Inject constructor(
                 val songs = musicRepository.getAllSongsOnce()
                 val plays = dailyMixManager.getAllEngagementStats()
                     .mapValues { (_, stats) -> MixSuggestionPlays(stats.playCount, stats.lastPlayedTimestamp) }
-                // Only offer what would actually produce a mix from this library.
-                val probe = generator.createMixProbe(songs)
-                val resources = context.resources
-                _mixSuggestions.value = MixSuggestionEngine.suggest(
-                    songs, plays, mixPreferences.recentMixRequests(), System.currentTimeMillis(),
-                    canMix = { probe.canMix(it.requestText(resources)) },
-                    textOf = { it.requestText(resources) },
+                // Only offer what would actually produce a mix from this library:
+                // candidate generation and the canMix probes run in one Rust op,
+                // with the localized request texts passed in.
+                val texts = mixSuggestionTexts(context.resources)
+                _mixSuggestions.value = generator.suggestMixes(
+                    songs = songs,
+                    plays = plays,
+                    recentRequests = mixPreferences.recentMixRequests(),
+                    nowMs = System.currentTimeMillis(),
+                    momentTexts = texts.momentTexts,
+                    decadeLabels = texts.decadeLabels,
+                    decadeTemplate = texts.decadeTemplate,
                 )
             } catch (cancelled: CancellationException) {
                 throw cancelled

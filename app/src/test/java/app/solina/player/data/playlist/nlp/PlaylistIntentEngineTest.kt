@@ -4,7 +4,6 @@ import com.google.common.truth.Truth.assertThat
 import app.solina.player.data.DailyMixManager.SongEngagementStats
 import app.solina.player.data.model.Song
 import org.junit.Test
-import kotlin.random.Random
 
 class PlaylistIntentEngineTest {
 
@@ -42,7 +41,7 @@ class PlaylistIntentEngineTest {
         maxLength = max,
         index = LibraryIndex.build(songs),
         engagements = engagements,
-        random = Random(0),
+        seed = 0L,
     )
 
     @Test
@@ -204,7 +203,7 @@ class PlaylistIntentEngineTest {
             maxLength = 2,
             index = LibraryIndex.build(songs),
             engagements = emptyMap(),
-            random = Random(0),
+            seed = 0L,
             bpmBySongId = mapOf("slow" to 68f, "fast" to 172f),
         )
 
