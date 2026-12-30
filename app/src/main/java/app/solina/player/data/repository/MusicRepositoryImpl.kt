@@ -44,6 +44,7 @@ import app.solina.player.data.model.FolderSource
 import app.solina.player.data.model.StorageFilter
 import app.solina.player.data.preferences.PlaylistPreferencesRepository
 import app.solina.player.data.preferences.UserPreferencesRepository
+import app.solina.player.data.rust.CoreEngines
 import app.solina.player.ui.theme.GenreThemeUtils
 import app.solina.player.utils.DirectoryFilterUtils
 import app.solina.player.utils.normalizeLyricSearchQuery
@@ -641,7 +642,12 @@ class MusicRepositoryImpl @Inject constructor(
 
     override suspend fun searchPlaylists(query: String): List<Playlist> {
         if (query.isBlank()) return emptyList()
-        return playlistPreferencesRepository.userPlaylistsFlow.first()
+        val playlists = playlistPreferencesRepository.userPlaylistsFlow.first()
+        // Rust sort/search engine ranking; Kotlin ranking below is fallback.
+        CoreEngines.searchRank(query, playlists.map { it.name })?.let { ranked ->
+            return ranked.mapNotNull { (index, _) -> playlists.getOrNull(index) }
+        }
+        return playlists
             .filter { playlist ->
                 NaturalSort.searchText(playlist.name).contains(NaturalSort.searchText(query))
             }

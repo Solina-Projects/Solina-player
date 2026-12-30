@@ -1,5 +1,6 @@
 package app.solina.player.utils
 
+import app.solina.player.data.rust.CoreEngines
 import java.text.Normalizer
 import java.util.Locale
 
@@ -106,6 +107,8 @@ object NaturalSort {
      * Encodes [value] for ascending natural order. Unknown placeholders receive [UNKNOWN_KEY].
      */
     fun key(value: String?): String {
+        // Rust sort engine first (byte-identical keys); Kotlin below is fallback.
+        CoreEngines.sortBatch(0, listOf(value))?.firstOrNull()?.let { return it }
         if (isUnknown(value)) return UNKNOWN_KEY
         val normalized = normalize(value.orEmpty())
         if (normalized.isBlank()) return UNKNOWN_KEY
@@ -177,6 +180,7 @@ object NaturalSort {
 
     /** Folder order is by folder name first, then by the full parent path for equal names. */
     fun folderKey(parentDirectoryPath: String?): String {
+        CoreEngines.sortBatch(2, listOf(parentDirectoryPath))?.firstOrNull()?.let { return it }
         val parent = parentDirectoryPath?.trim().orEmpty()
         if (parent.isBlank()) return UNKNOWN_KEY
         val folderName = parent.trimEnd('/', '\\')
@@ -188,6 +192,7 @@ object NaturalSort {
 
     /** File-name order ignores the directory and compares the final path segment naturally. */
     fun fileNameKey(filePath: String?): String {
+        CoreEngines.sortBatch(3, listOf(filePath))?.firstOrNull()?.let { return it }
         val path = filePath?.trim().orEmpty()
         if (path.isBlank()) return UNKNOWN_KEY
         val fileName = path.trimEnd('/', '\\')
@@ -202,6 +207,7 @@ object NaturalSort {
      * letters, while folding case, accents, Arabic/Persian variants, digits, and punctuation.
      */
     fun searchText(value: String?): String {
+        CoreEngines.sortBatch(1, listOf(value))?.firstOrNull()?.let { return it }
         if (value.isNullOrBlank()) return ""
         return normalize(value)
             .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
