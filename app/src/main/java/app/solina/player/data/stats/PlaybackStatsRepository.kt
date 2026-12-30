@@ -1069,13 +1069,13 @@ class PlaybackStatsRepository @Inject constructor(
     private fun PlaybackEvent.startMillis(): Long {
         val end = (endTimestamp ?: timestamp).coerceAtLeast(0L)
         val inferredStart = (startTimestamp ?: (end - durationMs)).coerceAtLeast(0L)
-        return min(inferredStart, end)
+        return minOf(inferredStart, end)
     }
 
     private fun PlaybackEvent.endMillis(): Long {
         val end = (endTimestamp ?: timestamp).coerceAtLeast(0L)
         val start = startMillis()
-        return max(end, start)
+        return maxOf(end, start)
     }
 
     private fun notifyStatsChanged() {
