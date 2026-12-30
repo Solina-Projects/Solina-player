@@ -351,7 +351,7 @@ val buildRustAndroid = tasks.register<Exec>("buildRustAndroid") {
     inputs.dir(rootProject.file("rust/solina-core/src"))
     inputs.file(rootProject.file("rust/solina-core/Cargo.toml"))
     outputs.dir(project.file("src/main/jniLibs"))
-    onlyIf { !skipRust }
+    enabled = !skipRust
 }
 tasks.named("preBuild") {
     dependsOn(buildRustAndroid)
