@@ -1,5 +1,7 @@
 package app.solina.player.data.playlist.nlp
 
+import app.solina.player.data.rust.CoreEngines
+
 /**
  * Coarse genre similarity groups. Concrete genre requirements use finer aliases; belonging to
  * the same family alone does not make metal, punk and rock interchangeable in a request.
