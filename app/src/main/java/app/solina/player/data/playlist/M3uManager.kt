@@ -3,6 +3,7 @@ package app.solina.player.data.playlist
 import android.content.Context
 import android.net.Uri
 import app.solina.player.data.model.Playlist
+import app.solina.player.data.rust.CoreEngines
 import app.solina.player.data.model.Song
 import app.solina.player.data.repository.MusicRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -71,6 +72,18 @@ class M3uManager @Inject constructor(
         private const val PLAYLIST_ID_MARKER = "#SOLINA-PLAYLIST-ID:"
 
         fun parseContent(content: String, songs: List<Song>): M3uParseResult {
+            // Rust text engine first; Kotlin implementation below is fallback.
+            CoreEngines.parseM3u(
+                content,
+                songs.map { it.path to it.contentUriString },
+            )?.let { rust ->
+                return M3uParseResult(
+                    playlistId = rust.playlistId,
+                    songIds = rust.resolvedIndices.mapNotNull { songs.getOrNull(it)?.id },
+                    unresolvedEntries = rust.unresolved,
+                    ambiguousEntries = rust.ambiguous,
+                )
+            }
             val exactMatches = songs
                 .flatMap { song ->
                     listOf(song.path, song.contentUriString)
@@ -133,6 +146,16 @@ class M3uManager @Inject constructor(
         }
 
         fun generateContent(playlist: Playlist, songs: List<Song>): String {
+            CoreEngines.generateM3u(
+                playlist.id,
+                songs.map { song ->
+                    Triple(
+                        song.duration,
+                        song.artist to song.title,
+                        song.path.takeIf { it.isNotBlank() } ?: song.contentUriString,
+                    )
+                },
+            )?.let { return it }
             val sb = StringBuilder()
             sb.append("#EXTM3U\n")
             sb.append(PLAYLIST_ID_MARKER).append(playlist.id).append('\n')

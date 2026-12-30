@@ -44,6 +44,7 @@ import net.sourceforge.pinyin4j.format.HanyuPinyinCaseType
 import net.sourceforge.pinyin4j.format.HanyuPinyinOutputFormat
 import net.sourceforge.pinyin4j.format.HanyuPinyinToneType
 import app.solina.player.data.model.BackgroundVocals
+import app.solina.player.data.rust.CoreEngines
 import app.solina.player.data.model.Lyrics
 import app.solina.player.data.model.SyncedLine
 import app.solina.player.data.model.SyncedWord
@@ -151,6 +152,13 @@ object MultiLangRomanizer {
      * [entireLyricsHasKana] lets Han-only lines in Japanese lyrics use Japanese readings.
      */
     fun romanizeLine(line: String, entireLyricsHasKana: Boolean = false): String? {
+        // Rust text engine handles Cyrillic/Korean/Hindi/Punjabi; Japanese
+        // and Chinese need dictionaries and stay in Kotlin below.
+        if (!isJapanese(line, entireLyricsHasKana) && !isChinese(line)) {
+            CoreEngines.romanizeLine(line)?.let { rust ->
+                return rust.capitalizeFirstLetter().trim().takeIf { it.isNotEmpty() }
+            }
+        }
         return when {
             isJapanese(line, entireLyricsHasKana) -> romanizeJapanese(line)
             isChinese(line) -> romanizeChinese(line)
@@ -695,6 +703,35 @@ object LyricsUtils {
             val converted = TtmlLyricsParser.parseToEnhancedLrc(normalizedInput)
                 ?: return Lyrics(plain = emptyList(), synced = emptyList())
             return parseLyrics(converted)
+        }
+
+        // Rust text engine first (LRC/enhanced/Kugou/plain); romanization
+        // stays in Kotlin. Any native failure falls through to the original
+        // Kotlin parser below, unchanged.
+        CoreEngines.parseLyrics(normalizedInput)?.let { rustLyrics ->
+            val synced = rustLyrics.synced
+            if (!synced.isNullOrEmpty()) {
+                val paired = synced.map { line ->
+                    line.copy(
+                        romanization = MultiLangRomanizer.romanizeLine(
+                            line.line,
+                            entireLyricsHasKana,
+                        )
+                    )
+                }
+                val plainVersion = paired.map { line ->
+                    buildString {
+                        append(line.line.ifBlank { line.background?.text.orEmpty() })
+                        if (!line.romanization.isNullOrEmpty()) append("\n").append(line.romanization)
+                        if (!line.translation.isNullOrEmpty()) append("\n").append(line.translation)
+                    }
+                }
+                return Lyrics(synced = paired, plain = plainVersion)
+            }
+            if (!rustLyrics.plain.isNullOrEmpty()) {
+                return Lyrics(plain = rustLyrics.plain)
+            }
+            // Empty result: let the Kotlin parser have the final say.
         }
 
         if (looksLikeKugouFormat(normalizedInput)) {

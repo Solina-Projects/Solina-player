@@ -1,6 +1,7 @@
 package app.solina.player.data.media
 
 import android.content.Context
+import app.solina.player.data.rust.CoreEngines
 import android.net.Uri
 import timber.log.Timber
 import java.io.File
@@ -61,6 +62,22 @@ object VideoSubtitleNormalizer {
             if (total > MAX_BYTES) return source
             buffer.copyOf(total)
         } ?: return source
+
+        // Rust text engine first (encoding detection + cue shifting);
+        // Kotlin decode/shift below remain the fallback.
+        val rust = CoreEngines.decodeSubtitle(
+            bytes,
+            persianLetters = java.util.Locale.getDefault().language == "fa",
+            mimeType = mimeType,
+            delayMs = delayMs,
+        )
+        if (rust != null) {
+            if (rust.wasUtf8 && delayMs == 0L) return source
+            val dir = File(context.cacheDir, CACHE_DIR).apply { mkdirs() }
+            val out = File(dir, sha1("$source|$delayMs") + extensionFor(mimeType))
+            out.writeText(rust.text, Charsets.UTF_8)
+            return Uri.fromFile(out)
+        }
 
         val decoded = decode(bytes)
         if (decoded.charsetWasUtf8 && delayMs == 0L) return source

@@ -1,5 +1,6 @@
 package app.solina.player.utils
 
+import app.solina.player.data.rust.CoreEngines
 import java.io.StringReader
 import java.util.Locale
 import javax.xml.XMLConstants
@@ -34,6 +35,8 @@ internal object TtmlLyricsParser {
     )
 
     fun parseToEnhancedLrc(ttmlText: String): String? {
+        // Rust text engine first; hardened Kotlin XML parser is fallback.
+        CoreEngines.ttmlToLrc(ttmlText)?.let { return it }
         return runCatching {
             val normalizedTtml = normalizeTtmlDocument(ttmlText)
             if (normalizedTtml.isBlank() || DOCUMENT_TYPE_DECLARATION_REGEX.containsMatchIn(normalizedTtml)) {
