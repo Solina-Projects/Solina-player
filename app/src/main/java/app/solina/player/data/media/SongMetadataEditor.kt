@@ -1,5 +1,6 @@
 package app.solina.player.data.media
 
+import app.solina.player.data.rust.CoreEngines
 import android.Manifest
 import android.content.ContentUris
 import android.content.ContentValues
@@ -966,6 +967,15 @@ class SongMetadataEditor(
                     bytesRead += read
                 }
                 if (bytesRead < 4) return DetectedContainer.UNKNOWN
+                // Rust metadata engine first; Kotlin magic checks are fallback.
+                when (CoreEngines.detectContainer(header.copyOf(bytesRead))) {
+                    1 -> return DetectedContainer.MP3
+                    2 -> return DetectedContainer.FLAC
+                    3 -> return DetectedContainer.OGG_VORBIS
+                    4 -> return DetectedContainer.OGG_OPUS
+                    5 -> return DetectedContainer.MP4
+                    6 -> return DetectedContainer.WAV
+                }
                 when {
                     header[0] == 'I'.code.toByte() &&
                         header[1] == 'D'.code.toByte() &&

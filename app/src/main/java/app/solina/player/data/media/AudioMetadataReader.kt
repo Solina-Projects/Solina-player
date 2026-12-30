@@ -6,6 +6,7 @@ import android.os.ParcelFileDescriptor
 import androidx.annotation.VisibleForTesting
 import com.kyant.taglib.TagLib
 import app.solina.player.data.diagnostics.PerformanceMetrics
+import app.solina.player.data.rust.CoreEngines
 import app.solina.player.utils.GenreParser
 import org.jaudiotagger.audio.AudioFileIO
 import org.jaudiotagger.tag.FieldKey
@@ -204,7 +205,12 @@ object AudioMetadataReader {
                 // Custom metadata always goes through JAudioTagger, but only a TagLib gap counts as
                 // a fallback in the performance report.
                 val tagLibIncomplete = title == null || artist == null || (readArtwork && artwork == null)
-                val fallback = if (tagLibIncomplete || readCustomMetadata) {
+                // Rust metadata engine fills TagLib gaps before JAudioTagger.
+                val rustFallback = if (tagLibIncomplete) readWithRustCore(file) else null
+                val rustIncomplete = (title ?: rustFallback?.title) == null ||
+                    (artist ?: rustFallback?.artist) == null ||
+                    (readArtwork && artwork == null)
+                val fallback = if ((tagLibIncomplete && rustIncomplete) || readCustomMetadata) {
                     if (tagLibIncomplete) {
                         if (VERBOSE_LOGGING) {
                             Timber.tag(TAG).d("TagLib incomplete for ${file.name}, trying JAudioTagger fallback...")
@@ -218,21 +224,22 @@ object AudioMetadataReader {
                     )
                 } else null
 
-                val resolvedArtists = artists.ifEmpty { fallback?.artists.orEmpty() }
+                val resolvedArtists = artists.ifEmpty { rustFallback?.artists.orEmpty() }
+                    .ifEmpty { fallback?.artists.orEmpty() }
 
                 AudioMetadata(
-                    title = title ?: fallback?.title,
+                    title = title ?: rustFallback?.title ?: fallback?.title,
                     artist = resolvedArtists.firstOrNull() ?: artist ?: fallback?.artist,
                     artists = resolvedArtists,
-                    albumArtist = albumArtist ?: fallback?.albumArtist,
-                    album = album ?: fallback?.album,
-                    genre = genre ?: fallback?.genre,
-                    composer = composer ?: fallback?.composer,
-                    lyrics = lyrics ?: fallback?.lyrics,
+                    albumArtist = albumArtist ?: rustFallback?.albumArtist ?: fallback?.albumArtist,
+                    album = album ?: rustFallback?.album ?: fallback?.album,
+                    genre = genre ?: rustFallback?.genre ?: fallback?.genre,
+                    composer = composer ?: rustFallback?.composer ?: fallback?.composer,
+                    lyrics = lyrics ?: rustFallback?.lyrics ?: fallback?.lyrics,
                     durationMs = durationMs ?: fallback?.durationMs,
-                    trackNumber = trackNumber ?: fallback?.trackNumber,
-                    discNumber = discNumber ?: fallback?.discNumber,
-                    year = year ?: fallback?.year,
+                    trackNumber = trackNumber ?: rustFallback?.trackNumber ?: fallback?.trackNumber,
+                    discNumber = discNumber ?: rustFallback?.discNumber ?: fallback?.discNumber,
+                    year = year ?: rustFallback?.year ?: fallback?.year,
                     bitrate = bitrate ?: fallback?.bitrate,
                     sampleRate = sampleRate ?: fallback?.sampleRate,
                     artwork = artwork ?: fallback?.artwork,
@@ -254,6 +261,50 @@ object AudioMetadataReader {
                 (System.nanoTime() - startNanos) / 1_000_000
             )
         }
+    }
+
+    /**
+     * Rust metadata engine (ID3/FLAC/Ogg/MP4 tag parsing). Reads the whole
+     * file up to 32 MB, otherwise the first 8 MB where tags normally live.
+     * Returns null when native is unavailable or no tags were found.
+     */
+    internal fun readWithRustCore(file: File): AudioMetadata? {
+        val bytes = runCatching {
+            file.inputStream().use { input ->
+                val cap = if (file.length() in 1..32L * 1024 * 1024) {
+                    file.length().toInt()
+                } else {
+                    8 * 1024 * 1024
+                }
+                val buffer = ByteArray(cap)
+                var total = 0
+                while (total < cap) {
+                    val read = input.read(buffer, total, cap - total)
+                    if (read <= 0) break
+                    total += read
+                }
+                buffer.copyOf(total)
+            }
+        }.getOrNull() ?: return null
+        val tags = CoreEngines.parseTags(bytes) ?: return null
+        val artist = tags.artist?.takeIf { it.isNotBlank() }
+        return AudioMetadata(
+            title = tags.title?.takeIf { it.isNotBlank() },
+            artist = artist,
+            artists = listOfNotNull(artist),
+            albumArtist = tags.albumArtist?.takeIf { it.isNotBlank() },
+            album = tags.album?.takeIf { it.isNotBlank() },
+            genre = tags.genre?.takeIf { it.isNotBlank() },
+            composer = tags.composer?.takeIf { it.isNotBlank() },
+            lyrics = tags.lyrics?.takeIf { it.isNotBlank() },
+            durationMs = null,
+            trackNumber = tags.track?.substringBefore('/')?.trim()?.toIntOrNull(),
+            discNumber = tags.disc?.substringBefore('/')?.trim()?.toIntOrNull(),
+            year = tags.year?.take(4)?.toIntOrNull(),
+            bitrate = null,
+            sampleRate = null,
+            artwork = null,
+        )
     }
 
     /**
