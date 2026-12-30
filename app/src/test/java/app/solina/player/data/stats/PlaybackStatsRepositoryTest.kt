@@ -455,8 +455,8 @@ class PlaybackStatsRepositoryTest {
         assertThat(summary.songs.map { it.songId })
             .containsExactly("song-1", "song-2")
             .inOrder()
-        assertThat(summary.topArtists.first().artist)
-            .isEqualTo(PlaybackStatsRepository.UNKNOWN_ARTIST)
+        // 60m each; "Artist" wins the tie on play count (2 vs 1), as before.
+        assertThat(summary.topArtists.first().artist).isEqualTo("Artist")
         assertThat(summary.activeDays).isEqualTo(3)
     }
 
