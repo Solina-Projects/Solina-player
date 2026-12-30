@@ -145,7 +145,7 @@ android {
             if (hostRustLib.isDirectory) {
                 it.systemProperty(
                     "java.library.path",
-                    hostRustLib.absolutePath + java.io.File.pathSeparator +
+                    hostRustLib.absolutePath + ":" +
                         (it.systemProperties["java.library.path"] ?: ""),
                 )
             }
