@@ -50,6 +50,8 @@ jobs:
       # not debug.
       - name: Rust core host tests
         run: cargo test --manifest-path rust/solina-core/Cargo.toml
+      - name: Build Rust core for host unit tests
+        run: cargo build --manifest-path rust/solina-core/Cargo.toml
       - run: bash gradlew :app:assembleDebug :app:testDebugUnitTest -Psolina.enableAbiSplits=true --continue
       - uses: actions/upload-artifact@v7.0.1
         if: always()

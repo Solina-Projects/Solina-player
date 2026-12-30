@@ -97,6 +97,8 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Build Rust core for host unit tests
+        run: cargo build --manifest-path rust/solina-core/Cargo.toml
       - name: Run unit tests
         run: ./gradlew :app:testDebugUnitTest
 
