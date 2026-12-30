@@ -2100,6 +2100,357 @@ object CoreEngines {
     fun jellyfinLyrics(rawBody: String): String? =
         jellyfinParse(6, rawBody) { r, _, _, _ -> r.string() }
 
+    // -- Queue / shuffle (op 38, sub-kind byte; see queue.rs) --------------
+    //
+    // Null means the native core is unavailable or rejected the input,
+    // except where a sub-kind's own "no plan" answer is also null
+    // (restore plan, reorder plan, lined-up tags): the wrappers'
+    // failure semantics for those are the same as the no-plan path
+    // (don't splice, rebuild, use the tag pool), so the two are not
+    // distinguished.
+
+    /** Anchored Fisher-Yates permutation; see `QueueUtils`. */
+    fun shufflePermutation(
+        size: Int,
+        anchorIndex: Int,
+        startAtZero: Boolean,
+        seed: Long,
+    ): IntArray? {
+        val out = SolinaCore.call(
+            SolinaCore.OP_QUEUE,
+            CoreWriter().u8(0).i32(size).i32(anchorIndex).bool(startAtZero).i64(seed).build(),
+        ) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            val order = IntArray(r.count(1_000_000)) { r.i32() }
+            require(order.size == size)
+            val seen = BooleanArray(size)
+            for index in order) {
+                require(index in 0 until size && !seen[index])
+                seen[index] = true
+            }
+            order
+        }.getOrNull()
+    }
+
+    /** Neighbour artwork selection over a window slice; see `QueueUtils`. */
+    fun neighborArtworkUris(
+        queueSize: Int,
+        index: Int,
+        radius: Int,
+        windowStart: Int,
+        window: List<String?>,
+    ): List<String>? {
+        val writer = CoreWriter().u8(1).i32(queueSize).i32(index).i32(radius)
+            .i32(windowStart).i32(window.size)
+        window.forEach { writer.optString(it) }
+        val out = SolinaCore.call(SolinaCore.OP_QUEUE, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            List(r.count(1_000_000)) { r.string() }
+        }.getOrNull()
+    }
+
+    /** Crossfade window bounds; see `QueueWindowPolicy`. */
+    fun queueWindowBounds(targetIndex: Int, count: Int, maxItems: Int): Pair<Int, Int>? {
+        val out = SolinaCore.call(
+            SolinaCore.OP_QUEUE,
+            CoreWriter().u8(2).i32(targetIndex).i32(count).i32(maxItems).build(),
+        ) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            r.i32() to r.i32()
+        }.getOrNull()
+    }
+
+    class QueueRestorePlan(val tail: IntRange?, val head: IntRange?)
+
+    /** Window restore splice plan, null for an invalid window; see `QueueWindowPolicy`. */
+    fun queueRestorePlan(windowStart: Int, windowLength: Int, queueSize: Int): QueueRestorePlan? {
+        val out = SolinaCore.call(
+            SolinaCore.OP_QUEUE,
+            CoreWriter().u8(3).i32(windowStart).i32(windowLength).i32(queueSize).build(),
+        ) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            if (!r.bool()) {
+                null
+            } else {
+                fun range(): IntRange? = if (r.bool()) r.i32()..r.i32() else null
+                val tail = range()
+                val head = range()
+                QueueRestorePlan(tail = tail, head = head)
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * In-place reorder move plan (`from` to `to`, applied in order),
+     * null when the desired order is not a pure reorder of the current
+     * entries. [currentTags] is required exactly when [desiredTags] is
+     * given.
+     */
+    fun reorderPlan(
+        currentIds: List<String>,
+        currentTags: List<String?>?,
+        desiredIds: List<String>,
+        desiredTags: List<String?>?,
+    ): List<Pair<Int, Int>>? {
+        if (desiredTags != null && currentTags == null) return null
+        val writer = CoreWriter().u8(4).i32(currentIds.size)
+        currentIds.forEach { writer.string(it) }
+        writer.bool(desiredTags != null)
+        if (desiredTags != null) {
+            writer.i32(currentTags!!.size)
+            currentTags.forEach { writer.optString(it) }
+        }
+        writer.i32(desiredIds.size)
+        desiredIds.forEach { writer.string(it) }
+        if (desiredTags != null) {
+            writer.i32(desiredTags.size)
+            desiredTags.forEach { writer.optString(it) }
+        }
+        val out = SolinaCore.call(SolinaCore.OP_QUEUE, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            if (!r.bool()) {
+                null
+            } else {
+                List(r.count(1_000_000)) {
+                    val from = r.i32()
+                    val to = r.i32()
+                    require(to in desiredIds.indices && from in (to + 1) until desiredIds.size)
+                    from to to
+                }
+            }
+        }.getOrNull()
+    }
+
+    /** Playlist ids by position when [entries] lines up with [queueIds], else null. */
+    fun playlistIdsLinedUpWith(
+        queueIds: List<String>,
+        entries: List<Pair<String, String?>>,
+    ): List<String?>? {
+        val writer = CoreWriter().u8(5).i32(queueIds.size)
+        queueIds.forEach { writer.string(it) }
+        writer.i32(entries.size)
+        entries.forEach { (mediaId, tag) -> writer.string(mediaId).optString(tag) }
+        val out = SolinaCore.call(SolinaCore.OP_QUEUE, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            if (!r.bool()) {
+                null
+            } else {
+                List(r.count(1_000_000)) { r.optString() }
+                    .also { require(it.size == queueIds.size) }
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Batch playlist-tag hand-out; see `PlaylistTagPool`. [skipIndex]
+     * is the rebuilt position kept as it is (-1 for none) and receives
+     * no hand-out.
+     */
+    fun assignPlaylistTags(
+        entries: List<Pair<String, String?>>,
+        consume: Pair<String, String?>?,
+        requests: List<String>,
+        skipIndex: Int,
+    ): List<String?>? {
+        val writer = CoreWriter().u8(6).i32(entries.size)
+        entries.forEach { (mediaId, tag) -> writer.string(mediaId).optString(tag) }
+        writer.bool(consume != null)
+        if (consume != null) writer.string(consume.first).optString(consume.second)
+        writer.i32(requests.size)
+        requests.forEach { writer.string(it) }
+        writer.i32(skipIndex)
+        val out = SolinaCore.call(SolinaCore.OP_QUEUE, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            List(r.count(1_000_000)) { r.optString() }
+                .also { require(it.size == requests.size) }
+        }.getOrNull()
+    }
+
+    // -- Duplicate / scan classification (op 39; see scan.rs) --------------
+
+    /**
+     * Duplicate groups as index lists into [songs]
+     * (title, artist, durationMs); see `DuplicateFinder`.
+     */
+    fun duplicateGroups(
+        songs: List<Triple<String, String, Long>>,
+        durationToleranceMs: Long,
+    ): List<List<Int>>? {
+        val writer = CoreWriter().u8(0).i64(durationToleranceMs).i32(songs.size)
+        songs.forEach { (title, artist, duration) ->
+            writer.string(title).string(artist).i64(duration)
+        }
+        val out = SolinaCore.call(SolinaCore.OP_SCAN, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            val seen = BooleanArray(songs.size)
+            List(r.count(500_000)) {
+                List(r.count(500_000)) { r.i32() }.also { group ->
+                    require(group.size > 1)
+                    for index in group) {
+                        require(index in songs.indices && !seen[index])
+                        seen[index] = true
+                    }
+                }
+            }
+        }.getOrNull()
+    }
+
+    /** Batch directory-rule classification; see `DirectoryRuleResolver`. */
+    fun classifyBlocked(
+        allowed: Collection<String>,
+        blocked: Collection<String>,
+        paths: List<String>,
+    ): List<Boolean>? {
+        val writer = CoreWriter().u8(1).i32(allowed.size)
+        allowed.forEach { writer.string(it) }
+        writer.i32(blocked.size)
+        blocked.forEach { writer.string(it) }
+        writer.i32(paths.size)
+        paths.forEach { writer.string(it) }
+        val out = SolinaCore.call(SolinaCore.OP_SCAN, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            List(r.count(1_000_000)) { r.bool() }
+                .also { require(it.size == paths.size) }
+        }.getOrNull()
+    }
+
+    class SyncPlanResult(
+        val localScanModeCode: Int,
+        val runMaintenance: Boolean,
+        val forceMetadata: Boolean,
+        val forceProcessAll: Boolean,
+        val resetExistingLocalData: Boolean,
+    )
+
+    /** Sync execution plan decision table; see `SyncExecutionPlan.kt`. */
+    fun syncExecutionPlan(
+        requestedModeCode: Int,
+        requestedForceMetadata: Boolean,
+        requestedRunMaintenance: Boolean,
+        rescanRequired: Boolean,
+        directoryRulesChanged: Boolean,
+        isFreshInstall: Boolean,
+        embeddedTagScanRequired: Boolean,
+        albumGroupingChanged: Boolean,
+    ): SyncPlanResult? {
+        val out = SolinaCore.call(
+            SolinaCore.OP_SCAN,
+            CoreWriter().u8(2).u8(requestedModeCode)
+                .bool(requestedForceMetadata)
+                .bool(requestedRunMaintenance)
+                .bool(rescanRequired)
+                .bool(directoryRulesChanged)
+                .bool(isFreshInstall)
+                .bool(embeddedTagScanRequired)
+                .bool(albumGroupingChanged)
+                .build(),
+        ) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            SyncPlanResult(
+                localScanModeCode = r.u8(),
+                runMaintenance = r.bool(),
+                forceMetadata = r.bool(),
+                forceProcessAll = r.bool(),
+                resetExistingLocalData = r.bool(),
+            )
+        }.getOrNull()
+    }
+
+    fun localFetchTimestampSeconds(
+        forceProcessAll: Boolean,
+        hasUnindexedSongs: Boolean,
+        metadataCharsetRepairPending: Boolean,
+        lastSyncTimestampMs: Long,
+        overlapSeconds: Long,
+    ): Long? {
+        val out = SolinaCore.call(
+            SolinaCore.OP_SCAN,
+            CoreWriter().u8(3)
+                .bool(forceProcessAll)
+                .bool(hasUnindexedSongs)
+                .bool(metadataCharsetRepairPending)
+                .i64(lastSyncTimestampMs)
+                .i64(overlapSeconds)
+                .build(),
+        ) ?: return null
+        return runCatching { CoreReader(out).i64() }.getOrNull()
+    }
+
+    fun incrementalFetchTimestampSeconds(lastSyncTimestampMs: Long, overlapSeconds: Long): Long? {
+        val out = SolinaCore.call(
+            SolinaCore.OP_SCAN,
+            CoreWriter().u8(4).i64(lastSyncTimestampMs).i64(overlapSeconds).build(),
+        ) ?: return null
+        return runCatching { CoreReader(out).i64() }.getOrNull()
+    }
+
+    fun shouldDeferSyncForPlayback(
+        modeCode: Int,
+        bypass: Boolean,
+        playbackActive: Boolean,
+        runAttemptCount: Int,
+        maxDeferrals: Int,
+    ): Boolean? {
+        val out = SolinaCore.call(
+            SolinaCore.OP_SCAN,
+            CoreWriter().u8(5).u8(modeCode).bool(bypass).bool(playbackActive)
+                .i32(runAttemptCount).i32(maxDeferrals).build(),
+        ) ?: return null
+        return runCatching { CoreReader(out).bool() }.getOrNull()
+    }
+
+    /** Follow-up decision code (0 none, 1 now, 2 after backoff). */
+    fun followUpSyncDecision(
+        stateCodes: List<Int>,
+        hasUnscannedChanges: Boolean,
+        consecutiveFollowUps: Int,
+        maxFollowUps: Int,
+    ): Int? {
+        val writer = CoreWriter().u8(6).i32(stateCodes.size)
+        stateCodes.forEach { writer.u8(it) }
+        writer.bool(hasUnscannedChanges).i32(consecutiveFollowUps).i32(maxFollowUps)
+        val out = SolinaCore.call(SolinaCore.OP_SCAN, writer.build()) ?: return null
+        return runCatching { CoreReader(out).u8() }.getOrNull()
+    }
+
+    fun shouldRunForegroundCatchUp(
+        nowMs: Long,
+        lastCatchUpMs: Long,
+        cooldownMs: Long,
+        mediaStoreChangedWhileAway: Boolean,
+    ): Boolean? {
+        val out = SolinaCore.call(
+            SolinaCore.OP_SCAN,
+            CoreWriter().u8(7).i64(nowMs).i64(lastCatchUpMs).i64(cooldownMs)
+                .bool(mediaStoreChangedWhileAway).build(),
+        ) ?: return null
+        return runCatching { CoreReader(out).bool() }.getOrNull()
+    }
+
+    fun shouldReadEmbeddedMetadata(
+        filePath: String,
+        deepScan: Boolean,
+        rawArtist: String,
+        rawAlbum: String,
+    ): Boolean? {
+        val out = SolinaCore.call(
+            SolinaCore.OP_SCAN,
+            CoreWriter().u8(8).string(filePath).bool(deepScan)
+                .string(rawArtist).string(rawAlbum).build(),
+        ) ?: return null
+        return runCatching { CoreReader(out).bool() }.getOrNull()
+    }
+
     private const val CLOUD_MAX_RECORDS = 1_000_000
     private const val CLOUD_MAX_ZONE_TRANSITIONS = 4096
 }

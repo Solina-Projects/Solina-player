@@ -67,4 +67,60 @@ class DuplicateFinderTest {
         assertEquals(3, groups[0].songs.size)
         assertEquals(2, groups[1].songs.size)
     }
+
+    @Test
+    fun `clusters anchor on the first duration, not the previous song`() {
+        // 0, 2500, 5000, 5500 with tolerance 3000: [0, 2500] and
+        // [5000, 5500], even though 5000 is within tolerance of 2500.
+        val songs = listOf(
+            song("1", "T", "A", 5_000),
+            song("2", "T", "A", 0),
+            song("3", "T", "A", 2_500),
+            song("4", "T", "A", 5_500),
+        )
+        val groups = DuplicateFinder.findDuplicates(songs)
+        assertEquals(2, groups.size)
+        assertEquals(listOf("2", "3"), groups[0].songs.map { it.id })
+        assertEquals(listOf("1", "4"), groups[1].songs.map { it.id })
+    }
+
+    @Test
+    fun `equal sized groups order by head title then encounter order`() {
+        val songs = listOf(
+            song("b1", "beta", "X", 0),
+            song("b2", "Beta", "X", 0),
+            song("a1", "Alpha", "Y", 0),
+            song("a2", "alpha", "Y", 0),
+        )
+        val groups = DuplicateFinder.findDuplicates(songs)
+        assertEquals(listOf("Alpha", "beta"), groups.map { it.title })
+    }
+
+    @Test
+    fun `non-breaking space inside a title is not collapsed whitespace`() {
+        // Java regex \s is ASCII-only, so the NBSP title does not match
+        // the plain-space one; at the edges, trim removes it.
+        val songs = listOf(
+            song("1", "A\u00A0B", "Q", 0),
+            song("2", "A B", "Q", 0),
+            song("3", "\u00A0Song\u00A0", "Q", 0),
+            song("4", "song", "q", 0),
+        )
+        val groups = DuplicateFinder.findDuplicates(songs)
+        assertEquals(1, groups.size)
+        assertEquals(setOf("3", "4"), groups.first().songs.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `lowercase is invariant, not Turkish`() {
+        val songs = listOf(
+            song("1", "I", "Q", 0),
+            song("2", "i", "q", 0),
+            song("3", "I", "R", 0),
+            song("4", "\u0131", "r", 0),
+        )
+        val groups = DuplicateFinder.findDuplicates(songs)
+        assertEquals(1, groups.size)
+        assertEquals(setOf("1", "2"), groups.first().songs.map { it.id }.toSet())
+    }
 }

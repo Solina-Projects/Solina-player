@@ -1,6 +1,7 @@
 package app.solina.player.data.library
 
 import app.solina.player.data.model.Song
+import app.solina.player.data.rust.CoreEngines
 
 /**
  * Pure, side-effect-free duplicate-track detection.
@@ -9,6 +10,12 @@ import app.solina.player.data.model.Song
  * AND their durations fall within [DEFAULT_DURATION_TOLERANCE_MS] of each other — so a
  * studio cut and a much longer live version of the same song are kept apart, while the
  * same track imported twice (or in two formats) is grouped.
+ *
+ * Normalization, grouping, duration clustering and group ordering live
+ * in the Rust scan engine (`scan.rs`, op 39); this object only marshals
+ * (title, artist, duration) in and index groups back out. Failure
+ * semantics: if the native core is unavailable, no duplicates are
+ * reported rather than wrong ones.
  */
 object DuplicateFinder {
 
@@ -20,46 +27,21 @@ object DuplicateFinder {
         val songs: List<Song>,
     )
 
-    private val whitespace = Regex("\\s+")
-
-    private fun normalize(value: String): String =
-        value.trim().lowercase().replace(whitespace, " ")
-
     fun findDuplicates(
         songs: List<Song>,
         durationToleranceMs: Long = DEFAULT_DURATION_TOLERANCE_MS,
     ): List<DuplicateGroup> {
-        val result = mutableListOf<DuplicateGroup>()
-
-        songs
-            .groupBy { normalize(it.title) to normalize(it.artist) }
-            .forEach { (_, sameNamed) ->
-                if (sameNamed.size < 2) return@forEach
-
-                val sorted = sameNamed.sortedBy { it.duration }
-                var cluster = mutableListOf(sorted.first())
-                for (i in 1 until sorted.size) {
-                    val song = sorted[i]
-                    if (song.duration - cluster.first().duration <= durationToleranceMs) {
-                        cluster.add(song)
-                    } else {
-                        result.addClusterIfDuplicate(cluster)
-                        cluster = mutableListOf(song)
-                    }
-                }
-                result.addClusterIfDuplicate(cluster)
-            }
-
-        return result.sortedWith(
-            compareByDescending<DuplicateGroup> { it.songs.size }
-                .thenBy { it.title.lowercase() }
-        )
-    }
-
-    private fun MutableList<DuplicateGroup>.addClusterIfDuplicate(cluster: List<Song>) {
-        if (cluster.size > 1) {
-            val head = cluster.first()
-            add(DuplicateGroup(title = head.title, artist = head.artist, songs = cluster.toList()))
+        val groups = CoreEngines.duplicateGroups(
+            songs = songs.map { Triple(it.title, it.artist, it.duration) },
+            durationToleranceMs = durationToleranceMs
+        ) ?: return emptyList()
+        return groups.map { indices ->
+            val head = songs[indices.first()]
+            DuplicateGroup(
+                title = head.title,
+                artist = head.artist,
+                songs = indices.map { songs[it] }
+            )
         }
     }
 }

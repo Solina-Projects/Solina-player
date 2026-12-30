@@ -35,6 +35,7 @@ import app.solina.player.data.repository.ArtistImageRepository
 import app.solina.player.data.service.PlaybackActivityTracker
 import app.solina.player.utils.AlbumArtCacheManager
 import app.solina.player.utils.AlbumArtUtils
+import app.solina.player.data.rust.CoreEngines
 import app.solina.player.utils.AudioMetaUtils.getAudioMetadata
 import app.solina.player.utils.DirectoryRuleResolver
 import app.solina.player.utils.LocalArtworkUri
@@ -48,7 +49,6 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -69,29 +69,22 @@ enum class SyncMode {
     REBUILD
 }
 
-private val EMBEDDED_METADATA_FIRST_EXTENSIONS = setOf(
-    "mp3",
-    "flac",
-    "wav",
-    "opus",
-    "ogg",
-    "oga",
-    "aiff",
-)
-
-/** File formats whose tag models commonly retain metadata that MediaStore flattens or drops. */
+/**
+ * Whether the embedded tags should be read for this file: deep scans,
+ * file formats whose tag models commonly retain metadata that MediaStore
+ * flattens or drops, and default/unknown artist or album values. The
+ * decision (extension set included) lives in the Rust scan engine
+ * (`scan.rs`, op 39). Failure semantics: if the native core is
+ * unavailable, read the embedded tags — extra file IO beats keeping
+ * flattened or unknown metadata.
+ */
 internal fun shouldReadEmbeddedMetadata(
     filePath: String,
     deepScan: Boolean,
     rawArtist: String,
     rawAlbum: String
-): Boolean {
-    val extension = File(filePath).extension.lowercase(Locale.ROOT)
-    return deepScan ||
-        extension in EMBEDDED_METADATA_FIRST_EXTENSIONS ||
-        isDefaultMetadata(rawArtist) ||
-        isDefaultMetadata(rawAlbum)
-}
+): Boolean =
+    CoreEngines.shouldReadEmbeddedMetadata(filePath, deepScan, rawArtist, rawAlbum) ?: true
 
 /**
  * Embedded MusicBrainz tags win; otherwise IDs stored earlier (a previous scan or a manual
@@ -108,15 +101,6 @@ internal fun SongEntity.withMusicBrainzIdsFallback(stored: SongEntity): SongEnti
             mbArtistId = stored.mbArtistId
         )
     }
-
-private fun isDefaultMetadata(value: String): Boolean {
-    val lower = value.trim().lowercase(Locale.ROOT)
-    return lower.isEmpty() ||
-        lower == "<unknown>" ||
-        lower == "unknown" ||
-        lower == "unknown artist" ||
-        lower == "unknown album"
-}
 
 @HiltWorker
 class SyncWorker

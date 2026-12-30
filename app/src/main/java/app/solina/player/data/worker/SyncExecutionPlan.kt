@@ -1,8 +1,20 @@
 package app.solina.player.data.worker
 
 import androidx.work.WorkInfo
+import app.solina.player.data.rust.CoreEngines
 import java.util.UUID
-import java.util.concurrent.TimeUnit
+
+/**
+ * Sync decision tables. The decisions live in the Rust scan engine
+ * (`scan.rs`, op 39); the types stay here as data holders, and
+ * [playbackDeferredSyncWorkIds] stays in Kotlin because it reads
+ * WorkInfo objects.
+ *
+ * Failure semantics: if the native core is unavailable every decision
+ * falls back to the conservative default documented at its function —
+ * defaults that re-read or re-run work but never delete, reset or drop
+ * data. There is no Kotlin duplicate of the decision tables.
+ */
 
 internal enum class LocalScanMode {
     INCREMENTAL_CHANGES,
@@ -20,6 +32,12 @@ internal data class SyncExecutionPlan(
     val resetExistingLocalData: Boolean
 )
 
+private fun SyncMode.code(): Int = when (this) {
+    SyncMode.INCREMENTAL -> 0
+    SyncMode.FULL -> 1
+    SyncMode.REBUILD -> 2
+}
+
 internal fun buildSyncExecutionPlan(
     requestedMode: SyncMode,
     requestedForceMetadata: Boolean,
@@ -30,42 +48,53 @@ internal fun buildSyncExecutionPlan(
     embeddedTagScanRequired: Boolean = false,
     albumGroupingChanged: Boolean = false
 ): SyncExecutionPlan {
-    val forceProcessAll = requestedMode != SyncMode.INCREMENTAL ||
-        rescanRequired ||
-        directoryRulesChanged ||
-        albumGroupingChanged ||
-        isFreshInstall ||
-        embeddedTagScanRequired
-    val resetExistingLocalData = requestedMode == SyncMode.REBUILD
-    // Artist delimiter changes must re-read the physical tags as well as rebuild relationships.
-    // MediaStore often exposes only the first ARTIST value, especially for Vorbis comments.
-    val effectiveForceMetadata = requestedForceMetadata ||
-        requestedMode == SyncMode.REBUILD ||
-        rescanRequired
-    val localScanMode = when {
-        resetExistingLocalData -> LocalScanMode.LOCAL_REBUILD
-        effectiveForceMetadata -> LocalScanMode.DEEP_RESCAN
-        forceProcessAll -> LocalScanMode.LOCAL_RESCAN
-        else -> LocalScanMode.INCREMENTAL_CHANGES
+    val result = CoreEngines.syncExecutionPlan(
+        requestedModeCode = requestedMode.code(),
+        requestedForceMetadata = requestedForceMetadata,
+        requestedRunMaintenance = requestedRunMaintenance,
+        rescanRequired = rescanRequired,
+        directoryRulesChanged = directoryRulesChanged,
+        isFreshInstall = isFreshInstall,
+        embeddedTagScanRequired = embeddedTagScanRequired,
+        albumGroupingChanged = albumGroupingChanged
+    )
+    val localScanMode = when (result?.localScanModeCode) {
+        0 -> LocalScanMode.INCREMENTAL_CHANGES
+        1 -> LocalScanMode.LOCAL_RESCAN
+        2 -> LocalScanMode.DEEP_RESCAN
+        3 -> LocalScanMode.LOCAL_REBUILD
+        else -> null
     }
-
+    if (result == null || localScanMode == null) {
+        // Conservative default: reprocess everything without resetting
+        // or deleting existing data. A requested rebuild degrades to a
+        // rescan until the native core is back, rather than wiping the
+        // library on a guessed plan.
+        return SyncExecutionPlan(
+            requestedMode = requestedMode,
+            localScanMode = LocalScanMode.LOCAL_RESCAN,
+            runMaintenance = requestedRunMaintenance,
+            forceMetadata = requestedForceMetadata,
+            forceProcessAll = true,
+            resetExistingLocalData = false
+        )
+    }
     return SyncExecutionPlan(
         requestedMode = requestedMode,
         localScanMode = localScanMode,
-        runMaintenance = requestedRunMaintenance,
-        forceMetadata = effectiveForceMetadata,
-        forceProcessAll = forceProcessAll,
-        resetExistingLocalData = resetExistingLocalData
+        runMaintenance = result.runMaintenance,
+        forceMetadata = result.forceMetadata,
+        forceProcessAll = result.forceProcessAll,
+        resetExistingLocalData = result.resetExistingLocalData
     )
 }
 
 internal fun incrementalFetchTimestampSeconds(
     lastSyncTimestampMs: Long,
     overlapSeconds: Long = INCREMENTAL_TIMESTAMP_OVERLAP_SECONDS
-): Long {
-    val lastSyncSeconds = TimeUnit.MILLISECONDS.toSeconds(lastSyncTimestampMs)
-    return (lastSyncSeconds - overlapSeconds).coerceAtLeast(0L)
-}
+): Long =
+    // Failure default 0 reads every row; it only costs a MediaStore read.
+    CoreEngines.incrementalFetchTimestampSeconds(lastSyncTimestampMs, overlapSeconds) ?: 0L
 
 internal const val INCREMENTAL_TIMESTAMP_OVERLAP_SECONDS = 1L
 
@@ -79,11 +108,15 @@ internal fun localFetchTimestampSeconds(
     hasUnindexedSongs: Boolean,
     metadataCharsetRepairPending: Boolean,
     lastSyncTimestampMs: Long
-): Long = if (!plan.forceProcessAll && !hasUnindexedSongs && !metadataCharsetRepairPending) {
-    incrementalFetchTimestampSeconds(lastSyncTimestampMs)
-} else {
-    0L
-}
+): Long =
+    // Failure default 0 reads every row, so no change can be missed.
+    CoreEngines.localFetchTimestampSeconds(
+        forceProcessAll = plan.forceProcessAll,
+        hasUnindexedSongs = hasUnindexedSongs,
+        metadataCharsetRepairPending = metadataCharsetRepairPending,
+        lastSyncTimestampMs = lastSyncTimestampMs,
+        overlapSeconds = INCREMENTAL_TIMESTAMP_OVERLAP_SECONDS
+    ) ?: 0L
 
 /**
  * Battery / thermal: background INCREMENTAL syncs wait while music is playing. FULL and REBUILD
@@ -97,10 +130,17 @@ internal fun shouldDeferSyncForPlayback(
     playbackActive: Boolean,
     runAttemptCount: Int,
     maxDeferrals: Int = SyncWorker.MAX_PLAYBACK_DEFERRALS
-): Boolean = mode == SyncMode.INCREMENTAL &&
-    !bypass &&
-    playbackActive &&
-    runAttemptCount < maxDeferrals
+): Boolean =
+    // Failure default: run now. Deferring without the engine's attempt
+    // budget check could stall the sync forever; running during
+    // playback only costs battery.
+    CoreEngines.shouldDeferSyncForPlayback(
+        modeCode = mode.code(),
+        bypass = bypass,
+        playbackActive = playbackActive,
+        runAttemptCount = runAttemptCount,
+        maxDeferrals = maxDeferrals
+    ) ?: false
 
 internal enum class FollowUpSyncDecision {
     /** Nothing left to pick up, or the sync did not succeed. */
@@ -111,6 +151,15 @@ internal enum class FollowUpSyncDecision {
 
     /** Too many follow-ups in a row: check again once after a backoff. */
     AFTER_BACKOFF
+}
+
+private fun WorkInfo.State.code(): Int = when (this) {
+    WorkInfo.State.ENQUEUED -> 0
+    WorkInfo.State.RUNNING -> 1
+    WorkInfo.State.SUCCEEDED -> 2
+    WorkInfo.State.FAILED -> 3
+    WorkInfo.State.BLOCKED -> 4
+    WorkInfo.State.CANCELLED -> 5
 }
 
 /**
@@ -125,13 +174,21 @@ internal fun followUpSyncDecision(
     hasUnscannedChanges: Boolean,
     consecutiveFollowUps: Int,
     maxFollowUps: Int = MAX_CONSECUTIVE_FOLLOW_UP_SYNCS
-): FollowUpSyncDecision = when {
-    !hasUnscannedChanges ||
-        states.isEmpty() ||
-        states.any { it != WorkInfo.State.SUCCEEDED } -> FollowUpSyncDecision.NONE
-    consecutiveFollowUps < maxFollowUps -> FollowUpSyncDecision.NOW
-    else -> FollowUpSyncDecision.AFTER_BACKOFF
-}
+): FollowUpSyncDecision =
+    // Failure default NONE: no follow-up loop; the changes are picked
+    // up by the next scheduled or foreground sync.
+    when (
+        CoreEngines.followUpSyncDecision(
+            stateCodes = states.map { it.code() },
+            hasUnscannedChanges = hasUnscannedChanges,
+            consecutiveFollowUps = consecutiveFollowUps,
+            maxFollowUps = maxFollowUps
+        )
+    ) {
+        1 -> FollowUpSyncDecision.NOW
+        2 -> FollowUpSyncDecision.AFTER_BACKOFF
+        else -> FollowUpSyncDecision.NONE
+    }
 
 internal const val MAX_CONSECUTIVE_FOLLOW_UP_SYNCS = 5
 
@@ -162,4 +219,12 @@ internal fun shouldRunForegroundCatchUp(
     lastCatchUpMs: Long,
     cooldownMs: Long,
     mediaStoreChangedWhileAway: Boolean
-): Boolean = mediaStoreChangedWhileAway || nowMs - lastCatchUpMs >= cooldownMs
+): Boolean =
+    // Failure default: run the catch-up. An extra cheap incremental
+    // sync beats missing MediaStore changes until the next trigger.
+    CoreEngines.shouldRunForegroundCatchUp(
+        nowMs = nowMs,
+        lastCatchUpMs = lastCatchUpMs,
+        cooldownMs = cooldownMs,
+        mediaStoreChangedWhileAway = mediaStoreChangedWhileAway
+    ) ?: true

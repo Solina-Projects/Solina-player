@@ -1,5 +1,7 @@
 package app.solina.player.data.service.player
 
+import app.solina.player.data.rust.CoreEngines
+
 /**
  * Arithmetic behind the crossfade queue window.
  *
@@ -10,8 +12,12 @@ package app.solina.player.data.service.player
  * process death all read it. It therefore has to be spliced back to the full queue right
  * after the swap, or the queue silently shrinks to the window and the truncation is saved.
  *
- * Kept separate from the engine (like [AudioDecoderPolicy]) so the index maths is unit
- * testable without an ExoPlayer.
+ * The index maths lives in the Rust queue engine (`queue.rs`, op 38) and
+ * is unit tested there and through this wrapper without an ExoPlayer.
+ *
+ * Failure semantics: if the native core is unavailable, [windowBounds]
+ * returns the whole queue (the auxiliary player just prepares more) and
+ * [restorePlan] returns null, the existing don't-splice path.
  */
 internal object QueueWindowPolicy {
 
@@ -26,15 +32,8 @@ internal object QueueWindowPolicy {
         targetIndex: Int,
         count: Int,
         maxItems: Int = MAX_AUXILIARY_TIMELINE_ITEMS
-    ): Pair<Int, Int> {
-        if (count <= maxItems) return 0 to count
-
-        val halfWindow = maxItems / 2
-        var start = (targetIndex - halfWindow).coerceAtLeast(0)
-        val end = (start + maxItems).coerceAtMost(count)
-        start = (end - maxItems).coerceAtLeast(0)
-        return start to end
-    }
+    ): Pair<Int, Int> =
+        CoreEngines.queueWindowBounds(targetIndex, count, maxItems) ?: (0 to count)
 
     /** Ranges of the full queue missing from a windowed timeline, in splice order. */
     data class RestorePlan(
@@ -52,15 +51,7 @@ internal object QueueWindowPolicy {
      * of that queue (the queue was edited while the window was in place, so the offsets can
      * no longer be trusted and splicing would duplicate or drop tracks).
      */
-    fun restorePlan(windowStart: Int, windowLength: Int, queueSize: Int): RestorePlan? {
-        if (queueSize < 0 || windowLength < 0) return null
-        if (windowStart < 0) return null
-        val windowEnd = windowStart + windowLength
-        if (windowEnd > queueSize) return null
-
-        return RestorePlan(
-            tail = if (windowEnd < queueSize) windowEnd until queueSize else null,
-            head = if (windowStart > 0) 0 until windowStart else null
-        )
-    }
+    fun restorePlan(windowStart: Int, windowLength: Int, queueSize: Int): RestorePlan? =
+        CoreEngines.queueRestorePlan(windowStart, windowLength, queueSize)
+            ?.let { RestorePlan(tail = it.tail, head = it.head) }
 }

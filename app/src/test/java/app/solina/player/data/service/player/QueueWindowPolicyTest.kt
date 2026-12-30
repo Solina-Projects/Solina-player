@@ -122,4 +122,47 @@ class QueueWindowPolicyTest {
             assertThat(restoredCount).isEqualTo(queueSize)
         }
     }
+
+    @Test
+    fun windowBounds_exhaustiveSmallGrid() {
+        for (count in -2..12) {
+            for (maxItems in -1..6) {
+                for (target in -3..14) {
+                    val expected = if (count <= maxItems) {
+                        0 to count
+                    } else {
+                        val halfWindow = maxItems / 2
+                        var start = (target - halfWindow).coerceAtLeast(0)
+                        val end = (start + maxItems).coerceAtMost(count)
+                        start = (end - maxItems).coerceAtLeast(0)
+                        start to end
+                    }
+                    assertThat(QueueWindowPolicy.windowBounds(target, count, maxItems))
+                        .isEqualTo(expected)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun restorePlan_exhaustiveSmallGrid() {
+        for (queueSize in -1..8) {
+            for (windowStart in -1..8) {
+                for (windowLength in -1..8) {
+                    val plan = QueueWindowPolicy.restorePlan(windowStart, windowLength, queueSize)
+                    val valid = queueSize >= 0 && windowLength >= 0 && windowStart >= 0 &&
+                        windowStart + windowLength <= queueSize
+                    assertThat(plan != null).isEqualTo(valid)
+                    if (plan != null) {
+                        val restored = buildList {
+                            addAll(windowStart until windowStart + windowLength)
+                            plan.tail?.let { addAll(it) }
+                            plan.head?.let { addAll(it) }
+                        }
+                        assertThat(restored.sorted()).isEqualTo((0 until queueSize).toList())
+                    }
+                }
+            }
+        }
+    }
 }

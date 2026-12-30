@@ -28,9 +28,10 @@ class FolderTreeBuilder @Inject constructor() {
         val resolver = DirectoryRuleResolver(allowedDirs, blockedDirs)
 
         val filteredSongs = if (isFolderFilterActive && blockedDirs.isNotEmpty()) {
-            folderSongs.filter { song ->
-                val normalizedParent = normalizePath(song.parentDirectoryPath)
-                normalizedParent.isNotBlank() && !resolver.isBlocked(normalizedParent)
+            val normalizedParents = folderSongs.map { normalizePath(it.parentDirectoryPath) }
+            val blocked = resolver.isBlockedBatch(normalizedParents)
+            folderSongs.filterIndexed { index, _ ->
+                normalizedParents[index].isNotBlank() && !blocked[index]
             }
         } else {
             folderSongs

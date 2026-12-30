@@ -1,6 +1,7 @@
 package app.solina.player.utils
 
 import app.solina.player.data.model.Song
+import app.solina.player.data.rust.CoreEngines
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -11,7 +12,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Nested
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 class QueueUtilsTest {
 
@@ -24,7 +24,7 @@ class QueueUtilsTest {
             QueueUtils.buildAnchoredShuffleQueueSuspending(
                 currentQueue = songs,
                 anchorIndex = anchorIndex,
-                random = Random(42)
+                seed = 42L
             )
         }
 
@@ -62,7 +62,7 @@ class QueueUtilsTest {
             QueueUtils.buildAnchoredShuffleQueueSuspending(
                 currentQueue = songs,
                 anchorIndex = 4_321,
-                random = Random(7)
+                seed = 7L
             )
         }
 
@@ -84,7 +84,7 @@ class QueueUtilsTest {
             currentQueue = songs,
             anchorIndex = anchorIndex,
             startAtZero = true,
-            random = Random(99)
+            seed = 99L
         )
 
         assertEquals(songs[anchorIndex].id, shuffled.first().id, "Anchor song must become the first item")
@@ -94,6 +94,69 @@ class QueueUtilsTest {
             shuffled.map { it.id }.toSet(),
             "Shuffled queue must contain the same songs"
         )
+    }
+
+    @Test
+    fun buildAnchoredShuffleQueueSuspending_seededGoldenPermutations() = runBlocking {
+        // Golden permutations of the Kotlin algorithm over
+        // kotlin.random.Random(seed); the Rust engine must reproduce
+        // them exactly, anchor clamped, both modes.
+        val songs = buildSongs(10)
+
+        val anchored = QueueUtils.buildAnchoredShuffleQueueSuspending(
+            currentQueue = songs,
+            anchorIndex = 5,
+            seed = 42L
+        )
+        assertEquals(
+            listOf(6, 3, 4, 8, 1, 5, 2, 7, 0, 9).map { "song-$it" },
+            anchored.map { it.id }
+        )
+
+        val startAtZero = QueueUtils.buildAnchoredShuffleQueueSuspending(
+            currentQueue = songs,
+            anchorIndex = 5,
+            startAtZero = true,
+            seed = 42L
+        )
+        assertEquals(
+            listOf(5, 6, 3, 4, 8, 1, 2, 7, 0, 9).map { "song-$it" },
+            startAtZero.map { it.id }
+        )
+
+        val clampedHigh = QueueUtils.buildAnchoredShuffleQueueSuspending(
+            currentQueue = songs,
+            anchorIndex = 99,
+            startAtZero = true,
+            seed = 42L
+        )
+        assertEquals(
+            listOf(9, 5, 3, 4, 7, 1, 2, 6, 0, 8).map { "song-$it" },
+            clampedHigh.map { it.id }
+        )
+
+        val clampedLow = QueueUtils.buildAnchoredShuffleQueueSuspending(
+            currentQueue = songs,
+            anchorIndex = -3,
+            seed = 42L
+        )
+        assertEquals(
+            listOf(0, 6, 4, 5, 8, 2, 3, 7, 1, 9).map { "song-$it" },
+            clampedLow.map { it.id }
+        )
+
+        // Size 1000: anchor stays, first entries golden.
+        val big = QueueUtils.buildAnchoredShuffleQueueSuspending(
+            currentQueue = buildSongs(1_000),
+            anchorIndex = 500,
+            seed = 42L
+        )
+        assertEquals("song-500", big[500].id)
+        assertEquals(
+            listOf(668, 915, 736, 634, 18).map { "song-$it" },
+            big.take(5).map { it.id }
+        )
+        assertEquals(1_000, big.map { it.id }.toSet().size)
     }
 
     @Nested
@@ -160,6 +223,51 @@ class QueueUtilsTest {
             buildSongs(artworkUris.size).mapIndexed { index, song ->
                 song.copy(albumArtUriString = artworkUris[index])
             }
+    }
+
+
+    @Test
+    fun reorderPlan_duplicateCopiesKeepTheirOwnTags() {
+        // x queued from playlist p, playlist q and by hand; y twice.
+        val currentIds = listOf("x", "x", "x", "y", "y")
+        val currentTags = listOf("p", "q", null, null, "p")
+        val desiredIds = listOf("y", "x", "x", "y", "x")
+        val desiredTags = listOf("p", null, "q", null, "p")
+
+        val moves = CoreEngines.reorderPlan(currentIds, currentTags, desiredIds, desiredTags)
+        assertTrue(moves != null)
+
+        val ids = currentIds.toMutableList()
+        val tags = currentTags.toMutableList()
+        for ((from, to) in moves!!) {
+            ids.add(to, ids.removeAt(from))
+            tags.add(to, tags.removeAt(from))
+        }
+        assertEquals(desiredIds, ids)
+        assertEquals(desiredTags, tags)
+
+        // Not a pure reorder: no plan, caller rebuilds.
+        assertEquals(
+            null,
+            CoreEngines.reorderPlan(listOf("a", "a"), null, listOf("a", "b"), null)
+        )
+        assertEquals(
+            null,
+            CoreEngines.reorderPlan(emptyList(), null, emptyList(), null)
+        )
+    }
+
+    @Test
+    fun playlistIdsLinedUpWith_requiresExactOrder() {
+        val entries = listOf("a" to "p", "x" to null, "x" to "p")
+        assertEquals(
+            listOf("p", null, "p"),
+            CoreEngines.playlistIdsLinedUpWith(listOf("a", "x", "x"), entries)
+        )
+        assertEquals(
+            null,
+            CoreEngines.playlistIdsLinedUpWith(listOf("x", "a", "x"), entries)
+        )
     }
 
     private fun buildSongs(count: Int): List<Song> = List(count) { index ->

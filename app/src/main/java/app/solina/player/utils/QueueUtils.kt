@@ -1,192 +1,54 @@
 package app.solina.player.utils
 
 import app.solina.player.data.model.Song
+import app.solina.player.data.rust.CoreEngines
 import kotlinx.coroutines.yield
 import kotlin.random.Random
 
+/**
+ * Anchored queue shuffle and neighbour artwork selection. The logic
+ * lives in the Rust queue engine (`queue.rs`, op 38); this object only
+ * marshals songs to indices/URIs and back.
+ *
+ * Failure semantics: if the native core is unavailable the shuffle is
+ * the identity order (the queue plays unshuffled rather than not at
+ * all) and neighbour artwork is empty (palette preload just misses).
+ * There is no Kotlin duplicate of the shuffle.
+ */
 object QueueUtils {
 
     /**
-     * Batch size for yielding during shuffle of very large collections.
-     * Every [SHUFFLE_YIELD_BATCH] swaps we yield to avoid blocking the caller coroutine.
+     * Queue size from which the suspending shuffle yields once before
+     * the native call, so sibling coroutines get a turn. The native
+     * Fisher-Yates itself is a single O(n) pass fast enough at any real
+     * queue size that the old periodic yielding inside the loop is not
+     * needed.
      */
     private const val SHUFFLE_YIELD_BATCH = 512
 
-    fun <T> fisherYatesCopy(source: List<T>, random: Random = Random.Default): List<T> {
-        if (source.size <= 1) return source.toList()
-        val mutable = source.toMutableList()
-        for (i in mutable.lastIndex downTo 1) {
-            val j = random.nextInt(i + 1)
-            if (i != j) {
-                val tmp = mutable[i]
-                mutable[i] = mutable[j]
-                mutable[j] = tmp
-            }
-        }
-        return mutable
-    }
-
-    private fun generateShuffleOrder(size: Int, anchorIndex: Int, random: Random = Random.Default): IntArray {
-        if (size <= 1) return IntArray(size) { it }
-
-        val clampedAnchor = anchorIndex.coerceIn(0, size - 1)
-        val pool = IntArray(size - 1)
-        var cursor = 0
-        for (i in 0 until size) {
-            if (i != clampedAnchor) {
-                pool[cursor++] = i
-            }
-        }
-
-        for (i in pool.lastIndex downTo 1) {
-            val swapIndex = random.nextInt(i + 1)
-            if (i != swapIndex) {
-                val tmp = pool[i]
-                pool[i] = pool[swapIndex]
-                pool[swapIndex] = tmp
-            }
-        }
-
-        val order = IntArray(size)
-        var poolIndex = 0
-        for (i in 0 until size) {
-            order[i] = if (i == clampedAnchor) clampedAnchor else pool[poolIndex++]
-        }
-        return order
-    }
-
     /**
-     * Suspendable version of [generateShuffleOrder] that yields periodically for large queues.
-     * This prevents ANR when shuffling 10,000+ songs by cooperating with the coroutine dispatcher.
-     */
-    private suspend fun generateShuffleOrderSuspending(
-        size: Int,
-        anchorIndex: Int,
-        random: Random = Random.Default
-    ): IntArray {
-        if (size <= 1) return IntArray(size) { it }
-
-        val clampedAnchor = anchorIndex.coerceIn(0, size - 1)
-        val pool = IntArray(size - 1)
-        var cursor = 0
-        var workSinceYield = 0
-        for (i in 0 until size) {
-            if (i != clampedAnchor) {
-                pool[cursor++] = i
-            }
-            workSinceYield++
-            if (workSinceYield >= SHUFFLE_YIELD_BATCH) {
-                workSinceYield = 0
-                yield()
-            }
-        }
-
-        for (i in pool.lastIndex downTo 1) {
-            val swapIndex = random.nextInt(i + 1)
-            if (i != swapIndex) {
-                val tmp = pool[i]
-                pool[i] = pool[swapIndex]
-                pool[swapIndex] = tmp
-            }
-            workSinceYield++
-            if (workSinceYield >= SHUFFLE_YIELD_BATCH) {
-                workSinceYield = 0
-                yield()
-            }
-        }
-
-        val order = IntArray(size)
-        var poolIndex = 0
-        for (i in 0 until size) {
-            order[i] = if (i == clampedAnchor) clampedAnchor else pool[poolIndex++]
-            workSinceYield++
-            if (workSinceYield >= SHUFFLE_YIELD_BATCH) {
-                workSinceYield = 0
-                yield()
-            }
-        }
-        return order
-    }
-
-    fun buildAnchoredShuffleQueue(
-        currentQueue: List<Song>,
-        anchorIndex: Int,
-        random: Random = Random.Default
-    ): List<Song> {
-        if (currentQueue.size <= 1) return currentQueue.toList()
-        val order = generateShuffleOrder(currentQueue.size, anchorIndex, random)
-        return List(order.size) { idx -> currentQueue[order[idx]] }
-    }
-
-    /**
-     * Suspendable shuffle that yields periodically for large queues (10,000+).
-     * Maintains O(n) Fisher-Yates complexity with uniform randomness.
+     * Shuffles [currentQueue] around [anchorIndex]: with [startAtZero]
+     * the anchor song leads, otherwise it stays at its own position and
+     * the rest shuffle around it. [seed] feeds `kotlin.random.Random`
+     * (XorWow) in the Rust engine, so a fixed seed reproduces the old
+     * Kotlin permutation exactly; production draws a fresh seed from
+     * [Random.Default], as the old code drew from it directly.
      */
     suspend fun buildAnchoredShuffleQueueSuspending(
         currentQueue: List<Song>,
         anchorIndex: Int,
         startAtZero: Boolean = false,
-        random: Random = Random.Default
+        seed: Long = Random.Default.nextLong()
     ): List<Song> {
         if (currentQueue.size <= 1) return currentQueue.toList()
-        
-        val order = if (startAtZero) {
-             generateShuffleOrderStartAtZero(currentQueue.size, anchorIndex, random)
-        } else {
-             generateShuffleOrderSuspending(currentQueue.size, anchorIndex, random)
-        }
+        if (currentQueue.size >= SHUFFLE_YIELD_BATCH) yield()
+        val order = CoreEngines.shufflePermutation(
+            size = currentQueue.size,
+            anchorIndex = anchorIndex,
+            startAtZero = startAtZero,
+            seed = seed
+        ) ?: return currentQueue.toList()
         return List(order.size) { idx -> currentQueue[order[idx]] }
-    }
-
-    private suspend fun generateShuffleOrderStartAtZero(
-        size: Int,
-        anchorIndex: Int,
-        random: Random = Random.Default
-    ): IntArray {
-        if (size <= 1) return IntArray(size) { it }
-        val clampedAnchor = anchorIndex.coerceIn(0, size - 1)
-        val pool = IntArray(size - 1)
-        var cursor = 0
-        var workSinceYield = 0
-        
-        for (i in 0 until size) {
-            if (i != clampedAnchor) {
-                pool[cursor++] = i
-            }
-            workSinceYield++
-            if (workSinceYield >= SHUFFLE_YIELD_BATCH) {
-                workSinceYield = 0
-                yield()
-            }
-        }
-        
-        for (i in pool.lastIndex downTo 1) {
-            val swapIndex = random.nextInt(i + 1)
-            if (i != swapIndex) {
-                val tmp = pool[i]
-                pool[i] = pool[swapIndex]
-                pool[swapIndex] = tmp
-            }
-            workSinceYield++
-            if (workSinceYield >= SHUFFLE_YIELD_BATCH) {
-                workSinceYield = 0
-                yield()
-            }
-        }
-        
-        val order = IntArray(size)
-        order[0] = clampedAnchor
-        
-        for (i in 0 until pool.size) {
-            order[i + 1] = pool[i]
-             workSinceYield++
-            if (workSinceYield >= SHUFFLE_YIELD_BATCH) {
-                workSinceYield = 0
-                yield()
-            }
-        }
-        
-        return order
     }
 
     /**
@@ -195,12 +57,23 @@ object QueueUtils {
      * neighbours that share an album only appear once.
      */
     fun neighborArtworkUris(queue: List<Song>, index: Int, radius: Int = 1): List<String> {
-        if (index !in queue.indices) return emptyList()
-        return (index - radius..index + radius)
-            .asSequence()
-            .filter { it != index && it in queue.indices }
-            .mapNotNull { queue[it].albumArtUriString?.takeIf { uri -> uri.isNotBlank() } }
-            .distinct()
-            .toList()
+        // Only the window around the index crosses to Rust, to bound the
+        // payload on large queues; every selection decision (index in
+        // range, radius, centre exclusion, blank, distinct) is Rust's.
+        val low = (index.toLong() - radius.toLong()).coerceIn(0L, queue.size.toLong()).toInt()
+        val highExclusive =
+            (index.toLong() + radius.toLong() + 1L).coerceIn(0L, queue.size.toLong()).toInt()
+        val window = if (low < highExclusive) {
+            queue.subList(low, highExclusive).map { it.albumArtUriString }
+        } else {
+            emptyList()
+        }
+        return CoreEngines.neighborArtworkUris(
+            queueSize = queue.size,
+            index = index,
+            radius = radius,
+            windowStart = low,
+            window = window
+        ) ?: emptyList()
     }
 }

@@ -1,5 +1,7 @@
 package app.solina.player.presentation.viewmodel
 
+import app.solina.player.data.rust.CoreEngines
+
 /**
  * Hands the playlist tags of the queue entries a rebuild replaces back out, one per entry.
  *
@@ -15,27 +17,27 @@ package app.solina.player.presentation.viewmodel
  * uses those by position instead. Tags are handed out before untagged copies, so when a rebuild
  * keeps fewer copies of a song than the player held, the copy that stays keeps the tag.
  *
- * @param entries each queue entry's media id and playlist tag in player order, null for an
- * entry with no tag.
+ * The hand-out lives in the Rust queue engine (`queue.rs`, op 38) as one
+ * batch call. Failure semantics: if the native core is unavailable every
+ * rebuilt entry is untagged — playback is unaffected, only playlist
+ * transitions stay off for that rebuild.
  */
-internal class PlaylistTagPool(entries: List<Pair<String, String?>>) {
+internal object PlaylistTagPool {
 
-    private val tagsByMediaId = HashMap<String, ArrayDeque<String>>()
-
-    init {
-        for ((mediaId, playlistId) in entries) {
-            if (playlistId != null) {
-                tagsByMediaId.getOrPut(mediaId) { ArrayDeque() }.addLast(playlistId)
-            }
-        }
-    }
-
-    /** The tag for the next rebuilt entry of [mediaId], or null when none is left for it. */
-    fun take(mediaId: String): String? = tagsByMediaId[mediaId]?.removeFirstOrNull()
-
-    /** Sets aside [playlistId] for an entry of [mediaId] the rebuild keeps as it is. */
-    fun consume(mediaId: String, playlistId: String?) {
-        if (playlistId == null) return
-        tagsByMediaId[mediaId]?.remove(playlistId)
-    }
+    /**
+     * The tag for each rebuilt entry of [requests] (media ids in rebuild
+     * order), drawn from [entries] (each queue entry's media id and
+     * playlist tag in player order, null for no tag). [consume] sets
+     * aside the tag of an entry the rebuild keeps as it is, and
+     * [skipIndex] is that kept entry's rebuilt position, which receives
+     * no hand-out (-1 when nothing is kept).
+     */
+    fun assign(
+        entries: List<Pair<String, String?>>,
+        consume: Pair<String, String?>?,
+        requests: List<String>,
+        skipIndex: Int = -1
+    ): List<String?> =
+        CoreEngines.assignPlaylistTags(entries, consume, requests, skipIndex)
+            ?: List(requests.size) { null }
 }

@@ -174,14 +174,15 @@ class FileExplorerStateHolder(
         }
             .mapLatest { (rawEntries, allowed, blocked) ->
                 val resolver = DirectoryRuleResolver(allowed, blocked)
-                rawEntries.map { raw ->
+                val blockedFlags = resolver.isBlockedBatch(rawEntries.map { it.canonicalPath })
+                rawEntries.mapIndexed { index, raw ->
                     DirectoryEntry(
                         file = raw.file,
                         directAudioCount = raw.directAudioCount,
                         totalAudioCount = raw.totalAudioCount,
                         canonicalPath = raw.canonicalPath,
                         displayName = raw.displayName,
-                        isBlocked = resolver.isBlocked(raw.canonicalPath)
+                        isBlocked = blockedFlags[index]
                     )
                 }
             }
@@ -196,14 +197,15 @@ class FileExplorerStateHolder(
             _blockedDirectories
         ) { rawEntries, allowed, blocked ->
             val resolver = DirectoryRuleResolver(allowed, blocked)
-            rawEntries.map { raw ->
+            val blockedFlags = resolver.isBlockedBatch(rawEntries.map { it.canonicalPath })
+            rawEntries.mapIndexed { index, raw ->
                 DirectoryEntry(
                     file = raw.file,
                     directAudioCount = raw.directAudioCount,
                     totalAudioCount = raw.totalAudioCount,
                     canonicalPath = raw.canonicalPath,
                     displayName = raw.displayName,
-                    isBlocked = resolver.isBlocked(raw.canonicalPath)
+                    isBlocked = blockedFlags[index]
                 )
             }.toImmutableList()
         }

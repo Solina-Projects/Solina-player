@@ -17,6 +17,8 @@ pub mod metadata;
 pub mod mix;
 pub mod mix_tables;
 pub mod mix_unicode;
+pub mod queue;
+pub mod scan;
 pub mod sort_search;
 pub mod stats;
 pub mod text;
@@ -1668,6 +1670,10 @@ pub fn dispatch(op: i32, input: &[u8]) -> Option<Vec<u8>> {
         36 => return cloud::navidrome(&mut r),
         // 37: Jellyfin response parse, same input shape and failure rule.
         37 => return cloud::jellyfin(&mut r),
+        // 38: queue/shuffle bundle (sub-kind byte; see queue.rs).
+        38 => return queue::dispatch_queue(&mut r),
+        // 39: duplicate/scan classification bundle (sub-kind byte; see scan.rs).
+        39 => return scan::dispatch_scan(&mut r),
         _ => return None,
     }
     Some(w.buf)

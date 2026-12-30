@@ -31,6 +31,7 @@ import kotlinx.coroutines.withContext
 import app.solina.player.data.model.Song
 import app.solina.player.presentation.library.QueueSortMode
 import app.solina.player.presentation.library.sortSongsByOption
+import app.solina.player.data.rust.CoreEngines
 import timber.log.Timber
 import app.solina.player.utils.QueueUtils
 import app.solina.player.utils.MediaItemBuilder
@@ -618,55 +619,35 @@ class PlaybackStateHolder @Inject constructor(
             return false
         }
 
-        val currentIds = MutableList(currentCount) { index ->
+        val currentIds = List(currentCount) { index ->
             player.getMediaItemAt(index).mediaId
         }
         val desiredIds = desiredQueue.map { it.id }
         val tagsToMatch = desiredTags?.takeIf { it.size == desiredIds.size }
         val currentTags = tagsToMatch?.let {
-            MutableList(currentCount) { index ->
+            List(currentCount) { index ->
                 MediaItemBuilder.playlistIdOf(player.getMediaItemAt(index))
             }
         }
 
-        val currentCounts = currentIds.groupingBy { it }.eachCount()
-        val desiredCounts = desiredIds.groupingBy { it }.eachCount()
-        if (currentCounts != desiredCounts) {
+        // The move plan is computed by the Rust queue engine (queue.rs,
+        // op 38), including duplicate-copy tag matching. Null means the
+        // desired order is not a pure reorder (or the native core is
+        // unavailable): no moves have happened, and the caller falls
+        // back to rebuilding the queue.
+        val moves = CoreEngines.reorderPlan(
+            currentIds = currentIds,
+            currentTags = currentTags,
+            desiredIds = desiredIds,
+            desiredTags = tagsToMatch
+        )
+        if (moves == null) {
             Timber.tag(TAG).w("Cannot reorder queue in place: mediaId mismatch")
             return false
         }
-
-        for (targetIndex in desiredIds.indices) {
-            val desiredId = desiredIds[targetIndex]
-            val desiredTag = tagsToMatch?.get(targetIndex)
-            val holdsDesiredEntry = { index: Int ->
-                currentIds[index] == desiredId &&
-                    (currentTags == null || currentTags[index] == desiredTag)
-            }
-            if (holdsDesiredEntry(targetIndex)) continue
-
-            var fromIndex = (targetIndex + 1 until currentIds.size).firstOrNull(holdsDesiredEntry)
-            if (fromIndex == null) {
-                // No copy with this tag is left, so any copy of the song takes the place.
-                if (currentIds[targetIndex] == desiredId) continue
-                fromIndex = (targetIndex + 1 until currentIds.size)
-                    .firstOrNull { currentIds[it] == desiredId }
-            }
-
-            if (fromIndex == null) {
-                Timber.tag(TAG).w(
-                    "Cannot reorder queue in place: target mediaId '%s' not found",
-                    desiredId
-                )
-                return false
-            }
-
+        for ((fromIndex, targetIndex) in moves) {
             player.moveMediaItem(fromIndex, targetIndex)
-            val movedId = currentIds.removeAt(fromIndex)
-            currentIds.add(targetIndex, movedId)
-            currentTags?.let { tags -> tags.add(targetIndex, tags.removeAt(fromIndex)) }
         }
-
         return true
     }
 
@@ -689,30 +670,33 @@ class PlaybackStateHolder @Inject constructor(
     private fun playlistIdsLinedUpWith(
         queue: List<Song>,
         playlistTags: List<Pair<String, String?>>,
-    ): List<String?>? {
-        if (playlistTags.size != queue.size) return null
-        if (queue.indices.any { index -> playlistTags[index].first != queue[index].id }) return null
-        return playlistTags.map { (_, playlistId) -> playlistId }
-    }
+    ): List<String?>? =
+        // Rust queue engine; null (not lined up, or native unavailable)
+        // sends callers down the tag-pool path, as before.
+        CoreEngines.playlistIdsLinedUpWith(queue.map { it.id }, playlistTags)
 
     /**
      * Picks the playlist tag of each rebuilt entry of [newQueue], by index. [newQueueTags], the
      * tags of [newQueue]'s own entries by position, are used as they are when they line up with
      * it, as for the original order that turning shuffle off goes back to. Otherwise the tags of
-     * the player's entries in [playlistTags] are handed out from a [PlaylistTagPool], after
-     * setting aside the tag of [keptItem], which stays in place with its own. The pool hands
-     * tags out in call order, so the result has to be called in index order.
+     * the player's entries in [playlistTags] are handed out by [PlaylistTagPool] in index order,
+     * after setting aside the tag of [keptItem], which stays in place at [keptIndex] with its
+     * own and receives no hand-out.
      */
-    private fun playlistTagSource(
+    private fun playlistTagsFor(
         newQueue: List<Song>,
         newQueueTags: List<String?>?,
         playlistTags: List<Pair<String, String?>>,
         keptItem: MediaItem?,
-    ): (Int) -> String? {
-        if (newQueueTags != null && newQueueTags.size == newQueue.size) return newQueueTags::get
-        val tagPool = PlaylistTagPool(playlistTags)
-        keptItem?.let { tagPool.consume(it.mediaId, MediaItemBuilder.playlistIdOf(it)) }
-        return { index -> tagPool.take(newQueue[index].id) }
+        keptIndex: Int?,
+    ): List<String?> {
+        if (newQueueTags != null && newQueueTags.size == newQueue.size) return newQueueTags
+        return PlaylistTagPool.assign(
+            entries = playlistTags,
+            consume = keptItem?.let { it.mediaId to MediaItemBuilder.playlistIdOf(it) },
+            requests = newQueue.map { it.id },
+            skipIndex = keptIndex ?: -1
+        )
     }
 
     /**
@@ -732,10 +716,16 @@ class PlaybackStateHolder @Inject constructor(
             ?.takeIf { it.mediaId == newQueue.getOrNull(safeTargetIndex)?.id }
         // A reshuffle keeps the same songs, so each keeps its own playlist context too;
         // dropping it would switch off the playlist's transitions.
-        val tagFor = playlistTagSource(newQueue, newQueueTags, playlistTags, keptCurrentItem)
+        val tags = playlistTagsFor(
+            newQueue,
+            newQueueTags,
+            playlistTags,
+            keptCurrentItem,
+            keptIndex = safeTargetIndex.takeIf { keptCurrentItem != null }
+        )
         val mediaItems = List(newQueue.size) { index ->
             keptCurrentItem?.takeIf { index == safeTargetIndex }
-                ?: rebuildQueueItem(newQueue[index], tagFor(index))
+                ?: rebuildQueueItem(newQueue[index], tags[index])
         }
 
         PreparedQueueReplacement(
@@ -761,14 +751,20 @@ class PlaybackStateHolder @Inject constructor(
         }
 
         // The current entry stays in place with its own tag.
-        val tagFor = playlistTagSource(newQueue, newQueueTags, playlistTags, currentMediaItem)
+        val tags = playlistTagsFor(
+            newQueue,
+            newQueueTags,
+            playlistTags,
+            currentMediaItem,
+            keptIndex = safeCurrentIndex
+        )
         val beforeCurrent = List(safeCurrentIndex) { index ->
-            rebuildQueueItem(newQueue[index], tagFor(index))
+            rebuildQueueItem(newQueue[index], tags[index])
         }
         val afterStartIndex = safeCurrentIndex + 1
         val afterCurrent = List((newQueue.size - afterStartIndex).coerceAtLeast(0)) { offset ->
             val index = afterStartIndex + offset
-            rebuildQueueItem(newQueue[index], tagFor(index))
+            rebuildQueueItem(newQueue[index], tags[index])
         }
 
         PreparedQueueSegments(

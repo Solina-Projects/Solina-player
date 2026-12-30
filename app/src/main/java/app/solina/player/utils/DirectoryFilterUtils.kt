@@ -17,9 +17,8 @@ object DirectoryFilterUtils {
             blockedDirs.map(normalizePath).toSet()
         )
         val allParentDirs = getAllParentDirs()
-        val allowedParentDirs = allParentDirs.filter { parentDir ->
-            !resolver.isBlocked(normalizePath(parentDir))
-        }
+        val blocked = resolver.isBlockedBatch(allParentDirs.map(normalizePath))
+        val allowedParentDirs = allParentDirs.filterIndexed { index, _ -> !blocked[index] }
         return Pair(allowedParentDirs, true)
     }
 }
