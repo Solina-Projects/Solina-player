@@ -21,6 +21,7 @@ import app.solina.player.data.playlist.nlp.MoodProfile
 import app.solina.player.data.playlist.nlp.OfflineMixRanker
 import app.solina.player.data.playlist.nlp.PlaylistIntentEngine
 import app.solina.player.data.playlist.nlp.SongVibe
+import timber.log.Timber
 
 /**
  * Typed wrappers over the Rust engines, the sole implementation of these
@@ -1261,5 +1262,499 @@ object CoreEngines {
         writer.u8(ruleOrdinal)
         val out = SolinaCore.call(SolinaCore.OP_MIX_SELECT, writer.build()) ?: return null
         return runCatching { CoreReader(out).mixStrings() }.getOrNull()
+    }
+
+    // -- Playback stats / recap ----------------------------------------------
+    //
+    // The Rust engine aggregates; Kotlin keeps bounds, timeline bucket
+    // construction and labels, locale text, and per-song field resolution
+    // (title/artist/album fallbacks, separated artists, split genres). Only
+    // played songs are marshaled. Caps mirror stats.rs and sit far above
+    // realistic history (730-day retention); exceeding one logs and returns
+    // null so callers show empty stats instead of silently truncating.
+    // Sanitizing is chunked, so unbounded backup imports still sanitize.
+
+    const val STATS_MAX_EVENTS = 2_000_000
+    const val STATS_MAX_SONGS = 500_000
+    const val STATS_MAX_TRANSITIONS = 200_000
+    const val STATS_MAX_BUCKETS = 10_000
+    private const val STATS_SANITIZE_CHUNK = 20_000
+
+    /** Zone offset transitions built from `ZoneId.rules` by the caller. */
+    class ZoneOffsetTable(
+        val initialOffsetSeconds: Int,
+        /** `(epochMs, offsetSecondsAfter)` in chronological order. */
+        val transitions: List<Pair<Long, Int>>,
+    )
+
+    /** [endOrTimestamp] is `endTimestamp ?: timestamp`, the only end value read. */
+    class StatsEventIn(
+        val songIndex: Int,
+        val durationMs: Long,
+        val endOrTimestamp: Long,
+        val startTimestamp: Long?,
+    )
+
+    class StatsSongIn(
+        val present: Boolean,
+        val summaryTitle: String?,
+        val summaryArtist: String,
+        val recapTitle: String,
+        val recapArtist: String,
+        val albumKey: String,
+        val albumId: Long,
+        val albumNonBlank: Boolean,
+        val year: Int,
+        /** `(name, normalized key)`, never empty. */
+        val artistNames: List<Pair<String, String>>,
+        /** `(name, genre key)`, never empty. */
+        val genres: List<Pair<String, String>>,
+    )
+
+    class StatsBucketIn(val startMs: Long, val endMs: Long, val inclusiveEnd: Boolean)
+
+    class StatsSongEntry(val songIndex: Int, val totalDurationMs: Long, val playCount: Int)
+    class StatsGenreEntry(
+        val genre: String,
+        val totalDurationMs: Long,
+        val playCount: Int,
+        val uniqueArtists: Int,
+    )
+
+    class StatsArtistEntry(
+        val artist: String,
+        val totalDurationMs: Long,
+        val playCount: Int,
+        val uniqueSongs: Int,
+    )
+
+    class StatsAlbumEntry(
+        val album: String,
+        val firstKnownSongIndex: Int,
+        val totalDurationMs: Long,
+        val playCount: Int,
+        val uniqueSongs: Int,
+    )
+
+    class StatsDistributionBucket(
+        val startMinute: Int,
+        val endMinuteExclusive: Int,
+        val totalDurationMs: Long,
+    )
+
+    class StatsDistributionDay(
+        val epochDay: Long,
+        val totalDurationMs: Long,
+        val buckets: List<StatsDistributionBucket>,
+    )
+
+    class StatsDistribution(
+        val maxBucketDurationMs: Long,
+        val buckets: List<StatsDistributionBucket>,
+        val days: List<StatsDistributionDay>,
+    )
+
+    class StatsSummaryOut(
+        val totalDurationMs: Long,
+        val totalPlayCount: Int,
+        val uniqueSongs: Int,
+        val averageDailyDurationMs: Long,
+        val songs: List<StatsSongEntry>,
+        val topGenres: List<StatsGenreEntry>,
+        /** Per bucket index: `(totalDurationMs, playCount)`. */
+        val timeline: List<Pair<Long, Int>>,
+        val topArtists: List<StatsArtistEntry>,
+        val topAlbums: List<StatsAlbumEntry>,
+        val activeDays: Int,
+        val longestStreakDays: Int,
+        val totalSessions: Int,
+        val averageSessionDurationMs: Long,
+        val longestSessionDurationMs: Long,
+        val averageSessionsPerDay: Double,
+        val dayDistribution: StatsDistribution?,
+        val peakTimelineIndex: Int,
+        /** Java DayOfWeek value, 0 when there is no listening. */
+        val peakDayOfWeek: Int,
+        val peakDayDurationMs: Long,
+    )
+
+    class StatsRecapOut(
+        val summary: StatsSummaryOut,
+        val uniqueArtists: Int,
+        val uniqueAlbums: Int,
+        val hourlyDurationsMs: LongArray,
+        val personalityOrdinal: Int,
+        val favoriteDayOfWeek: Int,
+        val biggestDayEpochDay: Long?,
+        val biggestDayDurationMs: Long,
+        val firstSongIndex: Int,
+        val topDecade: Int?,
+        val topDecadeShare: Float,
+    )
+
+    class StatsPrepareOut(
+        val hasSpans: Boolean,
+        val minSpanStartMs: Long,
+        val maxSpanEndMs: Long,
+        val effectiveStartMs: Long?,
+    )
+
+    private fun statsCapsOk(
+        events: List<StatsEventIn>,
+        songs: List<StatsSongIn> = emptyList(),
+        table: ZoneOffsetTable? = null,
+        buckets: List<StatsBucketIn> = emptyList(),
+    ): Boolean {
+        val ok = events.size <= STATS_MAX_EVENTS &&
+            songs.size <= STATS_MAX_SONGS &&
+            (table == null || table.transitions.size <= STATS_MAX_TRANSITIONS) &&
+            buckets.size <= STATS_MAX_BUCKETS
+        if (!ok) {
+            Timber.tag("CoreEngines").w(
+                "Stats input over cap (events=%d songs=%d transitions=%d buckets=%d); " +
+                    "stats will show empty",
+                events.size,
+                songs.size,
+                table?.transitions?.size ?: 0,
+                buckets.size,
+            )
+        }
+        return ok
+    }
+
+    private fun CoreWriter.statsOffsetTable(table: ZoneOffsetTable): CoreWriter = apply {
+        i32(table.initialOffsetSeconds)
+        i32(table.transitions.size)
+        table.transitions.forEach { (epochMs, offsetSeconds) ->
+            i64(epochMs)
+            i32(offsetSeconds)
+        }
+    }
+
+    private fun CoreWriter.statsEvents(events: List<StatsEventIn>): CoreWriter = apply {
+        i32(events.size)
+        events.forEach { event ->
+            bool(event.startTimestamp != null)
+            i32(event.songIndex)
+            i64(event.durationMs)
+            i64(event.endOrTimestamp)
+            event.startTimestamp?.let { i64(it) }
+        }
+    }
+
+    private fun CoreWriter.statsSongs(songs: List<StatsSongIn>): CoreWriter = apply {
+        i32(songs.size)
+        songs.forEach { song ->
+            bool(song.present)
+            optString(song.summaryTitle)
+            string(song.summaryArtist)
+            string(song.recapTitle)
+            string(song.recapArtist)
+            string(song.albumKey)
+            i64(song.albumId)
+            bool(song.albumNonBlank)
+            i32(song.year)
+            i32(song.artistNames.size)
+            song.artistNames.forEach { (name, key) -> string(name); string(key) }
+            i32(song.genres.size)
+            song.genres.forEach { (name, key) -> string(name); string(key) }
+        }
+    }
+
+    private fun CoreWriter.statsBuckets(buckets: List<StatsBucketIn>): CoreWriter = apply {
+        i32(buckets.size)
+        buckets.forEach { bucket ->
+            i64(bucket.startMs)
+            i64(bucket.endMs)
+            bool(bucket.inclusiveEnd)
+        }
+    }
+
+    private fun CoreReader.statsDistributionBuckets(): List<StatsDistributionBucket> =
+        List(count(1_440)) {
+            StatsDistributionBucket(
+                startMinute = i32(),
+                endMinuteExclusive = i32(),
+                totalDurationMs = i64(),
+            )
+        }
+
+    private fun CoreReader.statsSummary(
+        songCount: Int,
+        bucketCount: Int,
+        distributionDayCount: Int,
+        rankingLimit: Int,
+        maxSongStats: Int,
+    ): StatsSummaryOut {
+        fun songIndex(): Int {
+            val index = i32()
+            require(index in 0 until songCount) { "stats song index out of range" }
+            return index
+        }
+        val totalDurationMs = i64()
+        val totalPlayCount = i32()
+        val uniqueSongs = i32()
+        val averageDailyDurationMs = i64()
+        val songs = List(count(maxSongStats.coerceAtLeast(0))) {
+            StatsSongEntry(songIndex(), i64(), i32())
+        }
+        val topGenres = List(count(rankingLimit.coerceAtLeast(0))) {
+            StatsGenreEntry(string(), i64(), i32(), i32())
+        }
+        val timelineCount = count(bucketCount)
+        require(timelineCount == bucketCount) { "stats timeline size mismatch" }
+        val timeline = List(timelineCount) { i64() to i32() }
+        val topArtists = List(count(rankingLimit.coerceAtLeast(0))) {
+            StatsArtistEntry(string(), i64(), i32(), i32())
+        }
+        val topAlbums = List(count(rankingLimit.coerceAtLeast(0))) {
+            val album = string()
+            val firstKnown = i32()
+            require(firstKnown == -1 || firstKnown in 0 until songCount) {
+                "stats album song index out of range"
+            }
+            StatsAlbumEntry(album, firstKnown, i64(), i32(), i32())
+        }
+        val activeDays = i32()
+        val longestStreakDays = i32()
+        val totalSessions = i32()
+        val averageSessionDurationMs = i64()
+        val longestSessionDurationMs = i64()
+        val averageSessionsPerDay = f64()
+        val dayDistribution = if (bool()) {
+            val maxBucketDurationMs = i64()
+            val buckets = statsDistributionBuckets()
+            val dayCount = count(distributionDayCount)
+            require(dayCount == distributionDayCount) { "stats distribution days mismatch" }
+            val days = List(dayCount) {
+                StatsDistributionDay(i64(), i64(), statsDistributionBuckets())
+            }
+            StatsDistribution(maxBucketDurationMs, buckets, days)
+        } else {
+            null
+        }
+        return StatsSummaryOut(
+            totalDurationMs = totalDurationMs,
+            totalPlayCount = totalPlayCount,
+            uniqueSongs = uniqueSongs,
+            averageDailyDurationMs = averageDailyDurationMs,
+            songs = songs,
+            topGenres = topGenres,
+            timeline = timeline,
+            topArtists = topArtists,
+            topAlbums = topAlbums,
+            activeDays = activeDays,
+            longestStreakDays = longestStreakDays,
+            totalSessions = totalSessions,
+            averageSessionDurationMs = averageSessionDurationMs,
+            longestSessionDurationMs = longestSessionDurationMs,
+            averageSessionsPerDay = averageSessionsPerDay,
+            dayDistribution = dayDistribution,
+            peakTimelineIndex = i32(),
+            peakDayOfWeek = i32(),
+            peakDayDurationMs = i64(),
+        )
+    }
+
+    /** Merged-span bounds so Kotlin can build the ALL-time timeline buckets. */
+    fun statsPrepareAllTime(
+        startBound: Long?,
+        endBound: Long,
+        events: List<StatsEventIn>,
+    ): StatsPrepareOut? {
+        if (!statsCapsOk(events)) return null
+        val writer = CoreWriter().u8(0)
+        if (startBound == null) writer.bool(false) else writer.bool(true).i64(startBound)
+        writer.i64(endBound).statsEvents(events)
+        val out = SolinaCore.call(SolinaCore.OP_STATS_SUMMARY, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            val hasSpans = r.bool()
+            val minStart = r.i64()
+            val maxEnd = r.i64()
+            val effectiveStart = if (r.bool()) r.i64() else null
+            StatsPrepareOut(hasSpans, minStart, maxEnd, effectiveStart)
+        }.getOrNull()
+    }
+
+    fun statsSummary(
+        startBound: Long?,
+        endBound: Long,
+        rankingLimit: Int,
+        maxSongStats: Int,
+        sessionGapMs: Long,
+        buckets: List<StatsBucketIn>,
+        distributionEpochDays: List<Long>,
+        bucketSizeMinutes: Int,
+        table: ZoneOffsetTable,
+        songs: List<StatsSongIn>,
+        events: List<StatsEventIn>,
+    ): StatsSummaryOut? {
+        if (!statsCapsOk(events, songs, table, buckets)) return null
+        val writer = CoreWriter().u8(1)
+        if (startBound == null) writer.bool(false) else writer.bool(true).i64(startBound)
+        writer.i64(endBound)
+            .i32(rankingLimit)
+            .i32(maxSongStats)
+            .i64(sessionGapMs)
+            .statsBuckets(buckets)
+            .i32(distributionEpochDays.size)
+        distributionEpochDays.forEach { writer.i64(it) }
+        writer.i32(bucketSizeMinutes)
+            .statsOffsetTable(table)
+            .statsSongs(songs)
+            .statsEvents(events)
+        val out = SolinaCore.call(SolinaCore.OP_STATS_SUMMARY, writer.build()) ?: return null
+        return runCatching {
+            CoreReader(out).statsSummary(
+                songCount = songs.size,
+                bucketCount = buckets.size,
+                distributionDayCount = distributionEpochDays.size,
+                rankingLimit = rankingLimit,
+                maxSongStats = maxSongStats,
+            )
+        }.getOrNull()
+    }
+
+    fun statsRecap(
+        startBound: Long,
+        endBound: Long,
+        rankingLimit: Int,
+        maxSongStats: Int,
+        sessionGapMs: Long,
+        buckets: List<StatsBucketIn>,
+        table: ZoneOffsetTable,
+        songs: List<StatsSongIn>,
+        events: List<StatsEventIn>,
+        unknownArtist: String,
+    ): StatsRecapOut? {
+        if (!statsCapsOk(events, songs, table, buckets)) return null
+        val writer = CoreWriter()
+            .i64(startBound)
+            .i64(endBound)
+            .i32(rankingLimit)
+            .i32(maxSongStats)
+            .i64(sessionGapMs)
+            .statsBuckets(buckets)
+            .statsOffsetTable(table)
+            .statsSongs(songs)
+            .statsEvents(events)
+            .string(unknownArtist)
+        val out = SolinaCore.call(SolinaCore.OP_STATS_RECAP, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            val summary = r.statsSummary(
+                songCount = songs.size,
+                bucketCount = buckets.size,
+                distributionDayCount = 0,
+                rankingLimit = rankingLimit,
+                maxSongStats = maxSongStats,
+            )
+            val uniqueArtists = r.i32()
+            val uniqueAlbums = r.i32()
+            val hourly = LongArray(24) { r.i64() }
+            val personalityOrdinal = r.u8()
+            require(personalityOrdinal in 0..3) { "stats personality out of range" }
+            val favoriteDayOfWeek = r.i32()
+            val biggestDayEpochDay = if (r.bool()) r.i64() else null
+            val biggestDayDurationMs = r.i64()
+            val firstSongIndex = r.i32()
+            require(firstSongIndex == -1 || firstSongIndex in songs.indices) {
+                "stats first song index out of range"
+            }
+            val topDecade = if (r.bool()) r.i32() else null
+            StatsRecapOut(
+                summary = summary,
+                uniqueArtists = uniqueArtists,
+                uniqueAlbums = uniqueAlbums,
+                hourlyDurationsMs = hourly,
+                personalityOrdinal = personalityOrdinal,
+                favoriteDayOfWeek = favoriteDayOfWeek,
+                biggestDayEpochDay = biggestDayEpochDay,
+                biggestDayDurationMs = biggestDayDurationMs,
+                firstSongIndex = firstSongIndex,
+                topDecade = topDecade,
+                topDecadeShare = r.f64().toFloat(),
+            )
+        }.getOrNull()
+    }
+
+    fun statsYearTotals(
+        table: ZoneOffsetTable,
+        events: List<StatsEventIn>,
+    ): List<Pair<Int, Long>>? {
+        if (!statsCapsOk(events, table = table)) return null
+        val writer = CoreWriter().statsOffsetTable(table).statsEvents(events)
+        val out = SolinaCore.call(SolinaCore.OP_STATS_YEAR_TOTALS, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            List(r.count(100_000)) { r.i32() to r.i64() }
+        }.getOrNull()
+    }
+
+    /**
+     * Sanitized `(safeEnd, finalDuration, finalStart)` per event, in order.
+     * Chunked so backup imports of any size sanitize fully.
+     */
+    fun statsSanitize(events: List<StatsEventIn>): List<Triple<Long, Long, Long>>? {
+        val result = ArrayList<Triple<Long, Long, Long>>(events.size)
+        for (chunk in events.chunked(STATS_SANITIZE_CHUNK)) {
+            val writer = CoreWriter().statsEvents(chunk)
+            val out = SolinaCore.call(SolinaCore.OP_STATS_SANITIZE, writer.build()) ?: return null
+            val parsed = runCatching {
+                val r = CoreReader(out)
+                val count = r.count(chunk.size)
+                require(count == chunk.size) { "stats sanitize size mismatch" }
+                List(count) { Triple(r.i64(), r.i64(), r.i64()) }
+            }.getOrNull() ?: return null
+            result += parsed
+        }
+        return result
+    }
+
+    fun statsClassifyPersonality(hourly: LongArray): Int? {
+        val writer = CoreWriter().u8(0)
+        hourly.forEach { writer.i64(it) }
+        val out = SolinaCore.call(SolinaCore.OP_STATS_MATH, writer.build()) ?: return null
+        return runCatching { CoreReader(out).u8().takeIf { it in 0..3 } }.getOrNull()
+    }
+
+    /** `(decade, share)`, or null when no decade stands out / core unavailable. */
+    fun statsDominantDecade(
+        listenedMsByReleaseYear: List<Pair<Int, Long>>,
+        totalMs: Long,
+    ): Pair<Int, Float>? {
+        val writer = CoreWriter().u8(1).i32(listenedMsByReleaseYear.size)
+        listenedMsByReleaseYear.forEach { (year, ms) -> writer.i32(year).i64(ms) }
+        writer.i64(totalMs)
+        val out = SolinaCore.call(SolinaCore.OP_STATS_MATH, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            if (r.bool()) r.i32() to r.f64().toFloat() else null
+        }.getOrNull()
+    }
+
+    fun statsPeakIndex(values: List<Long>): Int? {
+        val writer = CoreWriter().u8(2).i32(values.size)
+        values.forEach { writer.i64(it) }
+        val out = SolinaCore.call(SolinaCore.OP_STATS_MATH, writer.build()) ?: return null
+        return runCatching { CoreReader(out).i32().takeIf { it >= 0 } }.getOrNull()
+    }
+
+    fun statsHourlyDurations(
+        table: ZoneOffsetTable,
+        spans: List<Pair<Long, Long>>,
+    ): LongArray? {
+        if (spans.size > STATS_MAX_EVENTS || table.transitions.size > STATS_MAX_TRANSITIONS) {
+            Timber.tag("CoreEngines").w("Stats hourly input over cap; showing empty")
+            return null
+        }
+        val writer = CoreWriter().u8(3).statsOffsetTable(table).i32(spans.size)
+        spans.forEach { (start, end) -> writer.i64(start).i64(end) }
+        val out = SolinaCore.call(SolinaCore.OP_STATS_MATH, writer.build()) ?: return null
+        return runCatching {
+            val r = CoreReader(out)
+            LongArray(24) { r.i64() }
+        }.getOrNull()
     }
 }

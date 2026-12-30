@@ -424,6 +424,42 @@ class PlaybackStatsRepositoryTest {
         }
     }
 
+    @Test
+    fun `all time timeline spans listening years and exact ties keep encounter order`() {
+        val repository = createRepository()
+        val tehran = ZoneId.of("Asia/Tehran")
+        fun at(year: Int, month: Int, day: Int): Long = LocalDate.of(year, month, day)
+            .atTime(12, 0)
+            .atZone(tehran)
+            .toInstant()
+            .toEpochMilli()
+        val durationMs = TimeUnit.MINUTES.toMillis(30)
+
+        val summary = repository.buildSummaryFromEvents(
+            range = StatsTimeRange.ALL,
+            songs = listOf(song("song-1"), song("song-2")),
+            allEvents = listOf(
+                event("song-1", at(2024, 6, 1), durationMs),
+                event("song-2", at(2026, 1, 1), durationMs),
+                // No longer in the library: counts in totals, not in the song list.
+                event("deleted", at(2026, 1, 2), durationMs * 2)
+            ),
+            nowMillis = at(2026, 6, 1),
+            zoneId = tehran
+        )
+
+        assertThat(summary.timeline.map { it.label })
+            .containsExactly("2024", "2025", "2026")
+            .inOrder()
+        assertThat(summary.uniqueSongs).isEqualTo(3)
+        assertThat(summary.songs.map { it.songId })
+            .containsExactly("song-1", "song-2")
+            .inOrder()
+        assertThat(summary.topArtists.first().artist)
+            .isEqualTo(PlaybackStatsRepository.UNKNOWN_ARTIST)
+        assertThat(summary.activeDays).isEqualTo(3)
+    }
+
     private fun withDefaultLocale(locale: Locale, block: () -> Unit) {
         val previous = Locale.getDefault()
         Locale.setDefault(locale)

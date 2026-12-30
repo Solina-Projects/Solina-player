@@ -16,6 +16,7 @@ pub mod mix;
 pub mod mix_tables;
 pub mod mix_unicode;
 pub mod sort_search;
+pub mod stats;
 pub mod text;
 pub mod text2;
 
@@ -383,6 +384,161 @@ fn write_suggestion(w: &mut Writer, suggestion: &mix::Suggestion) {
             w.u8(*moment);
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Stats engine protocol helpers (ops 31-35). Kotlin marshals bounds, timeline
+// bucket ranges (labels stay Kotlin), an offset-transition table and
+// pre-resolved per-song fields for played songs only; see stats.rs for the
+// parity rules and caps. Counts are bounded so a malformed or oversized
+// payload fails closed (null) instead of allocating without limit.
+// ---------------------------------------------------------------------------
+
+fn read_offset_table(r: &mut Reader) -> Option<stats::OffsetTable> {
+    let initial_offset_seconds = r.i32()?;
+    let n = r.count(stats::MAX_TRANSITIONS as u32)?;
+    let mut transitions = Vec::with_capacity(n);
+    for _ in 0..n {
+        transitions.push((r.i64()?, r.i32()?));
+    }
+    Some(stats::OffsetTable {
+        initial_offset_seconds,
+        transitions,
+    })
+}
+
+fn read_stats_events(r: &mut Reader) -> Option<Vec<stats::EventIn>> {
+    let n = r.count(stats::MAX_EVENTS as u32)?;
+    let mut events = Vec::with_capacity(n);
+    for _ in 0..n {
+        let has_start = r.bool()?;
+        let song_index = r.i32()?;
+        let duration_ms = r.i64()?;
+        let end_or_timestamp = r.i64()?;
+        let start_timestamp = if has_start { Some(r.i64()?) } else { None };
+        events.push(stats::EventIn {
+            song_index,
+            duration_ms,
+            end_or_timestamp,
+            start_timestamp,
+        });
+    }
+    Some(events)
+}
+
+fn read_string_pairs(r: &mut Reader, cap: u32) -> Option<Vec<(String, String)>> {
+    let n = r.count(cap)?;
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        out.push((r.string()?, r.string()?));
+    }
+    Some(out)
+}
+
+fn read_stats_songs(r: &mut Reader) -> Option<Vec<stats::SongIn>> {
+    let n = r.count(stats::MAX_SONGS as u32)?;
+    let mut songs = Vec::with_capacity(n);
+    for _ in 0..n {
+        songs.push(stats::SongIn {
+            present: r.bool()?,
+            summary_title: r.opt_string()?,
+            summary_artist: r.string()?,
+            recap_title: r.string()?,
+            recap_artist: r.string()?,
+            album_key: r.string()?,
+            album_id: r.i64()?,
+            album_non_blank: r.bool()?,
+            year: r.i32()?,
+            artist_names: read_string_pairs(r, 1024)?,
+            genres: read_string_pairs(r, 1024)?,
+        });
+    }
+    Some(songs)
+}
+
+fn read_stats_buckets(r: &mut Reader) -> Option<Vec<stats::TimelineBucketIn>> {
+    let n = r.count(stats::MAX_BUCKETS as u32)?;
+    let mut buckets = Vec::with_capacity(n);
+    for _ in 0..n {
+        buckets.push(stats::TimelineBucketIn {
+            start_ms: r.i64()?,
+            end_ms: r.i64()?,
+            inclusive_end: r.bool()?,
+        });
+    }
+    Some(buckets)
+}
+
+fn write_distribution_buckets(w: &mut Writer, buckets: &[stats::DistributionBucket]) {
+    w.u32(buckets.len() as u32);
+    for bucket in buckets {
+        w.i32(bucket.start_minute);
+        w.i32(bucket.end_minute_exclusive);
+        w.i64(bucket.total_duration_ms);
+    }
+}
+
+fn write_summary(w: &mut Writer, summary: &stats::SummaryOut) {
+    w.i64(summary.total_duration_ms);
+    w.i32(summary.total_play_count);
+    w.i32(summary.unique_songs);
+    w.i64(summary.average_daily_duration_ms);
+    w.u32(summary.songs.len() as u32);
+    for entry in &summary.songs {
+        w.i32(entry.song_index);
+        w.i64(entry.total_duration_ms);
+        w.i32(entry.play_count);
+    }
+    w.u32(summary.top_genres.len() as u32);
+    for entry in &summary.top_genres {
+        w.string(&entry.genre);
+        w.i64(entry.total_duration_ms);
+        w.i32(entry.play_count);
+        w.i32(entry.unique_artists);
+    }
+    w.u32(summary.timeline.len() as u32);
+    for (duration, plays) in &summary.timeline {
+        w.i64(*duration);
+        w.i32(*plays);
+    }
+    w.u32(summary.top_artists.len() as u32);
+    for entry in &summary.top_artists {
+        w.string(&entry.artist);
+        w.i64(entry.total_duration_ms);
+        w.i32(entry.play_count);
+        w.i32(entry.unique_songs);
+    }
+    w.u32(summary.top_albums.len() as u32);
+    for entry in &summary.top_albums {
+        w.string(&entry.album);
+        w.i32(entry.first_known_song_index);
+        w.i64(entry.total_duration_ms);
+        w.i32(entry.play_count);
+        w.i32(entry.unique_songs);
+    }
+    w.i32(summary.active_days);
+    w.i32(summary.longest_streak_days);
+    w.i32(summary.total_sessions);
+    w.i64(summary.average_session_duration_ms);
+    w.i64(summary.longest_session_duration_ms);
+    w.f64(summary.average_sessions_per_day);
+    match &summary.day_distribution {
+        None => w.bool(false),
+        Some(distribution) => {
+            w.bool(true);
+            w.i64(distribution.max_bucket_duration_ms);
+            write_distribution_buckets(w, &distribution.buckets);
+            w.u32(distribution.days.len() as u32);
+            for day in &distribution.days {
+                w.i64(day.epoch_day);
+                w.i64(day.total_duration_ms);
+                write_distribution_buckets(w, &day.buckets);
+            }
+        }
+    }
+    w.i32(summary.peak_timeline_index);
+    w.i32(summary.peak_day_of_week);
+    w.i64(summary.peak_day_duration_ms);
 }
 
 /// Dispatch one engine op. Returns `None` for unknown ops / malformed input.
@@ -1321,6 +1477,189 @@ pub fn dispatch(op: i32, input: &[u8]) -> Option<Vec<u8>> {
                 _ => return None,
             }
         }
+        // 31: playback stats summary. Mode 0 prepares the ALL-time timeline
+        // buckets (merged-span bounds + effective start); mode 1 aggregates.
+        31 => {
+            let mode = r.u8()?;
+            let start_bound = if r.bool()? { Some(r.i64()?) } else { None };
+            let end_bound = r.i64()?;
+            if mode == 0 {
+                let events = read_stats_events(&mut r)?;
+                let (has_spans, min_start, max_end, effective_start) =
+                    stats::prepare_all_time(start_bound, end_bound, &events);
+                w.bool(has_spans);
+                w.i64(min_start);
+                w.i64(max_end);
+                match effective_start {
+                    Some(start) => {
+                        w.bool(true);
+                        w.i64(start);
+                    }
+                    None => w.bool(false),
+                }
+            } else if mode == 1 {
+                let ranking_limit = r.i32()?;
+                let max_song_stats = r.i32()?;
+                let session_gap_ms = r.i64()?;
+                let buckets = read_stats_buckets(&mut r)?;
+                let distribution_count = r.count(366)?;
+                let mut distribution_days = Vec::with_capacity(distribution_count);
+                for _ in 0..distribution_count {
+                    distribution_days.push(r.i64()?);
+                }
+                let bucket_size_minutes = r.i32()?;
+                let table = read_offset_table(&mut r)?;
+                let songs = read_stats_songs(&mut r)?;
+                let events = read_stats_events(&mut r)?;
+                let summary = stats::build_summary(&stats::SummaryIn {
+                    start_bound,
+                    end_bound,
+                    ranking_limit,
+                    max_song_stats,
+                    session_gap_ms,
+                    buckets: &buckets,
+                    distribution_days: &distribution_days,
+                    bucket_size_minutes,
+                    table: &table,
+                    songs: &songs,
+                    events: &events,
+                })?;
+                write_summary(&mut w, &summary);
+            } else {
+                return None;
+            }
+        }
+        // 32: listening recap for one calendar year (summary + extras).
+        32 => {
+            let start_bound = r.i64()?;
+            let end_bound = r.i64()?;
+            let ranking_limit = r.i32()?;
+            let max_song_stats = r.i32()?;
+            let session_gap_ms = r.i64()?;
+            let buckets = read_stats_buckets(&mut r)?;
+            let table = read_offset_table(&mut r)?;
+            let songs = read_stats_songs(&mut r)?;
+            let events = read_stats_events(&mut r)?;
+            let unknown_artist = r.string()?;
+            let recap = stats::build_recap(
+                &stats::SummaryIn {
+                    start_bound: Some(start_bound),
+                    end_bound,
+                    ranking_limit,
+                    max_song_stats,
+                    session_gap_ms,
+                    buckets: &buckets,
+                    distribution_days: &[],
+                    bucket_size_minutes: 5,
+                    table: &table,
+                    songs: &songs,
+                    events: &events,
+                },
+                &unknown_artist,
+            )?;
+            write_summary(&mut w, &recap.summary);
+            w.i32(recap.unique_artists);
+            w.i32(recap.unique_albums);
+            for hourly in recap.hourly_durations_ms {
+                w.i64(hourly);
+            }
+            w.u8(recap.personality);
+            w.i32(recap.favorite_day_of_week);
+            match recap.biggest_day_epoch_day {
+                Some(day) => {
+                    w.bool(true);
+                    w.i64(day);
+                }
+                None => w.bool(false),
+            }
+            w.i64(recap.biggest_day_duration_ms);
+            w.i32(recap.first_song_index);
+            match recap.top_decade {
+                Some(decade) => {
+                    w.bool(true);
+                    w.i32(decade);
+                }
+                None => w.bool(false),
+            }
+            // f32 share sent as f64; the conversion back is exact.
+            w.f64(f64::from(recap.top_decade_share));
+        }
+        // 33: listened time per local calendar year.
+        33 => {
+            let table = read_offset_table(&mut r)?;
+            let events = read_stats_events(&mut r)?;
+            let totals = stats::recap_year_totals(&events, &table)?;
+            w.u32(totals.len() as u32);
+            for (year, listened_ms) in totals {
+                w.i32(year);
+                w.i64(listened_ms);
+            }
+        }
+        // 34: sanitize a batch of events (Kotlin chunks unbounded imports).
+        34 => {
+            let events = read_stats_events(&mut r)?;
+            w.u32(events.len() as u32);
+            for event in &events {
+                let (safe_end, final_duration, final_start) = stats::sanitize_event(event);
+                w.i64(safe_end);
+                w.i64(final_duration);
+                w.i64(final_start);
+            }
+        }
+        // 35: recap math utilities (mode byte).
+        35 => {
+            let mode = r.u8()?;
+            match mode {
+                // classifyPersonality
+                0 => {
+                    let mut hourly = [0i64; 24];
+                    for value in &mut hourly {
+                        *value = r.i64()?;
+                    }
+                    w.u8(stats::classify_personality(&hourly));
+                }
+                // dominantDecade
+                1 => {
+                    let n = r.count(100_000)?;
+                    let mut entries = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        entries.push((r.i32()?, r.i64()?));
+                    }
+                    let total_ms = r.i64()?;
+                    match stats::dominant_decade(&entries, total_ms) {
+                        Some((decade, share)) => {
+                            w.bool(true);
+                            w.i32(decade);
+                            w.f64(f64::from(share));
+                        }
+                        None => w.bool(false),
+                    }
+                }
+                // peakIndex
+                2 => {
+                    let n = r.count(1_000_000)?;
+                    let mut values = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        values.push(r.i64()?);
+                    }
+                    w.i32(stats::peak_index(&values).unwrap_or(-1));
+                }
+                // hourlyDurations over spans
+                3 => {
+                    let table = read_offset_table(&mut r)?;
+                    let n = r.count(stats::MAX_EVENTS as u32)?;
+                    let mut spans = Vec::with_capacity(n);
+                    for _ in 0..n {
+                        spans.push((r.i64()?, r.i64()?));
+                    }
+                    let hourly = stats::hourly_durations(&spans, &table)?;
+                    for value in hourly {
+                        w.i64(value);
+                    }
+                }
+                _ => return None,
+            }
+        }
         _ => return None,
     }
     Some(w.buf)
@@ -1452,6 +1791,36 @@ mod tests {
     #[test]
     fn dispatch_unknown_op_is_none() {
         assert!(dispatch(999, &[]).is_none());
+    }
+
+    #[test]
+    fn dispatch_stats_math_and_sanitize_round_trip() {
+        // Op 35 mode 0: classifyPersonality with an exact early/daytime tie.
+        let mut w = Writer::default();
+        w.u8(0);
+        let mut hourly = [0i64; 24];
+        hourly[8] = 30 * 60_000;
+        hourly[13] = 30 * 60_000;
+        for value in hourly {
+            w.i64(value);
+        }
+        let out = dispatch(35, &w.buf).expect("stats math op");
+        let mut r = Reader::new(&out);
+        assert_eq!(r.u8(), Some(0));
+
+        // Op 34: sanitize one event without an explicit start.
+        let mut w = Writer::default();
+        w.u32(1);
+        w.bool(false);
+        w.i32(0);
+        w.i64(4_000);
+        w.i64(10_000);
+        let out = dispatch(34, &w.buf).expect("stats sanitize op");
+        let mut r = Reader::new(&out);
+        assert_eq!(r.u32(), Some(1));
+        assert_eq!(r.i64(), Some(10_000));
+        assert_eq!(r.i64(), Some(4_000));
+        assert_eq!(r.i64(), Some(6_000));
     }
 
     #[test]

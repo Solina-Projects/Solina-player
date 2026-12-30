@@ -242,6 +242,43 @@ class PlaybackStatsRepositoryRecapTest {
         ).inOrder()
     }
 
+    @Test
+    fun `leap year recap covers 366 days`() {
+        val events = listOf(play("song-1", LocalDateTime.of(2024, 2, 29, 12, 0), minutes(45)))
+
+        val result = recap(2024, events, songs = listOf(song("song-1")))!!
+
+        assertThat(result.isYearComplete).isTrue()
+        assertThat(result.daysInRange).isEqualTo(366)
+        assertThat(result.monthlyDurationsMs[1]).isEqualTo(minutes(45))
+        assertThat(result.biggestDay).isEqualTo(LocalDate.of(2024, 2, 29))
+    }
+
+    @Test
+    fun `recapYearTotals uses Tehran local years`() {
+        val tehran = ZoneId.of("Asia/Tehran")
+        val start = LocalDateTime.of(2025, 12, 31, 23, 45)
+            .atZone(tehran)
+            .toInstant()
+            .toEpochMilli()
+        val events = listOf(
+            PlaybackStatsRepository.PlaybackEvent(
+                songId = "song-1",
+                timestamp = start + minutes(30),
+                durationMs = minutes(30),
+                startTimestamp = start,
+                endTimestamp = start + minutes(30)
+            )
+        )
+
+        val totals = repository.recapYearTotals(events, tehran)
+
+        assertThat(totals).containsExactly(
+            RecapYearTotal(year = 2025, listenedMs = minutes(15)),
+            RecapYearTotal(year = 2026, listenedMs = minutes(15))
+        ).inOrder()
+    }
+
     private fun song(
         songId: String,
         artist: String = "Artist $songId",

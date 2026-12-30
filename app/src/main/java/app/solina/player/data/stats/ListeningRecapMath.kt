@@ -1,10 +1,12 @@
 package app.solina.player.data.stats
 
+import app.solina.player.data.rust.CoreEngines
 import app.solina.player.data.stats.PlaybackStatsRepository.PlaybackSpan
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import timber.log.Timber
 
 /** The part of a calendar year a recap covers. */
 internal data class RecapBounds(
@@ -27,13 +29,11 @@ internal data class DecadeShare(
 /** Years a recap can be built for; outside them epoch arithmetic is meaningless or overflows. */
 internal val RecapYearRange = 1970..9999
 
-private const val MIN_TAGGED_SHARE = 0.3f
-private const val MIN_DECADE_SHARE_OF_TAGGED = 0.25f
-private val PlausibleReleaseYears = 1900..2100
-
 /**
  * Bounds of [year] in [zoneId] as of [nowMillis]: January 1 up to the end of the year, or up to
  * now while the year is still running. Null for a year that has not started yet.
+ *
+ * Timezone-shaped, so this stays in Kotlin; the aggregation over these bounds runs in Rust.
  */
 internal fun recapYearBounds(year: Int, zoneId: ZoneId, nowMillis: Long): RecapBounds? {
     if (year !in RecapYearRange) return null
@@ -52,30 +52,74 @@ internal fun recapYearBounds(year: Int, zoneId: ZoneId, nowMillis: Long): RecapB
     )
 }
 
+/**
+ * The zone's offset transitions covering [fromMillis]..[toMillis], widened by a few days on
+ * both sides so local day/year boundaries just outside the range still resolve. This is the
+ * only timezone data the Rust stats engine receives; it derives civil dates, local hours and
+ * years from it. Null when the table cannot be built or exceeds the engine cap, in which case
+ * callers surface empty stats (and log) instead of guessing offsets.
+ */
+internal fun zoneOffsetTable(
+    zoneId: ZoneId,
+    fromMillis: Long,
+    toMillis: Long
+): CoreEngines.ZoneOffsetTable? {
+    val marginMs = 4L * 24 * 60 * 60 * 1000
+    val widenedFrom = if (fromMillis < Long.MIN_VALUE + marginMs) {
+        Long.MIN_VALUE
+    } else {
+        fromMillis - marginMs
+    }
+    val widenedTo = if (toMillis > Long.MAX_VALUE - marginMs) {
+        Long.MAX_VALUE
+    } else {
+        toMillis + marginMs
+    }
+    return runCatching {
+        val rules = zoneId.rules
+        var cursor = Instant.ofEpochMilli(widenedFrom)
+        val initialOffsetSeconds = rules.getOffset(cursor).totalSeconds
+        val transitions = mutableListOf<Pair<Long, Int>>()
+        var lastTransitionMs = Long.MIN_VALUE
+        while (true) {
+            val next = rules.nextTransition(cursor) ?: break
+            val nextMs = next.instant.toEpochMilli()
+            if (nextMs > widenedTo) break
+            if (nextMs <= lastTransitionMs) {
+                // Defensive: nextTransition is documented as strictly after the
+                // given instant; never spin if a zone rules provider disagrees.
+                cursor = next.instant.plusMillis(1)
+                continue
+            }
+            transitions += nextMs to next.offsetAfter.totalSeconds
+            if (transitions.size > CoreEngines.STATS_MAX_TRANSITIONS) {
+                Timber.tag("PlaybackStats").w(
+                    "Offset transition table over cap for %s; stats will show empty",
+                    zoneId.id
+                )
+                return null
+            }
+            lastTransitionMs = nextMs
+            cursor = next.instant
+        }
+        CoreEngines.ZoneOffsetTable(initialOffsetSeconds, transitions)
+    }.onFailure { throwable ->
+        Timber.tag("PlaybackStats").w(throwable, "Building offset table failed; stats will show empty")
+    }.getOrNull()
+}
+
 /** Listened time per local hour of the day (index 0 is midnight), splitting spans at hour edges. */
 internal fun hourlyDurations(spans: List<PlaybackSpan>, zoneId: ZoneId): LongArray {
-    val totals = LongArray(24)
-    val rules = zoneId.rules
-    spans.forEach { span ->
-        var cursor = span.startMillis
-        while (cursor < span.endMillis) {
-            val instant = Instant.ofEpochMilli(cursor)
-            val zoned = instant.atZone(zoneId)
-            // The local hour changes at the next whole hour at the current offset, or earlier when
-            // the offset itself changes. Both lie after the cursor, so every slice moves forward,
-            // even across offset changes that are not whole hours (Lord Howe shifts by 30 minutes).
-            val nextHour = zoned.toLocalDateTime()
-                .truncatedTo(ChronoUnit.HOURS)
-                .plusHours(1)
-                .toInstant(zoned.offset)
-                .toEpochMilli()
-            val nextOffsetChange = rules.nextTransition(instant)?.instant?.toEpochMilli() ?: Long.MAX_VALUE
-            val sliceEnd = minOf(span.endMillis, nextHour, nextOffsetChange)
-            totals[zoned.hour] += sliceEnd - cursor
-            cursor = sliceEnd
-        }
-    }
-    return totals
+    if (spans.isEmpty()) return LongArray(24)
+    val table = zoneOffsetTable(
+        zoneId,
+        fromMillis = spans.minOf { it.startMillis },
+        toMillis = spans.maxOf { it.endMillis }
+    ) ?: return LongArray(24)
+    return CoreEngines.statsHourlyDurations(
+        table,
+        spans.map { it.startMillis to it.endMillis }
+    ) ?: LongArray(24)
 }
 
 /**
@@ -85,23 +129,8 @@ internal fun hourlyDurations(spans: List<PlaybackSpan>, zoneId: ZoneId): LongArr
  */
 internal fun classifyPersonality(hourly: LongArray): ListeningPersonality {
     require(hourly.size == 24) { "Expected 24 hourly totals, got ${hourly.size}" }
-    fun average(hours: List<Int>): Double = hours.sumOf { hourly[it] }.toDouble() / hours.size
-    val windows = listOf(
-        ListeningPersonality.EARLY_BIRD to (5..10).toList(),
-        ListeningPersonality.DAYTIME to (11..16).toList(),
-        ListeningPersonality.EVENING to (17..21).toList(),
-        ListeningPersonality.NIGHT_OWL to listOf(22, 23, 0, 1, 2, 3, 4)
-    )
-    var best = windows.first()
-    var bestAverage = average(best.second)
-    windows.drop(1).forEach { window ->
-        val windowAverage = average(window.second)
-        if (windowAverage > bestAverage) {
-            best = window
-            bestAverage = windowAverage
-        }
-    }
-    return best.first
+    val ordinal = CoreEngines.statsClassifyPersonality(hourly) ?: return ListeningPersonality.EARLY_BIRD
+    return ListeningPersonality.entries[ordinal]
 }
 
 /**
@@ -110,25 +139,12 @@ internal fun classifyPersonality(hourly: LongArray): ListeningPersonality {
  * tagged to say anything, or when no decade stands out among the tagged listening.
  */
 internal fun dominantDecade(listenedMsByReleaseYear: Map<Int, Long>, totalMs: Long): DecadeShare? {
-    if (totalMs <= 0L) return null
-    val byDecade = listenedMsByReleaseYear
-        .filterKeys { it in PlausibleReleaseYears }
-        .entries
-        .groupBy({ (it.key / 10) * 10 }, { it.value })
-        .mapValues { (_, durations) -> durations.sum() }
-    val taggedMs = byDecade.values.sum()
-    if (taggedMs <= 0L || taggedMs < totalMs * MIN_TAGGED_SHARE) return null
-    // Most listening first; ties go to the more recent decade.
-    val (decade, decadeMs) = byDecade.entries
-        .maxWithOrNull(compareBy<Map.Entry<Int, Long>> { it.value }.thenBy { it.key })
-        ?.toPair()
-        ?: return null
-    if (decadeMs < taggedMs * MIN_DECADE_SHARE_OF_TAGGED) return null
-    return DecadeShare(decade = decade, share = (decadeMs.toDouble() / totalMs).toFloat().coerceIn(0f, 1f))
+    val (decade, share) = CoreEngines.statsDominantDecade(
+        listenedMsByReleaseYear.entries.map { it.key to it.value },
+        totalMs
+    ) ?: return null
+    return DecadeShare(decade = decade, share = share)
 }
 
 /** Index of the largest value (the first one on ties), or null when nothing is above zero. */
-internal fun peakIndex(values: List<Long>): Int? {
-    val peak = values.maxOrNull()?.takeIf { it > 0L } ?: return null
-    return values.indexOf(peak)
-}
+internal fun peakIndex(values: List<Long>): Int? = CoreEngines.statsPeakIndex(values)

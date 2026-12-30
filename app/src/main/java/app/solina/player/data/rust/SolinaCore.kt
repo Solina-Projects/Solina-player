@@ -44,6 +44,11 @@ object SolinaCore {
     const val OP_MIX_SUGGEST = 28
     const val OP_MIX_SELECT = 29
     const val OP_MIX_UTILITY = 30
+    const val OP_STATS_SUMMARY = 31
+    const val OP_STATS_RECAP = 32
+    const val OP_STATS_YEAR_TOTALS = 33
+    const val OP_STATS_SANITIZE = 34
+    const val OP_STATS_MATH = 35
 
     /** Must match `audio::STATE_LEN` in the Rust crate. */
     const val AUDIO_STATE_LEN = 512

@@ -7,6 +7,7 @@ import com.google.gson.JsonElement
 import com.google.gson.reflect.TypeToken
 import app.solina.player.R
 import app.solina.player.data.model.Song
+import app.solina.player.data.rust.CoreEngines
 import app.solina.player.utils.GenreParser
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -32,9 +33,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 import timber.log.Timber
 
 @Singleton
@@ -223,6 +221,13 @@ class PlaybackStatsRepository @Inject constructor(
         )
     }
 
+    /**
+     * Aggregation runs in the Rust stats engine (the sole implementation).
+     * Kotlin resolves the range bounds, builds the timeline buckets with
+     * their labels, pre-resolves per-song fields for played songs only, and
+     * supplies the zone's offset-transition table. On engine failure the
+     * summary is empty (labels kept where known); recording is unaffected.
+     */
     internal fun buildSummaryFromEvents(
         range: StatsTimeRange,
         songs: List<Song>,
@@ -232,230 +237,168 @@ class PlaybackStatsRepository @Inject constructor(
         rankingLimit: Int = TOP_RANKING_LIMIT
     ): PlaybackStatsSummary {
         val (startBound, endBound) = range.resolveBounds(allEvents, nowMillis, zoneId)
-        val filteredEvents = clipEvents(allEvents, lowerBound = startBound, upperBound = endBound)
-
-        val songMap = songs.associateBy { it.id }
-        val normalizedEvents = filteredEvents
-
-        val segmentsBySong = normalizedEvents
-            .groupBy { it.songId }
-            .mapValues { (_, eventsForSong) -> mergeSongEvents(eventsForSong) }
-
-        val overallSpans = mergeSpans(segmentsBySong.values.flatten().map { PlaybackSpan(it.startMillis, it.endMillis) })
-
-        val effectiveStart = startBound
-            ?: overallSpans.minOfOrNull { it.startMillis }
-            ?: normalizedEvents.minOfOrNull { it.startMillis() }
-            ?: allEvents.minOfOrNull { it.startMillis() }
-        val effectiveEnd = overallSpans.maxOfOrNull { it.endMillis } ?: endBound
-
-        val totalDuration = overallSpans.sumOf { it.durationMs }
-        val totalPlays = segmentsBySong.values.sumOf { it.size }
-        val uniqueSongs = segmentsBySong.keys.size
-
-        val allSongs = segmentsBySong
-            .mapNotNull { (songId, segmentsForSong) ->
-                val song = songMap[songId] ?: return@mapNotNull null
-                val title = song.title.takeIf { it.isNotBlank() }
-                    ?: song.path.substringAfterLast('/').ifBlank { return@mapNotNull null }
-                val artist = song.displayArtist.takeIf { it.isNotBlank() } ?: UNKNOWN_ARTIST
-                SongPlaybackSummary(
-                    songId = songId,
-                    title = title,
-                    artist = artist,
-                    albumArtUri = song.albumArtUriString,
-                    totalDurationMs = segmentsForSong.sumOf { it.durationMs },
-                    playCount = segmentsForSong.size
-                )
-            }
-            .sortedWith(
-                compareByDescending<SongPlaybackSummary> { it.totalDurationMs }
-                    .thenByDescending { it.playCount }
-            )
-            .take(MAX_SONG_STATS_COUNT)
-        val topSongs = allSongs.take(rankingLimit)
-
-        // A song tagged "House; Electronic" counts towards both genres.
-        val topGenres = segmentsBySong.entries
-            .flatMap { entry ->
-                GenreParser.split(songMap[entry.key]?.genre)
-                    .ifEmpty { listOf(UNKNOWN_GENRE) }
-                    .map { genre -> genre to entry }
-            }
-            .groupBy { (genre, _) -> GenreParser.key(genre) }
-            .map { (_, genreEntries) ->
-                // Named after the first spelling seen; "rock" and "Rock" are one genre.
-                val genre = genreEntries.first().first
-                val groupedSongs = genreEntries.map { (_, entry) -> entry }
-                val flattened = groupedSongs.flatMap { it.value }
-                val uniqueArtists = groupedSongs
-                    .flatMap { (songId, _) ->
-                        statsArtistNames(songMap[songId])
-                    }
-                    .distinctBy { it.normalizedArtistKey() }
-                    .size
-                GenrePlaybackSummary(
-                    genre = genre,
-                    totalDurationMs = flattened.sumOf { it.durationMs },
-                    playCount = flattened.size,
-                    uniqueArtists = uniqueArtists
-                )
-            }
-            .sortedWith(
-                compareByDescending<GenrePlaybackSummary> { it.totalDurationMs }
-                    .thenByDescending { it.playCount }
-            )
-            .take(rankingLimit)
-
-        var daySpan = 1L
-        val averageDailyDuration = if (effectiveStart != null) {
-            val startInstant = Instant.ofEpochMilli(effectiveStart)
-            val endInstant = Instant.ofEpochMilli(effectiveEnd)
-            val startDate = startInstant.atZone(zoneId).toLocalDate()
-            val endDate = endInstant.atZone(zoneId).toLocalDate()
-            daySpan = max(1L, java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1)
-            if (daySpan > 0) totalDuration / daySpan else totalDuration
-        } else {
-            totalDuration
-        }
-
-        val daySlices = overallSpans.flatMap { sliceSpanByDay(it, zoneId) }
-        val eventsByDay = daySlices.groupBy { it.date }
-        val activeDays = eventsByDay.size
-        val sortedDays = eventsByDay.keys.sorted()
-        var longestStreak = 0
-        var currentStreak = 0
-        var lastDay: java.time.LocalDate? = null
-        sortedDays.forEach { day ->
-            if (lastDay == null || day == lastDay.plusDays(1)) {
-                currentStreak += 1
-            } else {
-                currentStreak = 1
-            }
-            if (currentStreak > longestStreak) {
-                longestStreak = currentStreak
-            }
-            lastDay = day
-        }
-
-        val sessions = computeListeningSessions(overallSpans)
-        val totalSessions = sessions.size
-        val totalSessionDuration = sessions.sumOf { it.totalDuration }
-        val averageSessionDuration = if (totalSessions > 0) totalSessionDuration / totalSessions else 0L
-        val longestSessionDuration = sessions.maxOfOrNull { it.totalDuration } ?: 0L
-        val averageSessionsPerDay = if (daySpan > 0) totalSessions.toDouble() / daySpan else 0.0
-
-        val timelineBuckets = createTimelineBuckets(
-            range = range,
-            zoneId = zoneId,
-            now = Instant.ofEpochMilli(endBound),
-            spans = overallSpans,
-            fallbackStart = effectiveStart ?: endBound
-        )
-        val timelineEntries = accumulateTimelineEntries(timelineBuckets, overallSpans)
-
-        val topArtists = segmentsBySong.entries
-            .flatMap { (songId, segmentsForSong) ->
-                statsArtistNames(songMap[songId]).map { artist ->
-                    ArtistSongPlayback(
-                        artist = artist,
-                        songId = songId,
-                        segments = segmentsForSong
-                    )
+        val marshaled = marshalStats(songs, allEvents)
+        val buckets = if (range == StatsTimeRange.ALL) {
+            // ALL-time buckets span the merged listening years, which only
+            // the engine knows; ask it for the span bounds first.
+            val prepare = CoreEngines.statsPrepareAllTime(startBound, endBound, marshaled.events)
+                ?: run {
+                    Timber.tag("PlaybackStats").w("Stats engine unavailable; showing empty summary")
+                    return emptySummary(range, startBound, endBound, emptyList())
                 }
-            }
-            .groupBy { it.artist }
-            .map { (artist, artistSongs) ->
-                val flattened = artistSongs.flatMap { it.segments }
-                val uniqueSongCount = artistSongs
-                    .map { it.songId }
-                    .toSet()
-                    .size
-                ArtistPlaybackSummary(
-                    artist = artist,
-                    totalDurationMs = flattened.sumOf { it.durationMs },
-                    playCount = flattened.size,
-                    uniqueSongs = uniqueSongCount
-                )
-            }
-            .sortedWith(
-                compareByDescending<ArtistPlaybackSummary> { it.totalDurationMs }
-                    .thenByDescending { it.playCount }
-            )
-            .take(rankingLimit)
-
-        val topAlbums = segmentsBySong.entries
-            .groupBy { (songId, _) ->
-                val song = songMap[songId]
-                song?.album?.takeIf { it.isNotBlank() } ?: UNKNOWN_ALBUM
-            }
-            .map { (album, groupedSongs) ->
-                val flattened = groupedSongs.flatMap { it.value }
-                val uniqueSongCount = groupedSongs.size
-                val firstSong = groupedSongs
-                    .asSequence()
-                    .mapNotNull { songMap[it.key] }
-                    .firstOrNull()
-                AlbumPlaybackSummary(
-                    album = album,
-                    albumArtUri = firstSong?.albumArtUriString,
-                    totalDurationMs = flattened.sumOf { it.durationMs },
-                    playCount = flattened.size,
-                    uniqueSongs = uniqueSongCount
-                )
-            }
-            .sortedWith(
-                compareByDescending<AlbumPlaybackSummary> { it.totalDurationMs }
-                    .thenByDescending { it.playCount }
-            )
-            .take(rankingLimit)
-
-        val peakTimeline = timelineEntries
-            .filter { it.totalDurationMs > 0L }
-            .maxByOrNull { it.totalDurationMs }
-
-        val durationsByDayOfWeek = daySlices.groupBy { slice ->
-            slice.date.dayOfWeek
-        }
-        val peakDay = durationsByDayOfWeek.maxByOrNull { entry ->
-            entry.value.sumOf { it.durationMs }
-        }
-        val peakDayLabel = peakDay?.key?.getDisplayName(TextStyle.FULL, Locale.getDefault())
-        val peakDayDuration = peakDay?.value?.sumOf { it.durationMs } ?: 0L
-        val dayListeningDistribution = if (range == StatsTimeRange.DAY || range == StatsTimeRange.WEEK) {
-            computeDayListeningDistribution(
-                spans = overallSpans,
+            createAllTimeBuckets(
                 zoneId = zoneId,
-                range = range,
-                startBound = startBound,
-                endBound = endBound
+                prepare = prepare,
+                fallbackStart = prepare.effectiveStartMs ?: endBound
             )
-        } else null
+        } else {
+            createTimelineBuckets(range, zoneId, Instant.ofEpochMilli(endBound))
+        }
+        val distributionDays = when (range) {
+            StatsTimeRange.DAY -> listOf(epochDayOf(startBound ?: endBound, zoneId))
+            StatsTimeRange.WEEK -> {
+                val firstDay = epochDayOf(startBound ?: endBound, zoneId)
+                (0L until 7L).map { firstDay + it }
+            }
+            else -> emptyList()
+        }
+        val table = statsOffsetTable(zoneId, allEvents, buckets, startBound, endBound)
+            ?: return emptySummary(range, startBound, endBound, buckets)
+        val out = CoreEngines.statsSummary(
+            startBound = startBound,
+            endBound = endBound,
+            rankingLimit = rankingLimit,
+            maxSongStats = MAX_SONG_STATS_COUNT,
+            sessionGapMs = sessionGapThresholdMs,
+            buckets = buckets.map { CoreEngines.StatsBucketIn(it.startMillis, it.endMillis, it.inclusiveEnd) },
+            distributionEpochDays = distributionDays,
+            bucketSizeMinutes = DAY_DISTRIBUTION_BUCKET_MINUTES,
+            table = table,
+            songs = marshaled.songs,
+            events = marshaled.events
+        ) ?: run {
+            Timber.tag("PlaybackStats").w("Stats engine unavailable; showing empty summary")
+            return emptySummary(range, startBound, endBound, buckets)
+        }
+        return mapSummary(range, startBound, endBound, buckets, marshaled, out, rankingLimit)
+    }
 
+    private fun epochDayOf(epochMillis: Long, zoneId: ZoneId): Long =
+        Instant.ofEpochMilli(epochMillis).atZone(zoneId).toLocalDate().toEpochDay()
+
+    private fun emptySummary(
+        range: StatsTimeRange,
+        startBound: Long?,
+        endBound: Long,
+        buckets: List<TimelineBucket>
+    ): PlaybackStatsSummary = PlaybackStatsSummary(
+        range = range,
+        startTimestamp = startBound,
+        endTimestamp = endBound,
+        totalDurationMs = 0L,
+        totalPlayCount = 0,
+        uniqueSongs = 0,
+        averageDailyDurationMs = 0L,
+        songs = emptyList(),
+        topSongs = emptyList(),
+        timeline = buckets.map { TimelineEntry(it.label, 0L, 0) },
+        topGenres = emptyList(),
+        topArtists = emptyList(),
+        topAlbums = emptyList(),
+        activeDays = 0,
+        longestStreakDays = 0,
+        totalSessions = 0,
+        averageSessionDurationMs = 0L,
+        longestSessionDurationMs = 0L,
+        averageSessionsPerDay = 0.0,
+        dayListeningDistribution = null,
+        peakTimeline = null,
+        peakDayLabel = null,
+        peakDayDurationMs = 0L
+    )
+
+    private fun mapSummary(
+        range: StatsTimeRange,
+        startBound: Long?,
+        endBound: Long,
+        buckets: List<TimelineBucket>,
+        marshaled: MarshaledStats,
+        out: CoreEngines.StatsSummaryOut,
+        rankingLimit: Int
+    ): PlaybackStatsSummary {
+        val allSongs = out.songs.map { entry ->
+            SongPlaybackSummary(
+                songId = marshaled.ids[entry.songIndex],
+                title = marshaled.summaryTitles[entry.songIndex].orEmpty(),
+                artist = marshaled.summaryArtists[entry.songIndex],
+                albumArtUri = marshaled.albumArtUris[entry.songIndex],
+                totalDurationMs = entry.totalDurationMs,
+                playCount = entry.playCount
+            )
+        }
+        val timelineEntries = buckets.zip(out.timeline) { bucket, (durationMs, playCount) ->
+            TimelineEntry(label = bucket.label, totalDurationMs = durationMs, playCount = playCount)
+        }
         return PlaybackStatsSummary(
             range = range,
             startTimestamp = startBound,
             endTimestamp = endBound,
-            totalDurationMs = totalDuration,
-            totalPlayCount = totalPlays,
-            uniqueSongs = uniqueSongs,
-            averageDailyDurationMs = averageDailyDuration,
+            totalDurationMs = out.totalDurationMs,
+            totalPlayCount = out.totalPlayCount,
+            uniqueSongs = out.uniqueSongs,
+            averageDailyDurationMs = out.averageDailyDurationMs,
             songs = allSongs,
-            topSongs = topSongs,
+            topSongs = allSongs.take(rankingLimit),
             timeline = timelineEntries,
-            topGenres = topGenres,
-            topArtists = topArtists,
-            topAlbums = topAlbums,
-            activeDays = activeDays,
-            longestStreakDays = longestStreak,
-            totalSessions = totalSessions,
-            averageSessionDurationMs = averageSessionDuration,
-            longestSessionDurationMs = longestSessionDuration,
-            averageSessionsPerDay = averageSessionsPerDay,
-            dayListeningDistribution = dayListeningDistribution,
-            peakTimeline = peakTimeline,
-            peakDayLabel = peakDayLabel,
-            peakDayDurationMs = peakDayDuration
+            topGenres = out.topGenres.map {
+                GenrePlaybackSummary(it.genre, it.totalDurationMs, it.playCount, it.uniqueArtists)
+            },
+            topArtists = out.topArtists.map {
+                ArtistPlaybackSummary(it.artist, it.totalDurationMs, it.playCount, it.uniqueSongs)
+            },
+            topAlbums = out.topAlbums.map {
+                AlbumPlaybackSummary(
+                    album = it.album,
+                    albumArtUri = it.firstKnownSongIndex
+                        .takeIf { index -> index >= 0 }
+                        ?.let { index -> marshaled.albumArtUris[index] },
+                    totalDurationMs = it.totalDurationMs,
+                    playCount = it.playCount,
+                    uniqueSongs = it.uniqueSongs
+                )
+            },
+            activeDays = out.activeDays,
+            longestStreakDays = out.longestStreakDays,
+            totalSessions = out.totalSessions,
+            averageSessionDurationMs = out.averageSessionDurationMs,
+            longestSessionDurationMs = out.longestSessionDurationMs,
+            averageSessionsPerDay = out.averageSessionsPerDay,
+            dayListeningDistribution = out.dayDistribution?.let { distribution ->
+                fun mapBuckets(
+                    buckets: List<CoreEngines.StatsDistributionBucket>
+                ): List<DailyListeningBucket> = buckets.map {
+                    DailyListeningBucket(it.startMinute, it.endMinuteExclusive, it.totalDurationMs)
+                }
+                DayListeningDistribution(
+                    bucketSizeMinutes = DAY_DISTRIBUTION_BUCKET_MINUTES,
+                    buckets = mapBuckets(distribution.buckets),
+                    maxBucketDurationMs = distribution.maxBucketDurationMs,
+                    days = distribution.days.map { day ->
+                        DailyListeningDay(
+                            date = LocalDate.ofEpochDay(day.epochDay),
+                            buckets = mapBuckets(day.buckets),
+                            totalDurationMs = day.totalDurationMs
+                        )
+                    }
+                )
+            },
+            peakTimeline = out.peakTimelineIndex
+                .takeIf { it in timelineEntries.indices }
+                ?.let { timelineEntries[it] },
+            peakDayLabel = out.peakDayOfWeek
+                .takeIf { it in 1..7 }
+                ?.let { DayOfWeek.of(it).getDisplayName(TextStyle.FULL, Locale.getDefault()) },
+            peakDayDurationMs = out.peakDayDurationMs
         )
     }
 
@@ -488,6 +431,7 @@ class PlaybackStatsRepository @Inject constructor(
         }
     }
 
+
     internal fun buildRecapFromEvents(
         year: Int,
         songs: List<Song>,
@@ -497,86 +441,61 @@ class PlaybackStatsRepository @Inject constructor(
     ): ListeningRecap? {
         val bounds = recapYearBounds(year, zoneId, nowMillis) ?: return null
         // With "now" at the recap's end, the year range is exactly this calendar year,
-        // twelve month buckets included.
-        val summary = buildSummaryFromEvents(
+        // twelve month buckets included. Aggregation runs in the Rust engine;
+        // on failure the recap is null (empty display), like a future year.
+        val buckets = createYearBuckets(zoneId, Instant.ofEpochMilli(bounds.endMillis))
+        val marshaled = marshalStats(songs, allEvents)
+        val table = statsOffsetTable(zoneId, allEvents, buckets, bounds.startMillis, bounds.endMillis)
+            ?: return null
+        val out = CoreEngines.statsRecap(
+            startBound = bounds.startMillis,
+            endBound = bounds.endMillis,
+            rankingLimit = RECAP_RANKING_LIMIT,
+            maxSongStats = MAX_SONG_STATS_COUNT,
+            sessionGapMs = sessionGapThresholdMs,
+            buckets = buckets.map { CoreEngines.StatsBucketIn(it.startMillis, it.endMillis, it.inclusiveEnd) },
+            table = table,
+            songs = marshaled.songs,
+            events = marshaled.events,
+            unknownArtist = UNKNOWN_ARTIST
+        ) ?: run {
+            Timber.tag("PlaybackStats").w("Stats engine unavailable; showing empty recap")
+            return null
+        }
+        val summary = mapSummary(
             range = StatsTimeRange.YEAR,
-            songs = songs,
-            nowMillis = bounds.endMillis,
-            allEvents = allEvents,
-            zoneId = zoneId,
+            startBound = bounds.startMillis,
+            endBound = bounds.endMillis,
+            buckets = buckets,
+            marshaled = marshaled,
+            out = out.summary,
             rankingLimit = RECAP_RANKING_LIMIT
         )
-
-        val songMap = songs.associateBy { it.id }
-        val segmentsBySong = clipEvents(allEvents, lowerBound = bounds.startMillis, upperBound = bounds.endMillis)
-            .groupBy { it.songId }
-            .mapValues { (_, eventsForSong) -> mergeSongEvents(eventsForSong) }
-        val spans = mergeSpans(segmentsBySong.values.flatten().map { PlaybackSpan(it.startMillis, it.endMillis) })
-
-        val uniqueArtists = segmentsBySong.keys
-            .flatMap { songId -> statsArtistNames(songMap[songId]) }
-            .filter { it != UNKNOWN_ARTIST }
-            .distinctBy { it.normalizedArtistKey() }
-            .size
-        val uniqueAlbums = segmentsBySong.keys
-            .mapNotNull { songMap[it] }
-            .filter { it.album.isNotBlank() }
-            .distinctBy { it.albumId }
-            .size
-
-        val daySlices = spans.flatMap { sliceSpanByDay(it, zoneId) }
-        // Ties go to the earliest date.
-        val biggestDay = daySlices
-            .groupBy { it.date }
-            .mapValues { (_, slices) -> slices.sumOf { it.durationMs } }
-            .maxWithOrNull(compareBy<Map.Entry<LocalDate, Long>> { it.value }.thenByDescending { it.key })
-        val favoriteDayOfWeek = daySlices
-            .groupBy { it.date.dayOfWeek }
-            .mapValues { (_, slices) -> slices.sumOf { it.durationMs } }
-            .maxByOrNull { it.value }
-            ?.key
-        val hourly = hourlyDurations(spans, zoneId)
-
-        // Segments are sorted per song, so each song's first one is its earliest play.
-        val firstSong = segmentsBySong
-            .mapNotNull { (songId, segments) ->
-                val song = songMap[songId] ?: return@mapNotNull null
-                segments.first().startMillis to song
-            }
-            .minByOrNull { it.first }
-            ?.second
-            ?.let { song ->
-                RecapSong(
-                    songId = song.id,
-                    title = song.title.ifBlank { song.path.substringAfterLast('/') },
-                    artist = song.displayArtist,
-                    albumArtUri = song.albumArtUriString
-                )
-            }
-
-        // Per-song time, so overlapping plays (crossfades) weigh the same as in the top lists.
-        val listenedMsBySong = segmentsBySong.mapValues { (_, segments) -> segments.sumOf { it.durationMs } }
-        val listenedMsByReleaseYear = listenedMsBySong.entries
-            .groupBy({ (songId, _) -> songMap[songId]?.year ?: 0 }, { it.value })
-            .mapValues { (_, durations) -> durations.sum() }
-        val decade = dominantDecade(listenedMsByReleaseYear, listenedMsBySong.values.sum())
-
         return ListeningRecap(
             year = year,
             isYearComplete = bounds.isYearComplete,
             summary = summary,
             daysInRange = bounds.daysInRange,
-            uniqueArtists = uniqueArtists,
-            uniqueAlbums = uniqueAlbums,
+            uniqueArtists = out.uniqueArtists,
+            uniqueAlbums = out.uniqueAlbums,
             monthlyDurationsMs = summary.timeline.map { it.totalDurationMs },
-            hourlyDurationsMs = hourly.toList(),
-            personality = classifyPersonality(hourly),
-            favoriteDayOfWeek = favoriteDayOfWeek,
-            biggestDay = biggestDay?.key,
-            biggestDayDurationMs = biggestDay?.value ?: 0L,
-            firstSong = firstSong,
-            topDecade = decade?.decade,
-            topDecadeShare = decade?.share ?: 0f
+            hourlyDurationsMs = out.hourlyDurationsMs.toList(),
+            personality = ListeningPersonality.entries[out.personalityOrdinal],
+            favoriteDayOfWeek = out.favoriteDayOfWeek
+                .takeIf { it in 1..7 }
+                ?.let { DayOfWeek.of(it) },
+            biggestDay = out.biggestDayEpochDay?.let { LocalDate.ofEpochDay(it) },
+            biggestDayDurationMs = out.biggestDayDurationMs,
+            firstSong = out.firstSongIndex.takeIf { it >= 0 }?.let { index ->
+                RecapSong(
+                    songId = marshaled.ids[index],
+                    title = marshaled.recapTitles[index],
+                    artist = marshaled.recapArtists[index],
+                    albumArtUri = marshaled.albumArtUris[index]
+                )
+            },
+            topDecade = out.topDecade,
+            topDecadeShare = out.topDecadeShare
         )
     }
 
@@ -588,27 +507,198 @@ class PlaybackStatsRepository @Inject constructor(
         allEvents: List<PlaybackEvent>,
         zoneId: ZoneId = ZoneId.systemDefault()
     ): List<RecapYearTotal> {
-        val spans = mergeSpans(
-            allEvents
-                .map { PlaybackSpan(it.startMillis(), it.endMillis()) }
-                .filter { it.durationMs > 0L }
-        )
-        val totals = sortedMapOf<Int, Long>()
-        spans.forEach { span ->
-            var cursor = span.startMillis
-            while (cursor < span.endMillis) {
-                val year = Instant.ofEpochMilli(cursor).atZone(zoneId).year
-                val nextYearStart = LocalDate.of(year + 1, 1, 1).atStartOfDay(zoneId).toInstant().toEpochMilli()
-                val sliceEnd = min(span.endMillis, nextYearStart)
-                totals[year] = (totals[year] ?: 0L) + (sliceEnd - cursor)
-                cursor = sliceEnd
+        if (allEvents.isEmpty()) return emptyList()
+        val table = statsOffsetTable(zoneId, allEvents, emptyList(), null, null)
+            ?: return emptyList()
+        val totals = CoreEngines.statsYearTotals(
+            table,
+            allEvents.map { event ->
+                CoreEngines.StatsEventIn(
+                    songIndex = 0,
+                    durationMs = event.durationMs,
+                    endOrTimestamp = event.endTimestamp ?: event.timestamp,
+                    startTimestamp = event.startTimestamp
+                )
             }
+        ) ?: run {
+            Timber.tag("PlaybackStats").w("Stats engine unavailable; showing no year totals")
+            return emptyList()
         }
         return totals.map { (year, listenedMs) -> RecapYearTotal(year = year, listenedMs = listenedMs) }
     }
 
+    /** Played songs and events in the shape the Rust stats engine consumes. */
+    private class MarshaledStats(
+        val songs: List<CoreEngines.StatsSongIn>,
+        val events: List<CoreEngines.StatsEventIn>,
+        /** Parallel to [songs], for rebuilding display entries by index. */
+        val ids: List<String>,
+        val summaryTitles: List<String?>,
+        val summaryArtists: List<String>,
+        val albumArtUris: List<String?>,
+        val recapTitles: List<String>,
+        val recapArtists: List<String>
+    )
+
+    /**
+     * Pre-resolves every per-song field the aggregation needs (title/artist/
+     * album fallbacks, separated artist names with normalized keys, split
+     * genres with their keys) and marshals only songs with at least one
+     * event, plus one unknown placeholder per played id no longer in the
+     * library. Library order follows `associateBy` (last duplicate wins);
+     * unknown ids follow event encounter order.
+     */
+    private fun marshalStats(songs: List<Song>, allEvents: List<PlaybackEvent>): MarshaledStats {
+        val songMap = songs.associateBy { it.id }
+        val playedIds = allEvents.mapTo(HashSet()) { it.songId }
+        val ids = mutableListOf<String>()
+        val indexById = HashMap<String, Int>()
+        val songsIn = mutableListOf<CoreEngines.StatsSongIn>()
+        val summaryTitles = mutableListOf<String?>()
+        val summaryArtists = mutableListOf<String>()
+        val albumArtUris = mutableListOf<String?>()
+        val recapTitles = mutableListOf<String>()
+        val recapArtists = mutableListOf<String>()
+
+        fun addSong(
+            id: String,
+            songIn: CoreEngines.StatsSongIn,
+            summaryTitle: String?,
+            summaryArtist: String,
+            albumArtUri: String?,
+            recapTitle: String,
+            recapArtist: String
+        ) {
+            indexById[id] = ids.size
+            ids += id
+            songsIn += songIn
+            summaryTitles += summaryTitle
+            summaryArtists += summaryArtist
+            albumArtUris += albumArtUri
+            recapTitles += recapTitle
+            recapArtists += recapArtist
+        }
+
+        for ((id, song) in songMap) {
+            if (id !in playedIds) continue
+            // A song tagged "House; Electronic" counts towards both genres.
+            val genres = GenreParser.split(song.genre)
+                .ifEmpty { listOf(UNKNOWN_GENRE) }
+                .map { genre -> genre to GenreParser.key(genre) }
+            val summaryTitle = song.title.takeIf { it.isNotBlank() }
+                ?: song.path.substringAfterLast('/').ifBlank { null }
+            val summaryArtist = song.displayArtist.takeIf { it.isNotBlank() } ?: UNKNOWN_ARTIST
+            val recapTitle = song.title.ifBlank { song.path.substringAfterLast('/') }
+            addSong(
+                id = id,
+                songIn = CoreEngines.StatsSongIn(
+                    present = true,
+                    summaryTitle = summaryTitle,
+                    summaryArtist = summaryArtist,
+                    recapTitle = recapTitle,
+                    recapArtist = song.displayArtist,
+                    albumKey = song.album.takeIf { it.isNotBlank() } ?: UNKNOWN_ALBUM,
+                    albumId = song.albumId,
+                    albumNonBlank = song.album.isNotBlank(),
+                    year = song.year,
+                    artistNames = statsArtistNames(song).map { it to it.normalizedArtistKey() },
+                    genres = genres
+                ),
+                summaryTitle = summaryTitle,
+                summaryArtist = summaryArtist,
+                albumArtUri = song.albumArtUriString,
+                recapTitle = recapTitle,
+                recapArtist = song.displayArtist
+            )
+        }
+        for (event in allEvents) {
+            val id = event.songId
+            if (id in indexById) continue
+            addSong(
+                id = id,
+                songIn = CoreEngines.StatsSongIn(
+                    present = false,
+                    summaryTitle = null,
+                    summaryArtist = UNKNOWN_ARTIST,
+                    recapTitle = "",
+                    recapArtist = "",
+                    albumKey = UNKNOWN_ALBUM,
+                    albumId = 0L,
+                    albumNonBlank = false,
+                    year = 0,
+                    artistNames = listOf(UNKNOWN_ARTIST to UNKNOWN_ARTIST.normalizedArtistKey()),
+                    genres = listOf(UNKNOWN_GENRE to GenreParser.key(UNKNOWN_GENRE))
+                ),
+                summaryTitle = null,
+                summaryArtist = UNKNOWN_ARTIST,
+                albumArtUri = null,
+                recapTitle = "",
+                recapArtist = ""
+            )
+        }
+
+        val eventsIn = allEvents.map { event ->
+            CoreEngines.StatsEventIn(
+                songIndex = indexById.getValue(event.songId),
+                durationMs = event.durationMs,
+                endOrTimestamp = event.endTimestamp ?: event.timestamp,
+                startTimestamp = event.startTimestamp
+            )
+        }
+        return MarshaledStats(
+            songs = songsIn,
+            events = eventsIn,
+            ids = ids,
+            summaryTitles = summaryTitles,
+            summaryArtists = summaryArtists,
+            albumArtUris = albumArtUris,
+            recapTitles = recapTitles,
+            recapArtists = recapArtists
+        )
+    }
+
+    /**
+     * Offset-transition table covering every instant the aggregation can
+     * touch: bounds, bucket edges, and event starts/ends including the
+     * start inferred from a stored duration.
+     */
+    private fun statsOffsetTable(
+        zoneId: ZoneId,
+        allEvents: List<PlaybackEvent>,
+        buckets: List<TimelineBucket>,
+        startBound: Long?,
+        endBound: Long?
+    ): CoreEngines.ZoneOffsetTable? {
+        var from = Long.MAX_VALUE
+        var to = Long.MIN_VALUE
+        fun include(instant: Long) {
+            if (instant < from) from = instant
+            if (instant > to) to = instant
+        }
+        startBound?.let(::include)
+        endBound?.let(::include)
+        buckets.forEach { include(it.startMillis); include(it.endMillis) }
+        allEvents.forEach { event ->
+            val end = event.endTimestamp ?: event.timestamp
+            include(end)
+            event.startTimestamp?.let(::include)
+            include(saturatingSubtract(end, event.durationMs))
+        }
+        if (from == Long.MAX_VALUE) {
+            from = 0L
+            to = 0L
+        }
+        return zoneOffsetTable(zoneId, from, to)
+    }
+
+    private fun saturatingSubtract(value: Long, subtract: Long): Long = when {
+        subtract > 0 && value < Long.MIN_VALUE + subtract -> Long.MIN_VALUE
+        subtract < 0 && value > Long.MAX_VALUE + subtract -> Long.MAX_VALUE
+        else -> value - subtract
+    }
+
     suspend fun exportEventsForBackup(): List<PlaybackEvent> = withContext(Dispatchers.IO) {
-        readEvents().map { event -> sanitizeEvent(event) }
+        sanitizeEvents(readEvents())
     }
 
     suspend fun loadPlaybackHistory(limit: Int = DEFAULT_PLAYBACK_HISTORY_LIMIT): List<PlaybackHistoryEntry> = withContext(Dispatchers.IO) {
@@ -637,8 +727,7 @@ class PlaybackStatsRepository @Inject constructor(
             } else {
                 existingEvents
             }
-            val merged = (base + events)
-                .map { event -> sanitizeEvent(event) }
+            val merged = sanitizeEvents(base + events)
                 .distinctBy { event ->
                     "${event.songId}:${event.startMillis()}:${event.endMillis()}:${event.durationMs}"
                 }
@@ -694,119 +783,42 @@ class PlaybackStatsRepository @Inject constructor(
         if (element == null || element.isJsonNull) return mutableListOf()
         if (element.isJsonArray) {
             val parsed: MutableList<PlaybackEvent> = gson.fromJson(element, eventsType)
-            return parsed.mapTo(mutableListOf()) { sanitizeEvent(it) }
+            return sanitizeEvents(parsed).toMutableList()
         }
         return mutableListOf()
     }
 
-    private fun sanitizeEvent(event: PlaybackEvent): PlaybackEvent {
-        val safeDuration = event.durationMs.coerceAtLeast(0L)
-        val safeEnd = (event.endTimestamp ?: event.timestamp).coerceAtLeast(0L)
-        val safeStart = when {
-            event.startTimestamp != null -> event.startTimestamp.coerceIn(0L, safeEnd)
-            safeDuration > 0L -> (safeEnd - safeDuration).coerceAtLeast(0L)
-            else -> safeEnd
-        }
-        val normalizedDuration = (safeEnd - safeStart).coerceAtLeast(0L)
-        val finalDuration = when {
-            event.startTimestamp == null && safeDuration in 1 until normalizedDuration -> safeDuration
-            else -> normalizedDuration
-        }
-        val finalStart = (safeEnd - finalDuration).coerceAtLeast(0L)
-        return event.copy(
-            songId = event.songId,
-            timestamp = safeEnd,
-            durationMs = finalDuration,
-            startTimestamp = finalStart,
-            endTimestamp = safeEnd
-        )
-    }
 
-    /** [events] clipped to [lowerBound]..[upperBound]; events with nothing left inside are dropped. */
-    private fun clipEvents(
-        events: List<PlaybackEvent>,
-        lowerBound: Long?,
-        upperBound: Long
-    ): List<PlaybackEvent> {
-        val lower = lowerBound ?: Long.MIN_VALUE
-        return events.mapNotNull { event ->
-            val start = event.startMillis()
-            val end = event.endMillis()
-            if (end < lower || start > upperBound) {
-                return@mapNotNull null
+    /**
+     * Sanitizes events in the Rust engine (chunked there, so imports of any
+     * size sanitize fully). If the engine is unavailable the events pass
+     * through unchanged: persistence and recording must never lose history
+     * because stats cannot be shown.
+     */
+    private fun sanitizeEvents(events: List<PlaybackEvent>): List<PlaybackEvent> {
+        if (events.isEmpty()) return events
+        val sanitized = CoreEngines.statsSanitize(
+            events.map { event ->
+                CoreEngines.StatsEventIn(
+                    songIndex = 0,
+                    durationMs = event.durationMs,
+                    endOrTimestamp = event.endTimestamp ?: event.timestamp,
+                    startTimestamp = event.startTimestamp
+                )
             }
-
-            val clippedStart = max(start, lower)
-            val clippedEnd = min(end, upperBound)
-            val clippedDuration = (clippedEnd - clippedStart).coerceAtLeast(0L)
-            if (clippedDuration <= 0L) {
-                return@mapNotNull null
-            }
-
+        ) ?: run {
+            Timber.tag("PlaybackStats").w("Stats engine unavailable; keeping events unsanitized")
+            return events
+        }
+        return events.zip(sanitized) { event, (safeEnd, finalDuration, finalStart) ->
             event.copy(
-                timestamp = clippedEnd,
-                durationMs = clippedDuration,
-                startTimestamp = clippedStart,
-                endTimestamp = clippedEnd
+                timestamp = safeEnd,
+                durationMs = finalDuration,
+                startTimestamp = finalStart,
+                endTimestamp = safeEnd
             )
         }
     }
-
-    private fun mergeSongEvents(events: List<PlaybackEvent>): List<PlaybackSegment> {
-        if (events.isEmpty()) return emptyList()
-        val sorted = events.sortedBy { it.startMillis() }
-        val songId = sorted.first().songId
-        val segments = mutableListOf<PlaybackSegment>()
-        var currentStart = sorted.first().startMillis()
-        var currentEnd = sorted.first().endMillis()
-        for (index in 1 until sorted.size) {
-            val event = sorted[index]
-            val start = event.startMillis()
-            val end = event.endMillis()
-            if (start <= currentEnd + SEGMENT_JOIN_TOLERANCE_MS) {
-                currentEnd = max(currentEnd, end)
-            } else {
-                segments += PlaybackSegment(songId, currentStart, currentEnd)
-                currentStart = start
-                currentEnd = end
-            }
-        }
-        segments += PlaybackSegment(songId, currentStart, currentEnd)
-        return segments
-    }
-
-    private fun mergeSpans(spans: List<PlaybackSpan>): List<PlaybackSpan> {
-        if (spans.isEmpty()) return emptyList()
-        val sorted = spans.sortedBy { it.startMillis }
-        val merged = mutableListOf<PlaybackSpan>()
-        var currentStart = sorted.first().startMillis
-        var currentEnd = sorted.first().endMillis
-        for (index in 1 until sorted.size) {
-            val span = sorted[index]
-            val start = span.startMillis
-            val end = span.endMillis
-            if (start <= currentEnd + SEGMENT_JOIN_TOLERANCE_MS) {
-                currentEnd = max(currentEnd, end)
-            } else {
-                merged += PlaybackSpan(currentStart, currentEnd)
-                currentStart = start
-                currentEnd = end
-            }
-        }
-        merged += PlaybackSpan(currentStart, currentEnd)
-        return merged
-    }
-
-    private data class DaySlice(
-        val date: LocalDate,
-        val durationMs: Long
-    )
-
-    private data class ArtistSongPlayback(
-        val artist: String,
-        val songId: String,
-        val segments: List<PlaybackSegment>
-    )
 
     private fun statsArtistNames(song: Song?): List<String> {
         if (song == null) return listOf(UNKNOWN_ARTIST)
@@ -826,173 +838,6 @@ class PlaybackStatsRepository @Inject constructor(
 
     private fun String.normalizedArtistKey(): String = trim().lowercase(Locale.ROOT)
 
-    private fun sliceSpanByDay(span: PlaybackSpan, zoneId: ZoneId): List<DaySlice> {
-        if (span.durationMs <= 0L) return emptyList()
-        val slices = mutableListOf<DaySlice>()
-        var cursor = span.startMillis
-        val end = span.endMillis
-        while (cursor < end) {
-            val zoned = Instant.ofEpochMilli(cursor).atZone(zoneId)
-            val dayStart = zoned.toLocalDate().atStartOfDay(zoneId).toInstant().toEpochMilli()
-            val nextDayStart = zoned.toLocalDate().plusDays(1).atStartOfDay(zoneId).toInstant().toEpochMilli()
-            val sliceEnd = min(end, nextDayStart)
-            val sliceDuration = (sliceEnd - cursor).coerceAtLeast(0L)
-            if (sliceDuration > 0L) {
-                slices += DaySlice(zoned.toLocalDate(), sliceDuration)
-            }
-            cursor = sliceEnd
-        }
-        return slices
-    }
-
-    private fun computeDayListeningDistribution(
-        spans: List<PlaybackSpan>,
-        zoneId: ZoneId,
-        range: StatsTimeRange,
-        startBound: Long?,
-        endBound: Long,
-        bucketSizeMinutes: Int = 5
-    ): DayListeningDistribution? {
-        if (spans.isEmpty()) return null
-        val bucketDurationMs = TimeUnit.MINUTES.toMillis(bucketSizeMinutes.toLong())
-        val minutesPerDay = TimeUnit.DAYS.toMinutes(1)
-        val bucketCount = (minutesPerDay / bucketSizeMinutes).toInt().coerceAtLeast(1)
-        val totals = LongArray(bucketCount)
-        val totalsByDay = mutableMapOf<LocalDate, LongArray>()
-        spans.forEach { span ->
-            var cursor = span.startMillis
-            val end = span.endMillis
-            while (cursor < end) {
-                val zoned = Instant.ofEpochMilli(cursor).atZone(zoneId)
-                val day = zoned.toLocalDate()
-                val dayStart = day.atStartOfDay(zoneId).toInstant().toEpochMilli()
-                var bucketIndex = ((cursor - dayStart) / bucketDurationMs).toInt()
-                if (bucketIndex >= bucketCount) {
-                    bucketIndex = bucketCount - 1
-                } else if (bucketIndex < 0) {
-                    bucketIndex = 0
-                }
-                val bucketStart = dayStart + bucketIndex * bucketDurationMs
-                val bucketEnd = min(end, bucketStart + bucketDurationMs)
-                val contribution = (bucketEnd - cursor).coerceAtLeast(0L)
-                if (contribution > 0L) {
-                    totals[bucketIndex] += contribution
-                    val dayTotals = totalsByDay.getOrPut(day) { LongArray(bucketCount) }
-                    dayTotals[bucketIndex] += contribution
-                }
-                cursor = if (bucketEnd > cursor) bucketEnd else end
-            }
-        }
-        val buckets = buildList {
-            for (index in 0 until bucketCount) {
-                val durationMs = totals[index]
-                if (durationMs > 0L) {
-                    add(
-                        DailyListeningBucket(
-                            startMinute = index * bucketSizeMinutes,
-                            endMinuteExclusive = (index + 1) * bucketSizeMinutes,
-                            totalDurationMs = durationMs
-                        )
-                    )
-                }
-            }
-        }
-        if (buckets.isEmpty()) return null
-        val maxBucketDuration = buckets.maxOf { it.totalDurationMs }.coerceAtLeast(0L)
-
-        val daySequence: List<LocalDate> = when (range) {
-            StatsTimeRange.DAY -> {
-                val anchor = startBound?.let { Instant.ofEpochMilli(it) }
-                    ?: spans.minOfOrNull { Instant.ofEpochMilli(it.startMillis) }
-                    ?: Instant.ofEpochMilli(endBound)
-                listOf(anchor.atZone(zoneId).toLocalDate())
-            }
-            StatsTimeRange.WEEK -> {
-                val anchor = startBound?.let { Instant.ofEpochMilli(it) }
-                    ?: spans.minOfOrNull { Instant.ofEpochMilli(it.startMillis) }
-                    ?: Instant.ofEpochMilli(endBound)
-                val startDate = anchor.atZone(zoneId).toLocalDate()
-                (0 until 7).map { offset -> startDate.plusDays(offset.toLong()) }
-            }
-            else -> totalsByDay.keys.sorted()
-        }
-
-        val days = daySequence.map { date ->
-            val bucketTotals = totalsByDay[date]
-            val dayBuckets = buildList {
-                if (bucketTotals != null) {
-                    for (index in 0 until bucketCount) {
-                        val duration = bucketTotals[index]
-                        if (duration > 0L) {
-                            add(
-                                DailyListeningBucket(
-                                    startMinute = index * bucketSizeMinutes,
-                                    endMinuteExclusive = (index + 1) * bucketSizeMinutes,
-                                    totalDurationMs = duration
-                                )
-                            )
-                        }
-                    }
-                }
-            }
-            val totalDuration = bucketTotals?.sumOf { it } ?: 0L
-            DailyListeningDay(
-                date = date,
-                buckets = dayBuckets,
-                totalDurationMs = totalDuration
-            )
-        }
-
-        return DayListeningDistribution(
-            bucketSizeMinutes = bucketSizeMinutes,
-            buckets = buckets,
-            maxBucketDurationMs = maxBucketDuration,
-            days = days
-        )
-    }
-
-    private data class ListeningSessionAggregate(
-        var start: Long,
-        var end: Long,
-        var totalDuration: Long,
-        var playCount: Int
-    )
-
-    private fun computeListeningSessions(spans: List<PlaybackSpan>): List<ListeningSessionAggregate> {
-        if (spans.isEmpty()) return emptyList()
-        val sorted = spans.sortedBy { it.startMillis }
-        val sessions = mutableListOf<ListeningSessionAggregate>()
-
-        var current = ListeningSessionAggregate(
-            start = sorted.first().startMillis,
-            end = sorted.first().endMillis,
-            totalDuration = sorted.first().durationMs,
-            playCount = 1
-        )
-
-        for (index in 1 until sorted.size) {
-            val span = sorted[index]
-            val spanStart = span.startMillis
-            val spanEnd = span.endMillis
-            val gap = spanStart - current.end
-            if (gap <= sessionGapThresholdMs) {
-                current.end = max(current.end, spanEnd)
-                current.totalDuration += span.durationMs
-                current.playCount += 1
-            } else {
-                sessions += current
-                current = ListeningSessionAggregate(
-                    start = spanStart,
-                    end = spanEnd,
-                    totalDuration = span.durationMs,
-                    playCount = 1
-                )
-            }
-        }
-
-        sessions += current
-        return sessions
-    }
 
     private fun updateEventsAtomically(
         transform: (MutableList<PlaybackEvent>) -> MutableList<PlaybackEvent>
@@ -1026,7 +871,7 @@ class PlaybackStatsRepository @Inject constructor(
     }
 
     private fun serializeEvents(events: List<PlaybackEvent>): ByteArray {
-        val sanitized = events.map { sanitizeEvent(it) }
+        val sanitized = sanitizeEvents(events)
         return gson.toJson(sanitized).toByteArray(Charsets.UTF_8)
     }
 
@@ -1049,51 +894,20 @@ class PlaybackStatsRepository @Inject constructor(
         }.getOrDefault(false)
     }
 
-    private fun accumulateTimelineEntries(
-        buckets: List<TimelineBucket>,
-        spans: List<PlaybackSpan>
-    ): List<TimelineEntry> {
-        if (buckets.isEmpty()) return emptyList()
-        val durationByBucket = LongArray(buckets.size)
-        val playCountByBucket = DoubleArray(buckets.size)
-        spans.forEach { span ->
-            val spanStart = span.startMillis
-            val spanEnd = span.endMillis
-            val spanDuration = span.durationMs
-            if (spanDuration <= 0L) return@forEach
-            buckets.forEachIndexed { index, bucket ->
-                val bucketEndExclusive = if (bucket.inclusiveEnd) bucket.endMillis + 1 else bucket.endMillis
-                val overlapStart = max(spanStart, bucket.startMillis)
-                val overlapEnd = min(spanEnd, bucketEndExclusive)
-                val overlap = (overlapEnd - overlapStart).coerceAtLeast(0L)
-                if (overlap > 0) {
-                    durationByBucket[index] += overlap
-                    playCountByBucket[index] += overlap.toDouble() / spanDuration.toDouble()
-                }
-            }
-        }
-        return buckets.mapIndexed { index, bucket ->
-            TimelineEntry(
-                label = bucket.label,
-                totalDurationMs = durationByBucket[index],
-                playCount = playCountByBucket[index].roundToInt()
-            )
-        }
-    }
 
     private fun createTimelineBuckets(
         range: StatsTimeRange,
         zoneId: ZoneId,
-        now: Instant,
-        spans: List<PlaybackSpan>,
-        fallbackStart: Long
+        now: Instant
     ): List<TimelineBucket> {
         return when (range) {
             StatsTimeRange.DAY -> createDayBuckets(zoneId, now)
             StatsTimeRange.WEEK -> createWeekBuckets(zoneId, now)
             StatsTimeRange.MONTH -> createMonthBuckets(zoneId, now)
             StatsTimeRange.YEAR -> createYearBuckets(zoneId, now)
-            StatsTimeRange.ALL -> createAllTimeBuckets(zoneId, spans, fallbackStart, now)
+            // ALL-time buckets need the merged-span bounds from the engine;
+            // buildSummaryFromEvents builds them via createAllTimeBuckets.
+            StatsTimeRange.ALL -> emptyList()
         }
     }
 
@@ -1177,15 +991,14 @@ class PlaybackStatsRepository @Inject constructor(
         }
     }
 
+
     private fun createAllTimeBuckets(
         zoneId: ZoneId,
-        spans: List<PlaybackSpan>,
-        fallbackStart: Long,
-        now: Instant
+        prepare: CoreEngines.StatsPrepareOut,
+        fallbackStart: Long
     ): List<TimelineBucket> {
-        val allSpans = if (spans.isEmpty()) listOf(PlaybackSpan(fallbackStart, fallbackStart)) else spans
-        val minTimestamp = allSpans.minOfOrNull { it.startMillis } ?: fallbackStart
-        val maxTimestamp = allSpans.maxOfOrNull { it.endMillis } ?: now.toEpochMilli()
+        val minTimestamp = if (prepare.hasSpans) prepare.minSpanStartMs else fallbackStart
+        val maxTimestamp = if (prepare.hasSpans) prepare.maxSpanEndMs else fallbackStart
         val startYear = Instant.ofEpochMilli(minTimestamp).atZone(zoneId).year
         val endYear = Instant.ofEpochMilli(maxTimestamp).atZone(zoneId).year
         if (startYear > endYear) return emptyList()
@@ -1299,7 +1112,7 @@ class PlaybackStatsRepository @Inject constructor(
         private val RECAP_RANKING_LIMIT = TOP_RANKING_LIMIT + 1 + GenreParser.SOURCE_PLACEHOLDERS.size
 
         private val MAX_HISTORY_AGE_MS = TimeUnit.DAYS.toMillis(730)
-        private const val SEGMENT_JOIN_TOLERANCE_MS = 0L
+        private const val DAY_DISTRIBUTION_BUCKET_MINUTES = 5
         private const val MAX_SONG_STATS_COUNT = 100
     }
 }
