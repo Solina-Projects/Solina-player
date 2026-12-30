@@ -28,6 +28,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -435,15 +442,15 @@ fun rememberAnimatedGradientColors(
     target: List<Color>,
     durationMillis: Int = 600
 ): List<Color> {
-    var displayed by androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableStateOf(target)
+    var displayed by remember {
+        mutableStateOf(target)
     }
-    androidx.compose.runtime.LaunchedEffect(target) {
+    LaunchedEffect(target) {
         if (displayed == target) return@LaunchedEffect
         val from = displayed
-        val startNanos = androidx.compose.runtime.withFrameNanos { it }
+        val startNanos = withFrameNanos { it }
         while (true) {
-            val frameNanos = androidx.compose.runtime.withFrameNanos { it }
+            val frameNanos = withFrameNanos { it }
             val fraction = ((frameNanos - startNanos) / 1_000_000f / durationMillis)
                 .coerceIn(0f, 1f)
             val eased = fraction * fraction * (3f - 2f * fraction)
@@ -543,13 +550,13 @@ fun SolinaLoadingState(
     label: String? = null,
     rows: Int = 3
 ) {
-    var phase by androidx.compose.runtime.remember {
-        androidx.compose.runtime.mutableFloatStateOf(0f)
+    var phase by remember {
+        mutableFloatStateOf(0f)
     }
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        var lastNanos = androidx.compose.runtime.withFrameNanos { it }
+    LaunchedEffect(Unit) {
+        var lastNanos = withFrameNanos { it }
         while (true) {
-            val frameNanos = androidx.compose.runtime.withFrameNanos { it }
+            val frameNanos = withFrameNanos { it }
             val deltaMillis = ((frameNanos - lastNanos) / 1_000_000f).coerceIn(0f, 100f)
             lastNanos = frameNanos
             phase = (phase + deltaMillis / 1200f) % 1f
